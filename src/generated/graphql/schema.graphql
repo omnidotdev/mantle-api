@@ -2454,6 +2454,7 @@ type OrganizationSetting implements Node {
   country: String
   logoUrl: String
   registrationState: String
+  hiddenFields: JSON!
 }
 
 type SavedView implements Node {
@@ -3537,6 +3538,7 @@ input OrganizationSettingInput {
   country: String
   logoUrl: String
   registrationState: String
+  hiddenFields: JSON
 }
 
 """The output of our create `Payment` mutation."""
@@ -4508,6 +4510,7 @@ input OrganizationSettingPatch {
   country: String
   logoUrl: String
   registrationState: String
+  hiddenFields: JSON
 }
 
 """The output of our update `Payment` mutation."""

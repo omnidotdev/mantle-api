@@ -1,0 +1,2 @@
+ALTER TABLE "organization_settings" ADD COLUMN "hidden_fields" jsonb DEFAULT '{}'::jsonb NOT NULL;--> statement-breakpoint
+ALTER TABLE "organization_settings" ADD CONSTRAINT "org_settings_hidden_fields_check" CHECK (jsonb_typeof("organization_settings"."hidden_fields") = 'object');
