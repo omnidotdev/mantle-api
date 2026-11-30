@@ -47,6 +47,7 @@ const WORKSPACE_TABLES = [
   "person",
   "product",
   "quote",
+  "saved_view",
   "supplier",
 ];
 

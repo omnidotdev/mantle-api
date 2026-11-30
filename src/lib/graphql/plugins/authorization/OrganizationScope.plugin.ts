@@ -104,6 +104,7 @@ const ORG_TABLES: Record<string, ScopeSetting> = {
   person: "app.organization_ids",
   product: "app.organization_ids",
   quote: "app.organization_ids",
+  savedView: "app.organization_ids",
   supplier: "app.organization_ids",
 };
 
@@ -118,6 +119,7 @@ const ORG_COLLECTIONS: Record<string, string> = {
   person: "people",
   product: "products",
   quote: "quotes",
+  savedView: "savedViews",
   supplier: "suppliers",
 };
 
