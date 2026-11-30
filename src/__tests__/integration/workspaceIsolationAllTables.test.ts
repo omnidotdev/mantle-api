@@ -44,6 +44,7 @@ const CASES: TableCase[] = [
   { table: "product", collection: "products", single: "product", type: "Product", column: "name", field: "name" },
   { table: "quote", collection: "quotes", single: "quote", type: "Quote", column: "title", field: "title" },
   { table: "supplier", collection: "suppliers", single: "supplier", type: "Supplier", column: "name", field: "name" },
+  { table: "saved_view", collection: "savedViews", single: "savedView", type: "SavedView", column: "name", field: "name" },
   { table: "company_member", collection: "companyMembers", single: "companyMember", type: "CompanyMember", column: "title", field: "title" },
   { table: "inventory_adjustment", collection: "inventoryAdjustments", single: "inventoryAdjustment", type: "InventoryAdjustment", column: "reason", field: "reason" },
   { table: "invoice_line_item", collection: "invoiceLineItems", single: "invoiceLineItem", type: "InvoiceLineItem", column: "description", field: "description" },
@@ -88,6 +89,10 @@ const seedWorkspace = async (
     product,
     invoice,
     quote,
+    saved_view: await one(
+      "insert into saved_view (organization_id, entity, name) values ($1, 'person', 'Press') returning id",
+      [org],
+    ),
     channel_connection: await one(
       "insert into channel_connection (organization_id, provider, credentials) values ($1, 'etsy', '{\"token\":\"secret\"}') returning id",
       [org],
