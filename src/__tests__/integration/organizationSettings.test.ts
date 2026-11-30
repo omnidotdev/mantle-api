@@ -99,6 +99,35 @@ describe("organization settings", () => {
 		expect(settings?.accentColor).toBe("#0d9488");
 	});
 
+	test("stores the built-in fields a workspace hides", async () => {
+		const create = (hiddenFields: unknown) =>
+			ctx.graphqlAs(SERVICE_OBSERVER).execute<{
+				createOrganizationSetting?: {
+					organizationSetting?: { hiddenFields: unknown };
+				};
+			}>(
+				`mutation Create($input: CreateOrganizationSettingInput!) {
+					createOrganizationSetting(input: $input) {
+						organizationSetting { hiddenFields }
+					}
+				}`,
+				{
+					input: {
+						organizationSetting: { organizationId: "test-org", hiddenFields },
+					},
+				},
+			);
+
+		// Not an object: rejected by the column's check
+		expect((await create(["phone"])).errors).toBeDefined();
+
+		const result = await create({ person: ["phone"] });
+		expect(result.errors).toBeUndefined();
+		expect(
+			result.data?.createOrganizationSetting?.organizationSetting?.hiddenFields,
+		).toEqual({ person: ["phone"] });
+	});
+
 	test("creates org settings with custom accent color", async () => {
 		const result =
 			await ctx.graphqlAs(SERVICE_OBSERVER).execute<CreateOrganizationSettingsData>(

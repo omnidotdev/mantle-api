@@ -1,4 +1,12 @@
-import { pgTable, text, uniqueIndex, varchar } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
+import {
+  check,
+  jsonb,
+  pgTable,
+  text,
+  uniqueIndex,
+  varchar,
+} from "drizzle-orm/pg-core";
 
 import { generateDefaultDate, generateDefaultId } from "lib/db/util";
 
@@ -25,12 +33,25 @@ export const organizationSettingsTable = pgTable(
     country: text(),
     logoUrl: text("logo_url"),
     registrationState: text("registration_state"),
+    /**
+     * Built-in fields the workspace does not collect, per record type (e.g.
+     * `{ "person": ["phone"] }`). Hidden fields leave forms and lists; stored
+     * values are kept
+     */
+    hiddenFields: jsonb("hidden_fields")
+      .$type<{ person?: string[]; company?: string[] }>()
+      .default({})
+      .notNull(),
     createdAt: generateDefaultDate(),
     updatedAt: generateDefaultDate(),
   },
   (table) => [
     uniqueIndex().on(table.id),
     uniqueIndex("org_settings_organization_id_idx").on(table.organizationId),
+    check(
+      "org_settings_hidden_fields_check",
+      sql`jsonb_typeof(${table.hiddenFields}) = 'object'`,
+    ),
   ],
 );
 
