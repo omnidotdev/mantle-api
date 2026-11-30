@@ -27,10 +27,7 @@ export const savedViewTable = pgTable(
     entity: text().notNull(),
     name: text().notNull(),
     /** The list's search params: search, type, fields, sortBy, sortDir */
-    filters: jsonb()
-      .$type<Record<string, string>>()
-      .default({})
-      .notNull(),
+    filters: jsonb().$type<Record<string, string>>().default({}).notNull(),
     position: integer().default(0).notNull(),
     createdAt: generateDefaultDate(),
     updatedAt: generateDefaultDate(),

@@ -6,7 +6,6 @@ import {
   companyTable,
   creditTransactionTable,
   customFieldTable,
-  savedViewTable,
   documentNumberingConfigTable,
   entitlementSnapshotTable,
   invoiceTable,
@@ -14,6 +13,7 @@ import {
   personTable,
   productTable,
   quoteTable,
+  savedViewTable,
   supplierTable,
   usageEventTable,
 } from "lib/db/schema";
