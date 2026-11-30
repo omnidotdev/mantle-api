@@ -165,6 +165,20 @@ describe("person external linking", () => {
 		return result.data?.createPerson?.person?.rowId as string;
 	};
 
+	test("creates a person with a first name only", async () => {
+		const result = await ctx.graphqlAs(testObserver).execute<CreatePersonData>(
+			CREATE_PERSON,
+			{
+				input: {
+					person: { organizationId: "test-org", firstName: "Jessie" },
+				},
+			},
+		);
+
+		expect(result.errors).toBeUndefined();
+		expect(result.data?.createPerson?.person?.lastName).toBe("");
+	});
+
 	test("creates an external link for a person", async () => {
 		const personId = await createPerson(
 			"Test",
