@@ -22,6 +22,7 @@ import { BILLING_BYPASS_ORG_IDS } from "lib/config/env.config";
 import { APP_ID, providers } from "lib/providers";
 
 import type {
+  EntitlementValue,
   EntitlementsResponse,
   EntitlementsResult,
 } from "@omnidotdev/providers/billing";
@@ -95,25 +96,41 @@ const findValue = (ents: EntitlementsResponse, key: string) =>
   )?.value;
 
 /**
+ * Read a numeric limit. Aether sends limits as JSON numbers (a numeric string
+ * or "unlimited" is accepted too), so an explicit 0 is a real cap and -1 is
+ * unlimited. Falls back when absent, blank, boolean or unparseable
+ */
+const readLimit = (
+  value: EntitlementValue | undefined,
+  fallback: number,
+): number => {
+  if (typeof value === "number")
+    return Number.isFinite(value) ? value : fallback;
+  if (typeof value !== "string" || value.trim() === "") return fallback;
+  if (value === "unlimited") return UNLIMITED;
+  const parsed = Number(value);
+
+  return Number.isFinite(parsed) ? parsed : fallback;
+};
+
+/**
  * Map an Aether entitlements response to plan limits. A key Aether does not
  * return (or returns unparseable) falls back to the tier default for that key
  */
 export const entitlementsToLimits = (
   ents: EntitlementsResponse,
 ): { tier: string; limits: PlanLimits } => {
+  // The tier is the one entitlement Aether sends as a string
   const tierValue = findValue(ents, "tier");
-  const tier = tierValue ? String(tierValue) : "free";
+  const tier =
+    typeof tierValue === "string" && tierValue !== "" ? tierValue : "free";
   const defaults = TIER_LIMITS[tier] ?? FREE_LIMITS;
 
   const limits = Object.fromEntries(
-    LIMIT_KEYS.map((key) => {
-      const value = findValue(ents, key);
-      if (value == null || value === "") return [key, defaults[key]];
-      if (value === "unlimited") return [key, UNLIMITED];
-      const parsed = Number(value);
-
-      return [key, Number.isFinite(parsed) ? parsed : defaults[key]];
-    }),
+    LIMIT_KEYS.map((key) => [
+      key,
+      readLimit(findValue(ents, key), defaults[key]),
+    ]),
   ) as PlanLimits;
 
   return { tier, limits };
