@@ -2456,6 +2456,21 @@ type OrganizationSetting implements Node {
   registrationState: String
 }
 
+type SavedView implements Node {
+  """
+  A globally unique identifier. Can be used in various places throughout the system to identify this single value.
+  """
+  id: ID!
+  rowId: UUID!
+  organizationId: String!
+  entity: String!
+  name: String!
+  filters: JSON!
+  position: Int!
+  createdAt: Datetime
+  updatedAt: Datetime
+}
+
 """A connection to a list of `ChannelConnection` values."""
 type ChannelConnectionConnection {
   """A list of `ChannelConnection` objects."""
@@ -2923,6 +2938,91 @@ enum ProductOrderBy {
   ORGANIZATION_ID_DESC
   SKU_ASC
   SKU_DESC
+}
+
+"""A connection to a list of `SavedView` values."""
+type SavedViewConnection {
+  """A list of `SavedView` objects."""
+  nodes: [SavedView]!
+
+  """
+  A list of edges which contains the `SavedView` and cursor to aid in pagination.
+  """
+  edges: [SavedViewEdge]!
+
+  """Information to aid in pagination."""
+  pageInfo: PageInfo!
+
+  """The count of *all* `SavedView` you could get from the connection."""
+  totalCount: Int!
+}
+
+"""A `SavedView` edge in the connection."""
+type SavedViewEdge {
+  """A cursor for use in pagination."""
+  cursor: Cursor
+
+  """The `SavedView` at the end of the edge."""
+  node: SavedView
+}
+
+"""
+A condition to be used against `SavedView` object types. All fields are tested
+for equality and combined with a logical ‘and.’
+"""
+input SavedViewCondition {
+  """Checks for equality with the object’s `rowId` field."""
+  rowId: UUID
+
+  """Checks for equality with the object’s `organizationId` field."""
+  organizationId: String
+
+  """Checks for equality with the object’s `entity` field."""
+  entity: String
+
+  """Checks for equality with the object’s `name` field."""
+  name: String
+}
+
+"""
+A filter to be used against `SavedView` object types. All fields are combined with a logical ‘and.’
+"""
+input SavedViewFilter {
+  """Filter by the object’s `rowId` field."""
+  rowId: UUIDFilter
+
+  """Filter by the object’s `organizationId` field."""
+  organizationId: StringFilter
+
+  """Filter by the object’s `entity` field."""
+  entity: StringFilter
+
+  """Filter by the object’s `name` field."""
+  name: StringFilter
+
+  """Checks for all expressions in this list."""
+  and: [SavedViewFilter!]
+
+  """Checks for any expressions in this list."""
+  or: [SavedViewFilter!]
+
+  """Negates the expression."""
+  not: SavedViewFilter
+}
+
+"""Methods to use when ordering `SavedView`."""
+enum SavedViewOrderBy {
+  NATURAL
+  PRIMARY_KEY_ASC
+  PRIMARY_KEY_DESC
+  ROW_ID_ASC
+  ROW_ID_DESC
+  ORGANIZATION_ID_ASC
+  ORGANIZATION_ID_DESC
+  ENTITY_ASC
+  ENTITY_DESC
+  NAME_ASC
+  NAME_DESC
 }
 
 """A connection to a list of `Supplier` values."""
@@ -3816,6 +3916,53 @@ input QuoteLineItemInput {
   minimumBillingMinutes: Int
   deliverables: [String]
   acceptanceCriteria: [String]
+}
+
+"""The output of our create `SavedView` mutation."""
+type CreateSavedViewPayload {
+  """
+  The exact same `clientMutationId` that was provided in the mutation input,
+  unchanged and unused. May be used by a client to track mutations.
+  """
+  clientMutationId: String
+
+  """The `SavedView` that was created by this mutation."""
+  savedView: SavedView
+
+  """
+  Our root query field type. Allows us to run any query from our mutation payload.
+  """
+  query: Query
+
+  """An edge for our `SavedView`. May be used by Relay 1."""
+  savedViewEdge(
+    """The method to use when ordering `SavedView`."""
+    orderBy: [SavedViewOrderBy!]! = [PRIMARY_KEY_ASC]
+  ): SavedViewEdge
+}
+
+"""All input for the create `SavedView` mutation."""
+input CreateSavedViewInput {
+  """
+  An arbitrary string value with no semantic meaning. Will be included in the
+  payload verbatim. May be used to track mutations by the client.
+  """
+  clientMutationId: String
+
+  """The `SavedView` to be created by this mutation."""
+  savedView: SavedViewInput!
+}
+
+"""An input for mutations affecting `SavedView`"""
+input SavedViewInput {
+  rowId: UUID
+  organizationId: String!
+  entity: String!
+  name: String!
+  filters: JSON
+  position: Int
+  createdAt: Datetime
+  updatedAt: Datetime
 }
 
 """The output of our create `Supplier` mutation."""
@@ -4774,6 +4921,57 @@ input QuoteLineItemPatch {
   acceptanceCriteria: [String]
 }
 
+"""The output of our update `SavedView` mutation."""
+type UpdateSavedViewPayload {
+  """
+  The exact same `clientMutationId` that was provided in the mutation input,
+  unchanged and unused. May be used by a client to track mutations.
+  """
+  clientMutationId: String
+
+  """The `SavedView` that was updated by this mutation."""
+  savedView: SavedView
+
+  """
+  Our root query field type. Allows us to run any query from our mutation payload.
+  """
+  query: Query
+
+  """An edge for our `SavedView`. May be used by Relay 1."""
+  savedViewEdge(
+    """The method to use when ordering `SavedView`."""
+    orderBy: [SavedViewOrderBy!]! = [PRIMARY_KEY_ASC]
+  ): SavedViewEdge
+}
+
+"""All input for the `updateSavedView` mutation."""
+input UpdateSavedViewInput {
+  """
+  An arbitrary string value with no semantic meaning. Will be included in the
+  payload verbatim. May be used to track mutations by the client.
+  """
+  clientMutationId: String
+  rowId: UUID!
+
+  """
+  An object where the defined keys will be set on the `SavedView` being updated.
+  """
+  patch: SavedViewPatch!
+}
+
+"""
+Represents an update to a `SavedView`. Fields that are set will be updated.
+"""
+input SavedViewPatch {
+  rowId: UUID
+  entity: String
+  name: String
+  filters: JSON
+  position: Int
+  createdAt: Datetime
+  updatedAt: Datetime
+}
+
 """The output of our update `Supplier` mutation."""
 type UpdateSupplierPayload {
   """
@@ -5372,6 +5570,40 @@ input DeleteQuoteLineItemInput {
   rowId: UUID!
 }
 
+"""The output of our delete `SavedView` mutation."""
+type DeleteSavedViewPayload {
+  """
+  The exact same `clientMutationId` that was provided in the mutation input,
+  unchanged and unused. May be used by a client to track mutations.
+  """
+  clientMutationId: String
+
+  """The `SavedView` that was deleted by this mutation."""
+  savedView: SavedView
+  deletedSavedViewId: ID
+
+  """
+  Our root query field type. Allows us to run any query from our mutation payload.
+  """
+  query: Query
+
+  """An edge for our `SavedView`. May be used by Relay 1."""
+  savedViewEdge(
+    """The method to use when ordering `SavedView`."""
+    orderBy: [SavedViewOrderBy!]! = [PRIMARY_KEY_ASC]
+  ): SavedViewEdge
+}
+
+"""All input for the `deleteSavedView` mutation."""
+input DeleteSavedViewInput {
+  """
+  An arbitrary string value with no semantic meaning. Will be included in the
+  payload verbatim. May be used to track mutations by the client.
+  """
+  clientMutationId: String
+  rowId: UUID!
+}
+
 """The output of our delete `Supplier` mutation."""
 type DeleteSupplierPayload {
   """
@@ -5533,6 +5765,9 @@ type Query implements Node {
   """Get a single `QuoteLineItem`."""
   quoteLineItem(rowId: UUID!): QuoteLineItem
 
+  """Get a single `SavedView`."""
+  savedView(rowId: UUID!): SavedView
+
   """Get a single `Supplier`."""
   supplier(rowId: UUID!): Supplier
   mantleCallingCode(region: String): String
@@ -5664,6 +5899,12 @@ type Query implements Node {
     """
     id: ID!
   ): QuoteLineItem
+
+  """Reads a single `SavedView` using its globally unique `ID`."""
+  savedViewById(
+    """The globally unique `ID` to be used in selecting a single `SavedView`."""
+    id: ID!
+  ): SavedView
 
   """Reads a single `Supplier` using its globally unique `ID`."""
   supplierById(
@@ -6251,6 +6492,40 @@ type Query implements Node {
     orderBy: [QuoteLineItemOrderBy!] = [PRIMARY_KEY_ASC]
   ): QuoteLineItemConnection
 
+  """Reads and enables pagination through a set of `SavedView`."""
+  savedViews(
+    """Only read the first `n` values of the set."""
+    first: Int
+
+    """Only read the last `n` values of the set."""
+    last: Int
+
+    """
+    Skip the first `n` values from our `after` cursor, an alternative to cursor
+    based pagination. May not be used with `last`.
+    """
+    offset: Int
+
+    """Read all values in the set before (above) this cursor."""
+    before: Cursor
+
+    """Read all values in the set after (below) this cursor."""
+    after: Cursor
+
+    """
+    A condition to be used in determining which values should be returned by the collection.
+    """
+    condition: SavedViewCondition
+
+    """
+    A filter to be used in determining which values should be returned by the collection.
+    """
+    filter: SavedViewFilter
+
+    """The method to use when ordering `SavedView`."""
+    orderBy: [SavedViewOrderBy!] = [PRIMARY_KEY_ASC]
+  ): SavedViewConnection
+
   """Reads and enables pagination through a set of `Supplier`."""
   suppliers(
     """Only read the first `n` values of the set."""
@@ -6426,6 +6701,14 @@ type Mutation {
     input: CreateQuoteLineItemInput!
   ): CreateQuoteLineItemPayload
 
+  """Creates a single `SavedView`."""
+  createSavedView(
+    """
+    The exclusive input argument for this mutation. An object type, make sure to see documentation for this object’s fields.
+    """
+    input: CreateSavedViewInput!
+  ): CreateSavedViewPayload
+
   """Creates a single `Supplier`."""
   createSupplier(
     """
@@ -6564,6 +6847,14 @@ type Mutation {
     input: UpdateQuoteLineItemInput!
   ): UpdateQuoteLineItemPayload
 
+  """Updates a single `SavedView` using a unique key and a patch."""
+  updateSavedView(
+    """
+    The exclusive input argument for this mutation. An object type, make sure to see documentation for this object’s fields.
+    """
+    input: UpdateSavedViewInput!
+  ): UpdateSavedViewPayload
+
   """Updates a single `Supplier` using a unique key and a patch."""
   updateSupplier(
     """
@@ -6699,6 +6990,14 @@ type Mutation {
     """
     input: DeleteQuoteLineItemInput!
   ): DeleteQuoteLineItemPayload
+
+  """Deletes a single `SavedView` using a unique key."""
+  deleteSavedView(
+    """
+    The exclusive input argument for this mutation. An object type, make sure to see documentation for this object’s fields.
+    """
+    input: DeleteSavedViewInput!
+  ): DeleteSavedViewPayload
 
   """Deletes a single `Supplier` using a unique key."""
   deleteSupplier(

@@ -27,6 +27,7 @@ export const TABLE_OWNERSHIP: Record<string, Ownership> = {
   person: { kind: "org" },
   product: { kind: "org" },
   quote: { kind: "org" },
+  saved_view: { kind: "org" },
   supplier: { kind: "org" },
   company_member: {
     kind: "child",
