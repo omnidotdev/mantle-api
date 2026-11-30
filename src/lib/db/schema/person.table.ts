@@ -17,7 +17,8 @@ export const personTable = pgTable(
     id: generateDefaultId(),
     organizationId: text("organization_id").notNull(),
     firstName: text("first_name").notNull(),
-    lastName: text("last_name").notNull(),
+    /** Optional: many contacts go by one name, and desks or inboxes have none */
+    lastName: text("last_name").default("").notNull(),
     emails: text().array(),
     phone: text(),
     internal: boolean().default(false).notNull(),
