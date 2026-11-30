@@ -1,5 +1,5 @@
 import { useGenericAuth } from "@envelop/generic-auth";
-import { createOrganizationHydrator } from "@omnidotdev/providers";
+import { createOrganizationHydrator } from "@omnidotdev/providers/auth";
 import { createRemoteJWKSet, jwtVerify } from "jose";
 
 import {
