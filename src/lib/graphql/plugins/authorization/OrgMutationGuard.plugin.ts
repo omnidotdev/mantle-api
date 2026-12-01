@@ -22,6 +22,7 @@ export const TABLE_OWNERSHIP: Record<string, Ownership> = {
   credit_transaction: { kind: "org" },
   custom_field: { kind: "org" },
   document_numbering_config: { kind: "org" },
+  email_campaign: { kind: "org" },
   invoice: { kind: "org" },
   organization_settings: { kind: "org" },
   person: { kind: "org" },
@@ -29,6 +30,11 @@ export const TABLE_OWNERSHIP: Record<string, Ownership> = {
   quote: { kind: "org" },
   saved_view: { kind: "org" },
   supplier: { kind: "org" },
+  email_recipient: {
+    kind: "child",
+    parentTable: "email_campaign",
+    parentKey: "campaignId",
+  },
   company_member: {
     kind: "child",
     parentTable: "company",

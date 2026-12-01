@@ -91,7 +91,7 @@ const scopeChild = (parentTable: string, fkColumn: string): PlanWrapperFn =>
  *   company_member -> company, invoice_line_item -> invoice,
  *   payment -> invoice, quote_line_item -> quote,
  *   inventory_adjustment -> product, person_external_link -> person,
- *   product_external_link -> product
+ *   product_external_link -> product, email_recipient -> email_campaign
  */
 const ORG_TABLES: Record<string, ScopeSetting> = {
   channelConnection: "app.admin_organization_ids",
@@ -99,6 +99,7 @@ const ORG_TABLES: Record<string, ScopeSetting> = {
   creditTransaction: "app.organization_ids",
   customField: "app.organization_ids",
   documentNumberingConfig: "app.organization_ids",
+  emailCampaign: "app.organization_ids",
   invoice: "app.organization_ids",
   organizationSetting: "app.organization_ids",
   person: "app.organization_ids",
@@ -114,6 +115,7 @@ const ORG_COLLECTIONS: Record<string, string> = {
   creditTransaction: "creditTransactions",
   customField: "customFields",
   documentNumberingConfig: "documentNumberingConfigs",
+  emailCampaign: "emailCampaigns",
   invoice: "invoices",
   organizationSetting: "organizationSettings",
   person: "people",
@@ -131,6 +133,11 @@ const CHILD_TABLES: Record<
     collection: "companyMembers",
     parent: "company",
     fk: "company_id",
+  },
+  emailRecipient: {
+    collection: "emailRecipients",
+    parent: "email_campaign",
+    fk: "campaign_id",
   },
   inventoryAdjustment: {
     collection: "inventoryAdjustments",

@@ -34,6 +34,29 @@ import { jsonPgSmartTags } from "postgraphile/utils";
 const HIDDEN = { behavior: "-*" } as const;
 const CREATE_ONLY = { behavior: "-attribute:update" } as const;
 const APPEND_ONLY = { behavior: "-insert -update -delete" } as const;
+const SERVER_ONLY = {
+  behavior: "-attribute:insert -attribute:update",
+} as const;
+
+/**
+ * Columns of a campaign recipient only the send flow and Herald's webhooks
+ * write. Recipients are added by addEmailCampaignRecipients (no generated
+ * create); a member may remove one, or mark that they replied
+ */
+const RECIPIENT_SERVER_COLUMNS = [
+  "campaign_id",
+  "person_id",
+  "email",
+  "variables",
+  "status",
+  "herald_message_id",
+  "error",
+  "sent_at",
+  "delivered_at",
+  "opened_at",
+  "open_count",
+  "clicked_at",
+];
 
 /** Tables with their own workspace column */
 const WORKSPACE_TABLES = [
@@ -42,6 +65,7 @@ const WORKSPACE_TABLES = [
   "credit_transaction",
   "custom_field",
   "document_numbering_config",
+  "email_campaign",
   "invoice",
   "organization_settings",
   "person",
@@ -59,6 +83,7 @@ const HideInternalDataPlugin = jsonPgSmartTags(
         usage_event: { tags: HIDDEN },
         entitlement_snapshot: { tags: HIDDEN },
         credit_transaction: { tags: APPEND_ONLY },
+        email_recipient: { tags: { behavior: "-insert" } },
       },
       attribute: {
         ...Object.fromEntries(
@@ -72,6 +97,14 @@ const HideInternalDataPlugin = jsonPgSmartTags(
         "custom_field.type": { tags: CREATE_ONLY },
         "inventory_adjustment.product_id": { tags: CREATE_ONLY },
         "inventory_adjustment.quantity_change": { tags: CREATE_ONLY },
+        "email_campaign.status": { tags: SERVER_ONLY },
+        "email_campaign.sent_at": { tags: SERVER_ONLY },
+        ...Object.fromEntries(
+          RECIPIENT_SERVER_COLUMNS.map((column) => [
+            `email_recipient.${column}`,
+            { tags: SERVER_ONLY },
+          ]),
+        ),
       },
     },
   },

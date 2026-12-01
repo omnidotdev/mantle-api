@@ -45,6 +45,8 @@ const CASES: TableCase[] = [
   { table: "quote", collection: "quotes", single: "quote", type: "Quote", column: "title", field: "title" },
   { table: "supplier", collection: "suppliers", single: "supplier", type: "Supplier", column: "name", field: "name" },
   { table: "saved_view", collection: "savedViews", single: "savedView", type: "SavedView", column: "name", field: "name" },
+  { table: "email_campaign", collection: "emailCampaigns", single: "emailCampaign", type: "EmailCampaign", column: "name", field: "name" },
+  { table: "email_recipient", collection: "emailRecipients", single: "emailRecipient", type: "EmailRecipient", column: "email", field: "email" },
   { table: "company_member", collection: "companyMembers", single: "companyMember", type: "CompanyMember", column: "title", field: "title" },
   { table: "inventory_adjustment", collection: "inventoryAdjustments", single: "inventoryAdjustment", type: "InventoryAdjustment", column: "reason", field: "reason" },
   { table: "invoice_line_item", collection: "invoiceLineItems", single: "invoiceLineItem", type: "InvoiceLineItem", column: "description", field: "description" },
@@ -70,6 +72,10 @@ const seedWorkspace = async (
     "insert into person (organization_id, first_name, last_name, notes) values ($1, 'Ada', 'L', 'seed') returning id",
     [org],
   );
+  const campaign = await one(
+    "insert into email_campaign (organization_id, name, from_address, subject) values ($1, 'Launch', 'a@b.test', 'Hi') returning id",
+    [org],
+  );
   const product = await one(
     "insert into product (organization_id, name) values ($1, 'Widget') returning id",
     [org],
@@ -89,6 +95,11 @@ const seedWorkspace = async (
     product,
     invoice,
     quote,
+    email_campaign: campaign,
+    email_recipient: await one(
+      "insert into email_recipient (campaign_id, email) values ($1, 'seed@example.com') returning id",
+      [campaign],
+    ),
     saved_view: await one(
       "insert into saved_view (organization_id, entity, name) values ($1, 'person', 'Press') returning id",
       [org],

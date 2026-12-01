@@ -13,6 +13,7 @@ import {
 } from "lib/graphql/plugins/authorization";
 import ConvertQuoteToInvoicePlugin from "lib/graphql/plugins/convertQuoteToInvoice.plugin";
 import CustomFieldsPlugin from "lib/graphql/plugins/customFields.plugin";
+import EmailCampaignsPlugin from "lib/graphql/plugins/emailCampaigns.plugin";
 import { EventEmissionPlugin } from "lib/graphql/plugins/events";
 import GenerateDocumentNumberPlugin from "lib/graphql/plugins/generateDocumentNumber.plugin";
 import HideInternalDataPlugin from "lib/graphql/plugins/hideInternalData.plugin";
@@ -46,6 +47,7 @@ const graphilePreset: GraphileConfig.Preset = {
     PlanLimitsPlugin,
     ValidatePaymentLinkPlugin,
     CustomFieldsPlugin,
+    EmailCampaignsPlugin,
     GenerateDocumentNumberPlugin,
     InvoicePdfPlugin,
     InventoryAdjustmentPlugin,
