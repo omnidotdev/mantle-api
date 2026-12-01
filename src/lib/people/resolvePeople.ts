@@ -125,6 +125,9 @@ const filterConditions = (filters: PeopleFilters): SQL[] => {
   if (filters.type === "internal") conditions.push(sql`p.internal`);
   if (filters.type === "external") conditions.push(sql`NOT p.internal`);
 
+  if (filters.consent === "yes") conditions.push(sql`p.email_consent`);
+  if (filters.consent === "no") conditions.push(sql`NOT p.email_consent`);
+
   if (filters.company) {
     // Compared as text so an id that is not a uuid matches nothing instead of
     // failing the cast
