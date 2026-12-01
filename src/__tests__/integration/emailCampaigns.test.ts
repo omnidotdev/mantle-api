@@ -3,6 +3,9 @@ import { createHmac } from "node:crypto";
 import { describe, expect, test } from "bun:test";
 import { HttpResponse, http } from "msw";
 
+import { hashApiKey, verifyApiKey } from "lib/apiKeys";
+import { API_PUBLIC_URL } from "lib/config/env.config";
+import { linkHeraldContacts } from "lib/emailCampaigns/heraldContacts";
 import { createHeraldWebhook } from "lib/emailCampaigns/heraldWebhook";
 import { sendDueCampaigns } from "lib/emailCampaigns/scheduler";
 import { mswServer } from "test/setup/mswServer";
@@ -14,6 +17,13 @@ const OTHER_ORG = "org-campaigns-other";
 const owner = { id: "user-ec-owner", name: "Owner" };
 const member = { id: "user-ec-member", name: "Member" };
 const SECRET = "whsec-test";
+const PEPPER = process.env.API_KEY_PEPPER ?? "";
+
+/** What Herald was sent to read Mantle people with */
+interface Link {
+  authorization: string | null;
+  body: { apiUrl: string; apiKey: string };
+}
 
 interface Sent {
   to: string;
@@ -23,10 +33,32 @@ interface Sent {
   idempotencyKey?: string;
 }
 
-/** Mock Herald: verified domains, webhook creation, and batch sends */
-const mockHerald = (sent: Sent[] = [], domains = ["topcrush.app"]) => {
+/** Herald's Mantle link answers with this status from now on */
+const failHeraldLink = (status = 500) =>
+  mswServer.use(
+    http.put(`${HERALD}/integrations/mantle`, () =>
+      HttpResponse.json({ error: "down" }, { status }),
+    ),
+  );
+
+/**
+ * Mock Herald: verified domains, webhook creation, batch sends, and the
+ * Mantle link (recorded in `links`)
+ */
+const mockHerald = (
+  sent: Sent[] = [],
+  domains = ["topcrush.app"],
+  links: Link[] = [],
+) => {
   let next = 0;
   mswServer.use(
+    http.put(`${HERALD}/integrations/mantle`, async ({ request }) => {
+      links.push({
+        authorization: request.headers.get("authorization"),
+        body: (await request.json()) as Link["body"],
+      });
+      return HttpResponse.json({ connected: true });
+    }),
     http.post(`${HERALD}/graphql`, async ({ request }) => {
       const { query, variables } = (await request.json()) as {
         query: string;
@@ -168,6 +200,7 @@ describe("email campaigns", () => {
       apiKey: "hk_test",
       webhookId: "wh-1",
       webhookSecret: SECRET,
+      mantleKeyId: expect.any(String),
     });
   });
 
@@ -373,6 +406,246 @@ describe("email campaigns", () => {
     expect((await send(campaign)).errors?.[0]?.message).toContain(
       "verified domain",
     );
+  });
+
+  describe("Mantle contacts in Herald", () => {
+    const admin = { id: "user-ec-admin", name: "Admin" };
+    const asAdmin = () => ctx.graphqlAs(admin, [ORG], ["admin"]);
+
+    const STATUS = "connected domains replyTracking contactsLinked";
+
+    const connectAs = (apiKey = "hk_test") =>
+      asOwner().execute<{ connectHerald: { contactsLinked: boolean } }>(
+        `mutation ($input: ConnectHeraldInput!) {
+          connectHerald(input: $input) { ${STATUS} }
+        }`,
+        { input: { organizationId: ORG, apiKey } },
+      );
+
+    const relink = (as = asOwner) =>
+      as().execute<{
+        linkHeraldContacts: { connected: boolean; contactsLinked: boolean };
+      }>(
+        `mutation ($org: String!) { linkHeraldContacts(organizationId: $org) { ${STATUS} } }`,
+        { org: ORG },
+      );
+
+    const sendingStatus = async () =>
+      (
+        await asMember().execute<{
+          emailSending: { connected: boolean; contactsLinked: boolean };
+        }>(`query ($org: String!) { emailSending(organizationId: $org) { ${STATUS} } }`, {
+          org: ORG,
+        })
+      ).data?.emailSending;
+
+    const heraldKeys = async () =>
+      (
+        await ctx.pool.query<{
+          id: string;
+          name: string;
+          scopes: string[];
+          key_hash: string;
+          revoked_at: Date | null;
+        }>(
+          "select id, name, scopes, key_hash, revoked_at from api_key where organization_id = $1 order by created_at",
+          [ORG],
+        )
+      ).rows;
+
+    const storedKeyId = async () =>
+      (
+        await ctx.pool.query(
+          "select credentials->>'mantleKeyId' as id from channel_connection where organization_id = $1 and provider = 'herald'",
+          [ORG],
+        )
+      ).rows[0]?.id as string | null | undefined;
+
+    test("connecting gives Herald a people:read key for the workspace", async () => {
+      const links: Link[] = [];
+      mockHerald([], undefined, links);
+
+      const result = await connectAs();
+      expect(result.errors).toBeUndefined();
+      expect(result.data?.connectHerald.contactsLinked).toBe(true);
+
+      expect(links).toHaveLength(1);
+      const [link] = links;
+      expect(link?.authorization).toBe("Bearer hk_test");
+      expect(link?.body.apiUrl).toBe(API_PUBLIC_URL!.replace(/\/$/, ""));
+      expect(link?.body.apiKey).toMatch(/^mk_[A-Za-z0-9_-]{43}$/);
+
+      const keys = await heraldKeys();
+      expect(keys).toHaveLength(1);
+      expect(keys[0]).toMatchObject({
+        name: "Herald",
+        scopes: ["people:read"],
+        revoked_at: null,
+      });
+      expect(keys[0]?.key_hash).toBe(hashApiKey(link!.body.apiKey, PEPPER));
+      expect(await storedKeyId()).toBe(keys[0]?.id);
+
+      // The key Herald holds reads this workspace
+      // biome-ignore lint/suspicious/noExplicitAny: test database client stands in for the pool
+      const verified = await verifyApiKey(ctx.db as any, PEPPER, link!.body.apiKey);
+      expect(verified?.organizationId).toBe(ORG);
+
+      expect(await sendingStatus()).toMatchObject({
+        connected: true,
+        contactsLinked: true,
+      });
+    });
+
+    test("reconnecting rotates the key, revoking the one Herald held", async () => {
+      const links: Link[] = [];
+      mockHerald([], undefined, links);
+      await connectAs();
+      await connectAs();
+
+      expect(links).toHaveLength(2);
+      expect(links[0]?.body.apiKey).not.toBe(links[1]?.body.apiKey);
+
+      const keys = await heraldKeys();
+      expect(keys).toHaveLength(2);
+      expect(keys[0]?.revoked_at).not.toBeNull();
+      expect(keys[1]?.revoked_at).toBeNull();
+      expect(await storedKeyId()).toBe(keys[1]?.id);
+      expect(await sendingStatus()).toMatchObject({ contactsLinked: true });
+    });
+
+    test("a Herald failure still connects email sending, reporting contacts unlinked", async () => {
+      mockHerald();
+      failHeraldLink();
+
+      const result = await connectAs();
+      expect(result.errors).toBeUndefined();
+      expect(result.data?.connectHerald).toMatchObject({
+        connected: true,
+        domains: ["topcrush.app"],
+        contactsLinked: false,
+      });
+
+      // The key Herald never took is revoked, and none is recorded
+      const keys = await heraldKeys();
+      expect(keys.every((key) => key.revoked_at !== null)).toBe(true);
+      expect(await storedKeyId()).toBeNull();
+      expect(await sendingStatus()).toMatchObject({
+        connected: true,
+        contactsLinked: false,
+      });
+    });
+
+    test("a failed rotation keeps the key Herald already holds", async () => {
+      mockHerald();
+      await connectAs();
+      const [held] = await heraldKeys();
+
+      failHeraldLink(503);
+      expect((await relink()).errors?.[0]?.message).toContain("Try again");
+
+      const keys = await heraldKeys();
+      expect(keys.find((key) => key.id === held?.id)?.revoked_at).toBeNull();
+      expect(await storedKeyId()).toBe(held?.id);
+      expect(await sendingStatus()).toMatchObject({ contactsLinked: true });
+    });
+
+    test("switching Herald accounts revokes the old account's key", async () => {
+      mockHerald();
+      await connectAs("hk_old");
+      const [old] = await heraldKeys();
+
+      failHeraldLink();
+      const result = await connectAs("hk_new");
+      expect(result.data?.connectHerald.contactsLinked).toBe(false);
+
+      const keys = await heraldKeys();
+      expect(keys.find((key) => key.id === old?.id)?.revoked_at).not.toBeNull();
+      expect(await storedKeyId()).toBeNull();
+    });
+
+    test("owners and admins retry linking with the stored connection", async () => {
+      const links: Link[] = [];
+      mockHerald([], undefined, links);
+      failHeraldLink();
+      await connectAs();
+      expect(await sendingStatus()).toMatchObject({ contactsLinked: false });
+
+      // Herald is back
+      mswServer.resetHandlers();
+      mockHerald([], undefined, links);
+
+      expect((await relink(asMember)).errors?.[0]?.message).toContain(
+        "owners and admins",
+      );
+      expect(links).toHaveLength(0);
+
+      const result = await relink(asAdmin);
+      expect(result.errors).toBeUndefined();
+      expect(result.data?.linkHeraldContacts).toMatchObject({
+        connected: true,
+        contactsLinked: true,
+      });
+      expect(links).toHaveLength(1);
+      expect(links[0]?.authorization).toBe("Bearer hk_test");
+      expect(await sendingStatus()).toMatchObject({ contactsLinked: true });
+    });
+
+    test("linking needs a Herald connection in the workspace", async () => {
+      mockHerald();
+      expect((await relink()).errors?.[0]?.message).toContain("Connect Herald");
+      expect(await heraldKeys()).toHaveLength(0);
+    });
+
+    test("without a server pepper no key is minted and Herald is not called", async () => {
+      mockHerald();
+      await connectAs();
+      const before = (await heraldKeys()).length;
+
+      const calls: string[] = [];
+      const linked = await linkHeraldContacts(
+        // biome-ignore lint/suspicious/noExplicitAny: test database client stands in for the pool
+        ctx.db as any,
+        ORG,
+        "hk_test",
+        {
+          pepper: "",
+          fetchImpl: async (url) => {
+            calls.push(url);
+            return HttpResponse.json({ connected: true });
+          },
+        },
+      );
+      expect(linked).toBe(false);
+      expect(calls).toEqual([]);
+      expect(await heraldKeys()).toHaveLength(before);
+    });
+
+    test("calls Herald through the fetch it is given", async () => {
+      mockHerald();
+      await connectAs();
+
+      const calls: { url: string; init: RequestInit }[] = [];
+      const linked = await linkHeraldContacts(
+        // biome-ignore lint/suspicious/noExplicitAny: test database client stands in for the pool
+        ctx.db as any,
+        ORG,
+        "hk_test",
+        {
+          apiUrl: "https://mantle.example/",
+          fetchImpl: async (url, init) => {
+            calls.push({ url, init });
+            return HttpResponse.json({ connected: true });
+          },
+        },
+      );
+      expect(linked).toBe(true);
+      expect(calls).toHaveLength(1);
+      expect(calls[0]?.url).toBe(`${HERALD}/integrations/mantle`);
+      expect(calls[0]?.init.method).toBe("PUT");
+      expect(JSON.parse(String(calls[0]?.init.body)).apiUrl).toBe(
+        "https://mantle.example",
+      );
+    });
   });
 
   describe("herald webhook", () => {

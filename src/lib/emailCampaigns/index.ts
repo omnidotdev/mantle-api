@@ -21,6 +21,8 @@ export interface HeraldCredentials {
   apiKey: string;
   webhookId: string;
   webhookSecret: string;
+  /** The `people:read` key Herald reads Mantle people with, when linked */
+  mantleKeyId?: string;
 }
 
 /** The workspace's Herald connection, or null when it has none */

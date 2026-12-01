@@ -2,8 +2,9 @@ import { HERALD_API_URL } from "lib/config/env.config";
 
 /**
  * Minimal Herald client for email campaigns: check a workspace's API key,
- * register the webhook Herald reports delivery and engagement to, and send
- * personalized messages in batches
+ * register the webhook Herald reports delivery and engagement to, send
+ * personalized messages in batches, and hand Herald the key it reads the
+ * workspace's Mantle people with
  */
 
 /** One personalized message; Herald merges `variables` into the templates */
@@ -34,13 +35,20 @@ export const HERALD_BATCH_SIZE = 100;
 
 export class HeraldError extends Error {}
 
+/** The fetch Herald is called with; tests pass their own */
+export type HeraldFetch = (url: string, init: RequestInit) => Promise<Response>;
+
 const request = async <T>(
   apiKey: string,
   path: string,
   body: unknown,
+  {
+    method = "POST",
+    fetchImpl = fetch,
+  }: { method?: string; fetchImpl?: HeraldFetch } = {},
 ): Promise<T> => {
-  const response = await fetch(`${HERALD_API_URL}${path}`, {
-    method: "POST",
+  const response = await fetchImpl(`${HERALD_API_URL}${path}`, {
+    method,
     headers: {
       Authorization: `Bearer ${apiKey}`,
       "Content-Type": "application/json",
@@ -113,3 +121,24 @@ export const sendBatch = async (
       messages,
     })
   ).results;
+
+/**
+ * Give Herald the Mantle API base and a `people:read` key, so the workspace's
+ * Herald audiences can read its Mantle people live. Replaces any key Herald
+ * held before
+ */
+export const linkMantle = async (
+  apiKey: string,
+  mantle: { apiUrl: string; apiKey: string },
+  fetchImpl?: HeraldFetch,
+): Promise<void> => {
+  const result = await request<{ connected?: boolean }>(
+    apiKey,
+    "/integrations/mantle",
+    mantle,
+    { method: "PUT", fetchImpl },
+  );
+  if (result.connected !== true) {
+    throw new HeraldError("Herald did not accept the Mantle connection");
+  }
+};

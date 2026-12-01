@@ -52,6 +52,7 @@ const POLICY: SchemaSurfacePolicy = {
     ),
     issueCredit: "member of the credited workspace (assertWorkspaceAccess)",
     connectHerald: "owner or admin of the workspace (assertWorkspaceAdmin)",
+    linkHeraldContacts: "owner or admin of the workspace (assertWorkspaceAdmin)",
     addEmailCampaignRecipients:
       "member of the campaign's workspace; contacts outside it are skipped",
     sendEmailCampaign: "member of the campaign's workspace (assertWorkspaceAccess)",

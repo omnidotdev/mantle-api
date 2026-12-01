@@ -55,6 +55,12 @@ Services that read a workspace's people (e.g. Herald resolving an audience at se
 
 Each person carries `id`, `email` (their first), `firstName`, `lastName`, `fullName`, `company` (primary company name), `tags`, `emailConsent` and `internal`.
 
+`GET /v1/views` with the same key returns `{ data: [{ id, name }] }`: the workspace's saved people views, by position then name, to pass as `view`.
+
+### Herald
+
+Connecting Herald (`connectHerald`) also mints a `people:read` key named "Herald" and registers it with Herald (`PUT /integrations/mantle` with `API_PUBLIC_URL` and the key), so Herald audiences read the workspace's people live. Reconnecting rotates the key and revokes the old one. If `API_KEY_PEPPER` is unset or Herald cannot be reached, email sending still connects and `emailSending.contactsLinked` is `false`; owners and admins retry with `linkHeraldContacts`.
+
 ## Diagnostics
 
 - `GET /health` reports liveness and the running commit
