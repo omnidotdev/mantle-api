@@ -4,6 +4,7 @@ import { describe, expect, test } from "bun:test";
 import { HttpResponse, http } from "msw";
 
 import { createHeraldWebhook } from "lib/emailCampaigns/heraldWebhook";
+import { sendDueCampaigns } from "lib/emailCampaigns/scheduler";
 import { mswServer } from "test/setup/mswServer";
 import { setupTestContext } from "test/setup/testContext";
 
@@ -123,15 +124,27 @@ describe("email campaigns", () => {
       { input: { campaignId, personIds } },
     );
 
-  const send = (campaignId: string, testEmail?: string) =>
+  const send = (campaignId: string, testEmail?: string, sendAt?: string) =>
     asMember().execute<{
-      sendEmailCampaign: { sent: number; failed: number };
+      sendEmailCampaign: {
+        sent: number;
+        failed: number;
+        scheduledAt: string | null;
+      };
     }>(
       `mutation ($input: SendEmailCampaignInput!) {
-        sendEmailCampaign(input: $input) { sent failed }
+        sendEmailCampaign(input: $input) { sent failed scheduledAt }
       }`,
-      { input: { campaignId, testEmail } },
+      { input: { campaignId, testEmail, sendAt } },
     );
+
+  const status = async (campaignId: string) =>
+    (
+      await ctx.pool.query(
+        "select status, scheduled_at from email_campaign where id = $1",
+        [campaignId],
+      )
+    ).rows[0];
 
   test("only owners and admins connect Herald", async () => {
     mockHerald();
@@ -209,7 +222,11 @@ describe("email campaigns", () => {
 
     const result = await send(campaign);
     expect(result.errors).toBeUndefined();
-    expect(result.data?.sendEmailCampaign).toEqual({ sent: 1, failed: 1 });
+    expect(result.data?.sendEmailCampaign).toEqual({
+      sent: 1,
+      failed: 1,
+      scheduledAt: null,
+    });
     expect(sent).toHaveLength(2);
 
     const rows = await ctx.pool.query(
@@ -233,6 +250,71 @@ describe("email campaigns", () => {
     expect((await send(campaign)).errors?.[0]?.message).toContain(
       "already sent",
     );
+    expect(sent).toHaveLength(2);
+  });
+
+  test("schedules a campaign and sends it once its time comes", async () => {
+    const sent = mockHerald();
+    await connect();
+    const { campaign, people } = await seed();
+    await addRecipients(campaign, people);
+
+    const later = new Date(Date.now() + 3_600_000).toISOString();
+    const result = await send(campaign, undefined, later);
+    expect(result.errors).toBeUndefined();
+    expect(result.data?.sendEmailCampaign.scheduledAt).toBe(later);
+    expect((await status(campaign)).status).toBe("scheduled");
+    expect(sent).toHaveLength(0);
+
+    // Not due yet: the scheduler leaves it alone
+    // biome-ignore lint/suspicious/noExplicitAny: test database client stands in for the pool
+    await sendDueCampaigns(ctx.db as any);
+    expect(sent).toHaveLength(0);
+
+    // Due: the scheduler sends it once
+    await ctx.pool.query(
+      "update email_campaign set scheduled_at = now() - interval '1 minute' where id = $1",
+      [campaign],
+    );
+    // biome-ignore lint/suspicious/noExplicitAny: test database client stands in for the pool
+    await sendDueCampaigns(ctx.db as any);
+    // biome-ignore lint/suspicious/noExplicitAny: test database client stands in for the pool
+    await sendDueCampaigns(ctx.db as any);
+    expect(sent).toHaveLength(2);
+    expect((await status(campaign)).status).toBe("sent");
+  });
+
+  test("cancels a scheduled campaign back to draft", async () => {
+    const sent = mockHerald();
+    await connect();
+    const { campaign, people } = await seed();
+    await addRecipients(campaign, people);
+    await send(campaign, undefined, new Date(Date.now() + 3_600_000).toISOString());
+
+    const cancel = await asMember().execute<{ cancelScheduledEmailCampaign: boolean }>(
+      `mutation ($id: UUID!) { cancelScheduledEmailCampaign(campaignId: $id) }`,
+      { id: campaign },
+    );
+    expect(cancel.errors).toBeUndefined();
+    expect(await status(campaign)).toMatchObject({ status: "draft", scheduled_at: null });
+
+    await ctx.pool.query(
+      "update email_campaign set scheduled_at = now() - interval '1 minute' where id = $1",
+      [campaign],
+    );
+    // biome-ignore lint/suspicious/noExplicitAny: test database client stands in for the pool
+    await sendDueCampaigns(ctx.db as any);
+    expect(sent).toHaveLength(0);
+  });
+
+  test("a time in the past sends right away", async () => {
+    const sent = mockHerald();
+    await connect();
+    const { campaign, people } = await seed();
+    await addRecipients(campaign, people);
+
+    const result = await send(campaign, undefined, new Date(Date.now() - 60_000).toISOString());
+    expect(result.data?.sendEmailCampaign).toMatchObject({ sent: 1, scheduledAt: null });
     expect(sent).toHaveLength(2);
   });
 

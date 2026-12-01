@@ -22,6 +22,7 @@ import graphilePreset from "lib/config/graphile.config";
 import { dbPool, pgPool } from "lib/db/db";
 import heraldWebhook from "lib/emailCampaigns/heraldWebhook";
 import { startReplyPoller } from "lib/emailCampaigns/replyPoller";
+import { startCampaignScheduler } from "lib/emailCampaigns/scheduler";
 import createGraphqlContext from "lib/graphql/createGraphqlContext";
 import { armorPlugin, authenticationPlugin } from "lib/graphql/plugins";
 import idpWebhook from "lib/idp/idpWebhook";
@@ -117,6 +118,8 @@ app.listen({
 
 // Mark campaign recipients who replied, from each connected reply mailbox
 startReplyPoller();
+// Send scheduled campaigns when their time comes
+startCampaignScheduler();
 
 // biome-ignore lint/suspicious/noConsole: startup banner
 console.log(

@@ -53,11 +53,15 @@ const EmailCampaignsPlugin = makeExtendSchemaPlugin({
 			campaignId: UUID!
 			"""Send one preview copy here instead of sending the campaign"""
 			testEmail: String
+			"""Send at this time instead of now (the campaign waits as scheduled)"""
+			sendAt: Datetime
 		}
 
 		type SendEmailCampaignPayload {
 			sent: Int!
 			failed: Int!
+			"""When the campaign will go out, when it was scheduled"""
+			scheduledAt: Datetime
 		}
 
 		extend type Query {
@@ -70,6 +74,8 @@ const EmailCampaignsPlugin = makeExtendSchemaPlugin({
 				input: AddEmailCampaignRecipientsInput!
 			): AddEmailCampaignRecipientsPayload!
 			sendEmailCampaign(input: SendEmailCampaignInput!): SendEmailCampaignPayload!
+			"""Return a scheduled campaign to draft, so it does not go out"""
+			cancelScheduledEmailCampaign(campaignId: UUID!): Boolean!
 			connectReplyMailbox(input: ConnectReplyMailboxInput!): EmailSendingStatus!
 			"""Mark recipients who replied; returns how many were newly marked"""
 			checkCampaignReplies(campaignId: UUID!): Int!
@@ -222,7 +228,10 @@ const EmailCampaignsPlugin = makeExtendSchemaPlugin({
               | undefined;
             assertWorkspaceAccess(context, campaign?.organization_id ?? null);
             if (!campaign) throw new GraphQLError("Campaign not found");
-            if (campaign.status !== "draft") {
+            if (
+              campaign.status !== "draft" &&
+              campaign.status !== "scheduled"
+            ) {
               throw new GraphQLError(
                 "Recipients can only be added before the campaign is sent",
               );
@@ -346,7 +355,13 @@ const EmailCampaignsPlugin = makeExtendSchemaPlugin({
         () =>
           async (
             _parent: unknown,
-            args: { input: { campaignId: string; testEmail?: string | null } },
+            args: {
+              input: {
+                campaignId: string;
+                testEmail?: string | null;
+                sendAt?: string | null;
+              };
+            },
             context: { observer?: unknown; organizationIds?: string[] },
           ) => {
             const { sql } = await import("drizzle-orm");
@@ -358,8 +373,8 @@ const EmailCampaignsPlugin = makeExtendSchemaPlugin({
             const {
               addressDomain,
               heraldCredentials,
+              sendCampaignNow,
               sendTest,
-              sendToRecipients,
             } = await import("lib/emailCampaigns");
             const { HeraldError, verifiedDomains } = await import(
               "lib/herald/client"
@@ -428,38 +443,37 @@ const EmailCampaignsPlugin = makeExtendSchemaPlugin({
                 return { sent: 1, failed: 0 };
               }
 
-              // Claim the campaign so two clicks never send it twice
-              const claimed = await dbPool.execute(
-                sql`UPDATE email_campaign SET status = 'sending', updated_at = now()
-                     WHERE id = ${campaign.id} AND status = 'draft'
-                     RETURNING id`,
+              // A future time schedules the campaign; the scheduler sends it then
+              const sendAtMs = args.input.sendAt
+                ? Date.parse(args.input.sendAt)
+                : Number.NaN;
+              if (args.input.sendAt && Number.isNaN(sendAtMs)) {
+                throw new GraphQLError("Choose a valid date and time");
+              }
+              if (!Number.isNaN(sendAtMs) && sendAtMs > Date.now() + 60_000) {
+                const scheduledAt = new Date(sendAtMs).toISOString();
+                const scheduled = await dbPool.execute(
+                  sql`UPDATE email_campaign
+                         SET status = 'scheduled', scheduled_at = ${scheduledAt}::timestamptz,
+                             updated_at = now()
+                       WHERE id = ${campaign.id} AND status IN ('draft', 'scheduled')
+                       RETURNING id`,
+                );
+                if (scheduled.rows.length === 0) {
+                  throw new GraphQLError("This campaign was already sent");
+                }
+                return { sent: 0, failed: 0, scheduledAt };
+              }
+
+              const outcome = await sendCampaignNow(
+                dbPool,
+                credentials.apiKey,
+                campaign,
               );
-              if (claimed.rows.length === 0) {
+              if (!outcome) {
                 throw new GraphQLError("This campaign was already sent");
               }
-
-              let outcome: { sent: number; failed: number };
-              try {
-                outcome = await sendToRecipients(
-                  dbPool,
-                  credentials.apiKey,
-                  campaign,
-                );
-              } catch (err) {
-                // Back to draft: a retry sends only the recipients still pending
-                await dbPool.execute(
-                  sql`UPDATE email_campaign SET status = 'draft', updated_at = now()
-                       WHERE id = ${campaign.id}`,
-                );
-                throw err;
-              }
-
-              await dbPool.execute(
-                sql`UPDATE email_campaign
-                       SET status = 'sent', sent_at = now(), updated_at = now()
-                     WHERE id = ${campaign.id}`,
-              );
-              return outcome;
+              return { ...outcome, scheduledAt: null };
             } catch (err) {
               if (err instanceof HeraldError) {
                 throw new GraphQLError(
@@ -468,6 +482,42 @@ const EmailCampaignsPlugin = makeExtendSchemaPlugin({
               }
               throw err;
             }
+          },
+        [],
+      ),
+
+      cancelScheduledEmailCampaign: EXPORTABLE(
+        () =>
+          async (
+            _parent: unknown,
+            args: { campaignId: string },
+            context: { observer?: unknown; organizationIds?: string[] },
+          ) => {
+            const { sql } = await import("drizzle-orm");
+            const { GraphQLError } = await import("graphql");
+            const { dbPool } = await import("lib/db/db");
+            const { assertWorkspaceAccess } = await import(
+              "lib/graphql/workspaceAccess"
+            );
+
+            const campaign = (
+              await dbPool.execute(
+                sql`SELECT organization_id FROM email_campaign WHERE id = ${args.campaignId}`,
+              )
+            ).rows[0] as { organization_id: string } | undefined;
+            assertWorkspaceAccess(context, campaign?.organization_id ?? null);
+            if (!campaign) throw new GraphQLError("Campaign not found");
+
+            const cancelled = await dbPool.execute(
+              sql`UPDATE email_campaign
+                     SET status = 'draft', scheduled_at = NULL, updated_at = now()
+                   WHERE id = ${args.campaignId} AND status = 'scheduled'
+                   RETURNING id`,
+            );
+            if (cancelled.rows.length === 0) {
+              throw new GraphQLError("This campaign is not scheduled");
+            }
+            return true;
           },
         [],
       ),

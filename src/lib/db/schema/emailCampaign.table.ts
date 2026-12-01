@@ -30,8 +30,17 @@ export const emailCampaignTable = pgTable(
     subject: text().notNull(),
     html: text().notNull().default(""),
     text: text().notNull().default(""),
-    /** `draft` until sent, then `sending` and `sent`; set by the server only */
+    /**
+     * `draft` until sent, `scheduled` while waiting for `scheduledAt`, then
+     * `sending` and `sent`; set by the server only
+     */
     status: text().notNull().default("draft"),
+    /** When a scheduled campaign goes out */
+    scheduledAt: timestamp("scheduled_at", {
+      precision: 6,
+      mode: "string",
+      withTimezone: true,
+    }),
     sentAt: timestamp("sent_at", {
       precision: 6,
       mode: "string",
@@ -45,7 +54,7 @@ export const emailCampaignTable = pgTable(
     index("email_campaign_organization_id_idx").on(table.organizationId),
     check(
       "email_campaign_status_check",
-      sql`${table.status} in ('draft', 'sending', 'sent')`,
+      sql`${table.status} in ('draft', 'scheduled', 'sending', 'sent')`,
     ),
   ],
 );
