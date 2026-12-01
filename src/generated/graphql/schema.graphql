@@ -6295,6 +6295,9 @@ type EmailSendingStatus {
 
   """Whether a reply mailbox is connected, so replies are tracked"""
   replyTracking: Boolean!
+
+  """Whether Herald can read this workspace's contacts for its audiences"""
+  contactsLinked: Boolean!
 }
 
 input ConnectReplyMailboxInput {
@@ -7906,6 +7909,9 @@ type Mutation {
     """
     input: ConnectHeraldInput!
   ): EmailSendingStatus!
+
+  """Make the workspace's contacts available in Herald again"""
+  linkHeraldContacts(organizationId: String!): EmailSendingStatus!
   addEmailCampaignRecipients(
     """
     The exclusive input argument for this mutation. An object type, make sure to see documentation for this object’s fields.

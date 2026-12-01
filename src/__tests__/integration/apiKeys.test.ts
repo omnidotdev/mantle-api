@@ -48,6 +48,11 @@ interface Created {
   secret: string;
 }
 
+interface ViewsBody {
+  data?: { id: string; name: string }[];
+  error?: string;
+}
+
 interface PeopleBody {
   data?: { id: string; email: string | null; company: string | null }[];
   nextCursor?: string | null;
@@ -314,6 +319,63 @@ describe("workspace API keys", () => {
       expect(
         (await get("/v1/people?require_email=maybe", key.secret)).status,
       ).toBe(400);
+    });
+  });
+
+  describe("GET /v1/views", () => {
+    const views = async (key?: string | null) => {
+      const { status, body } = await get("/v1/views", key);
+      return { status, body: body as ViewsBody };
+    };
+
+    test("lists the key's workspace's people views by position, then name", async () => {
+      const key = await create();
+      const later = await createSavedView(ctx.pool, ORG, {}, "Zebra");
+      const alpha = await createSavedView(ctx.pool, ORG, {}, "Alpha");
+      const first = await createSavedView(ctx.pool, ORG, {}, "Press");
+      await ctx.pool.query(
+        "update saved_view set position = case id when $1::uuid then 0 else 1 end where organization_id = $2",
+        [first, ORG],
+      );
+      // Company views and other workspaces' views are left out
+      await createSavedView(ctx.pool, ORG, {}, "Companies", "company");
+      await createSavedView(ctx.pool, OTHER_ORG, {}, "Theirs");
+
+      const { status, body } = await views(key.secret);
+      expect(status).toBe(200);
+      expect(body.data).toEqual([
+        { id: first, name: "Press" },
+        { id: alpha, name: "Alpha" },
+        { id: later, name: "Zebra" },
+      ]);
+    });
+
+    test("each key sees only its own workspace's views", async () => {
+      await createSavedView(ctx.pool, ORG, {}, "Mine");
+      const otherKey = await create(OTHER_ORG);
+
+      const { status, body } = await views(otherKey.secret);
+      expect(status).toBe(200);
+      expect(body.data).toEqual([]);
+    });
+
+    test("refuses keys exactly as /v1/people does", async () => {
+      expect((await views()).status).toBe(401);
+      expect((await views("not-a-key")).status).toBe(401);
+
+      const secret = `mk_${"C".repeat(43)}`;
+      await ctx.pool.query(
+        "insert into api_key (organization_id, name, prefix, key_hash, scopes) values ($1, 'Other', 'mk_CCCCCC', $2, '{invoices:read}')",
+        [ORG, hashApiKey(secret, PEPPER)],
+      );
+      await createSavedView(ctx.pool, ORG, {}, "Hidden");
+      const forbidden = await views(secret);
+      expect(forbidden.status).toBe(403);
+      expect(forbidden.body.data).toBeUndefined();
+
+      const key = await create();
+      await as(owner).execute(REVOKE, { rowId: key.rowId });
+      expect((await views(key.secret)).status).toBe(401);
     });
   });
 });
