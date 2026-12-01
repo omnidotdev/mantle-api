@@ -183,7 +183,7 @@ export const sendTest = async (
  * message id (or the refusal) on its recipient. Safe to re-run: only pending
  * recipients are sent, so a retry never sends anyone a second copy
  */
-export const sendToRecipients = async (
+const sendToRecipients = async (
   db: Db,
   apiKey: string,
   campaign: CampaignContent,
@@ -295,3 +295,62 @@ export const applyHeraldEvent = async (
 
   return result.rows.length > 0;
 };
+
+/**
+ * Claim a draft or scheduled campaign and send it to every pending
+ * recipient. Returns null when it was already claimed (sent, or being sent).
+ * A Herald failure returns it to where it was (draft, or scheduled to retry)
+ * and rethrows; a retry sends only the recipients still pending
+ */
+export const sendCampaignNow = async (
+  db: Db,
+  apiKey: string,
+  campaign: CampaignContent,
+): Promise<{ sent: number; failed: number } | null> => {
+  const claimed = await db.execute(
+    sql`UPDATE email_campaign SET status = 'sending', updated_at = now()
+         WHERE id = ${campaign.id} AND status IN ('draft', 'scheduled')
+         RETURNING (SELECT status FROM email_campaign WHERE id = ${campaign.id}) AS previous`,
+  );
+  if (claimed.rows.length === 0) return null;
+  const previous = (claimed.rows[0]?.previous as string | undefined) ?? "draft";
+
+  let outcome: { sent: number; failed: number };
+  try {
+    outcome = await sendToRecipients(db, apiKey, campaign);
+  } catch (err) {
+    await db.execute(
+      sql`UPDATE email_campaign SET status = ${previous === "scheduled" ? "scheduled" : "draft"}, updated_at = now()
+           WHERE id = ${campaign.id}`,
+    );
+    throw err;
+  }
+
+  await db.execute(
+    sql`UPDATE email_campaign
+           SET status = 'sent', sent_at = now(), scheduled_at = NULL, updated_at = now()
+         WHERE id = ${campaign.id}`,
+  );
+  return outcome;
+};
+
+/** Scheduled campaigns whose time has come, across every workspace */
+export const dueCampaigns = async (
+  db: Db,
+): Promise<(CampaignContent & { organizationId: string })[]> =>
+  (
+    await db.execute(
+      sql`SELECT id, organization_id, from_address, reply_to, subject, html, text
+            FROM email_campaign
+           WHERE status = 'scheduled' AND scheduled_at <= now()
+           ORDER BY scheduled_at`,
+    )
+  ).rows.map((row) => ({
+    id: row.id as string,
+    organizationId: row.organization_id as string,
+    fromAddress: row.from_address as string,
+    replyTo: (row.reply_to as string | null) ?? null,
+    subject: row.subject as string,
+    html: row.html as string,
+    text: row.text as string,
+  }));

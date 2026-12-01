@@ -99,6 +99,7 @@ const HideInternalDataPlugin = jsonPgSmartTags(
         "inventory_adjustment.quantity_change": { tags: CREATE_ONLY },
         "email_campaign.status": { tags: SERVER_ONLY },
         "email_campaign.sent_at": { tags: SERVER_ONLY },
+        "email_campaign.scheduled_at": { tags: SERVER_ONLY },
         ...Object.fromEntries(
           RECIPIENT_SERVER_COLUMNS.map((column) => [
             `email_recipient.${column}`,

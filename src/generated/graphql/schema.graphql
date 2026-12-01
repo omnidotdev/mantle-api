@@ -1630,6 +1630,7 @@ type EmailCampaign implements Node {
   sentAt: Datetime
   createdAt: Datetime
   updatedAt: Datetime
+  scheduledAt: Datetime
 
   """Reads and enables pagination through a set of `EmailRecipient`."""
   emailRecipientsByCampaignId(
@@ -6238,11 +6239,17 @@ input SendEmailCampaignInput {
 
   """Send one preview copy here instead of sending the campaign"""
   testEmail: String
+
+  """Send at this time instead of now (the campaign waits as scheduled)"""
+  sendAt: Datetime
 }
 
 type SendEmailCampaignPayload {
   sent: Int!
   failed: Int!
+
+  """When the campaign will go out, when it was scheduled"""
+  scheduledAt: Datetime
 }
 
 input GenerateDocumentNumberInput {
@@ -7762,6 +7769,9 @@ type Mutation {
     """
     input: SendEmailCampaignInput!
   ): SendEmailCampaignPayload!
+
+  """Return a scheduled campaign to draft, so it does not go out"""
+  cancelScheduledEmailCampaign(campaignId: UUID!): Boolean!
   connectReplyMailbox(
     """
     The exclusive input argument for this mutation. An object type, make sure to see documentation for this object’s fields.

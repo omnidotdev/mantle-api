@@ -260,6 +260,13 @@
       "when": 1796083786110,
       "tag": "0036_married_colossus",
       "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "7",
+      "when": 1796100686417,
+      "tag": "0037_wandering_toxin",
+      "breakpoints": true
     }
   ]
 }
