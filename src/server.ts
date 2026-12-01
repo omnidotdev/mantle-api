@@ -21,6 +21,7 @@ import {
 import graphilePreset from "lib/config/graphile.config";
 import { dbPool, pgPool } from "lib/db/db";
 import heraldWebhook from "lib/emailCampaigns/heraldWebhook";
+import { startReplyPoller } from "lib/emailCampaigns/replyPoller";
 import createGraphqlContext from "lib/graphql/createGraphqlContext";
 import { armorPlugin, authenticationPlugin } from "lib/graphql/plugins";
 import idpWebhook from "lib/idp/idpWebhook";
@@ -113,6 +114,9 @@ app.listen({
       }
     : undefined,
 });
+
+// Mark campaign recipients who replied, from each connected reply mailbox
+startReplyPoller();
 
 // biome-ignore lint/suspicious/noConsole: startup banner
 console.log(

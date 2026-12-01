@@ -10,6 +10,10 @@ import { gql, makeExtendSchemaPlugin } from "graphile-utils";
  * - `addEmailCampaignRecipients`: put contacts on a draft campaign
  * - `sendEmailCampaign`: send a test copy to one address, or send the campaign
  *   to every pending recipient
+ * - `connectReplyMailbox` (owners and admins): the IMAP mailbox replies land
+ *   in, so recipients who write back are marked replied
+ * - `checkCampaignReplies`: look for replies now instead of waiting for the
+ *   background check
  */
 const EmailCampaignsPlugin = makeExtendSchemaPlugin({
   typeDefs: gql`
@@ -22,6 +26,16 @@ const EmailCampaignsPlugin = makeExtendSchemaPlugin({
 			connected: Boolean!
 			"""Domains Herald has verified for sending"""
 			domains: [String!]!
+			"""Whether a reply mailbox is connected, so replies are tracked"""
+			replyTracking: Boolean!
+		}
+
+		input ConnectReplyMailboxInput {
+			organizationId: String!
+			host: String!
+			port: Int!
+			username: String!
+			password: String!
 		}
 
 		input AddEmailCampaignRecipientsInput {
@@ -56,6 +70,9 @@ const EmailCampaignsPlugin = makeExtendSchemaPlugin({
 				input: AddEmailCampaignRecipientsInput!
 			): AddEmailCampaignRecipientsPayload!
 			sendEmailCampaign(input: SendEmailCampaignInput!): SendEmailCampaignPayload!
+			connectReplyMailbox(input: ConnectReplyMailboxInput!): EmailSendingStatus!
+			"""Mark recipients who replied; returns how many were newly marked"""
+			checkCampaignReplies(campaignId: UUID!): Int!
 		}
 	`,
   resolvers: {
@@ -72,23 +89,33 @@ const EmailCampaignsPlugin = makeExtendSchemaPlugin({
               "lib/graphql/workspaceAccess"
             );
             const { heraldCredentials } = await import("lib/emailCampaigns");
+            const { mailboxCredentials } = await import(
+              "lib/emailCampaigns/replies"
+            );
             const { verifiedDomains } = await import("lib/herald/client");
 
             assertWorkspaceAccess(context, args.organizationId);
+            const replyTracking = !!(await mailboxCredentials(
+              dbPool,
+              args.organizationId,
+            ));
             const credentials = await heraldCredentials(
               dbPool,
               args.organizationId,
             );
-            if (!credentials) return { connected: false, domains: [] };
+            if (!credentials) {
+              return { connected: false, domains: [], replyTracking };
+            }
 
             try {
               return {
                 connected: true,
                 domains: await verifiedDomains(credentials.apiKey),
+                replyTracking,
               };
             } catch {
               // A revoked key or a Herald outage: still connected, no domains
-              return { connected: true, domains: [] };
+              return { connected: true, domains: [], replyTracking };
             }
           },
         [],
@@ -147,7 +174,17 @@ const EmailCampaignsPlugin = makeExtendSchemaPlugin({
                                   status = 'active', updated_at = now()`,
               );
 
-              return { connected: true, domains };
+              const { mailboxCredentials } = await import(
+                "lib/emailCampaigns/replies"
+              );
+              return {
+                connected: true,
+                domains,
+                replyTracking: !!(await mailboxCredentials(
+                  dbPool,
+                  organizationId,
+                )),
+              };
             } catch (err) {
               if (err instanceof HeraldError) {
                 throw new GraphQLError(
@@ -197,6 +234,110 @@ const EmailCampaignsPlugin = makeExtendSchemaPlugin({
               campaign.organization_id,
               args.input.personIds,
             );
+          },
+        [],
+      ),
+
+      connectReplyMailbox: EXPORTABLE(
+        () =>
+          async (
+            _parent: unknown,
+            args: {
+              input: {
+                organizationId: string;
+                host: string;
+                port: number;
+                username: string;
+                password: string;
+              };
+            },
+            context: {
+              observer?: unknown;
+              organizationIds?: string[];
+              organizations?: { id: string; roles: string[] }[];
+            },
+          ) => {
+            const { sql } = await import("drizzle-orm");
+            const { GraphQLError } = await import("graphql");
+            const { dbPool } = await import("lib/db/db");
+            const { assertWorkspaceAdmin } = await import(
+              "lib/graphql/workspaceAccess"
+            );
+            const { heraldCredentials } = await import("lib/emailCampaigns");
+            const { IMAP_PROVIDER, verifyMailbox } = await import(
+              "lib/emailCampaigns/replies"
+            );
+
+            const { organizationId } = args.input;
+            assertWorkspaceAdmin(context, organizationId);
+
+            const credentials = {
+              host: args.input.host.trim(),
+              port: args.input.port,
+              username: args.input.username.trim(),
+              password: args.input.password,
+            };
+            if (!credentials.host || !credentials.username) {
+              throw new GraphQLError("Enter the mailbox server and username");
+            }
+
+            try {
+              await verifyMailbox(credentials);
+            } catch {
+              throw new GraphQLError(
+                "Could not sign in to the mailbox: check the server, port, username and password",
+              );
+            }
+
+            await dbPool.execute(
+              sql`INSERT INTO channel_connection (organization_id, provider, status, credentials)
+                  VALUES (${organizationId}, ${IMAP_PROVIDER}, 'active', ${JSON.stringify(credentials)}::jsonb)
+                  ON CONFLICT (organization_id, provider)
+                  DO UPDATE SET credentials = EXCLUDED.credentials,
+                                status = 'active', updated_at = now()`,
+            );
+
+            return {
+              connected: !!(await heraldCredentials(dbPool, organizationId)),
+              domains: [],
+              replyTracking: true,
+            };
+          },
+        [],
+      ),
+
+      checkCampaignReplies: EXPORTABLE(
+        () =>
+          async (
+            _parent: unknown,
+            args: { campaignId: string },
+            context: { observer?: unknown; organizationIds?: string[] },
+          ) => {
+            const { sql } = await import("drizzle-orm");
+            const { GraphQLError } = await import("graphql");
+            const { dbPool } = await import("lib/db/db");
+            const { assertWorkspaceAccess } = await import(
+              "lib/graphql/workspaceAccess"
+            );
+            const { checkReplies } = await import("lib/emailCampaigns/replies");
+
+            const campaign = (
+              await dbPool.execute(
+                sql`SELECT organization_id FROM email_campaign WHERE id = ${args.campaignId}`,
+              )
+            ).rows[0] as { organization_id: string } | undefined;
+            assertWorkspaceAccess(context, campaign?.organization_id ?? null);
+            if (!campaign) throw new GraphQLError("Campaign not found");
+
+            try {
+              return await checkReplies(dbPool, campaign.organization_id, {
+                campaignId: args.campaignId,
+              });
+            } catch {
+              throw new GraphQLError(
+                "Could not check the mailbox for replies right now",
+              );
+            }
           },
         [],
       ),

@@ -6208,6 +6208,17 @@ type EmailSendingStatus {
 
   """Domains Herald has verified for sending"""
   domains: [String!]!
+
+  """Whether a reply mailbox is connected, so replies are tracked"""
+  replyTracking: Boolean!
+}
+
+input ConnectReplyMailboxInput {
+  organizationId: String!
+  host: String!
+  port: Int!
+  username: String!
+  password: String!
 }
 
 input AddEmailCampaignRecipientsInput {
@@ -7751,6 +7762,15 @@ type Mutation {
     """
     input: SendEmailCampaignInput!
   ): SendEmailCampaignPayload!
+  connectReplyMailbox(
+    """
+    The exclusive input argument for this mutation. An object type, make sure to see documentation for this object’s fields.
+    """
+    input: ConnectReplyMailboxInput!
+  ): EmailSendingStatus!
+
+  """Mark recipients who replied; returns how many were newly marked"""
+  checkCampaignReplies(campaignId: UUID!): Int!
   generateDocumentNumber(
     """
     The exclusive input argument for this mutation. An object type, make sure to see documentation for this object’s fields.
