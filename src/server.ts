@@ -27,6 +27,7 @@ import createGraphqlContext from "lib/graphql/createGraphqlContext";
 import { armorPlugin, authenticationPlugin } from "lib/graphql/plugins";
 import idpWebhook from "lib/idp/idpWebhook";
 import { maintenanceMiddleware } from "lib/middleware/maintenance";
+import heraldOptOutWebhook from "lib/people/heraldOptOutWebhook";
 import peopleApi from "lib/people/peopleApi";
 
 const commit = (() => {
@@ -82,6 +83,8 @@ const app = new Elysia()
   .use(idpWebhook)
   // Herald delivery and engagement events for campaign emails
   .use(heraldWebhook)
+  // Herald opt-outs from Mantle-backed audiences withdraw email consent
+  .use(heraldOptOutWebhook)
   // A workspace's people for machine readers holding a workspace API key
   .use(peopleApi);
 
