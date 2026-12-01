@@ -38,6 +38,9 @@ export const {
   // Shared secret Vortex signs Gatekeeper identity events (workspace deletion)
   // with, for POST /webhooks/idp
   IDP_WEBHOOK_SECRET,
+  // Shared secret Vortex signs Herald events with (opt-outs from Mantle-backed
+  // audiences), for POST /webhooks/herald-events
+  HERALD_EVENTS_WEBHOOK_SECRET,
   // Herald (Omni email) API, for workspaces that send email campaigns
   HERALD_API_URL = "https://api.herald.omni.dev",
   // This API's public URL, where Herald delivers campaign events. Defaults to
@@ -104,6 +107,10 @@ if (!VORTEX_API_URL)
 if (!IDP_WEBHOOK_SECRET)
   console.warn(
     "IDP_WEBHOOK_SECRET not set, deleting a deleted workspace's data disabled",
+  );
+if (!HERALD_EVENTS_WEBHOOK_SECRET)
+  console.warn(
+    "HERALD_EVENTS_WEBHOOK_SECRET not set, Herald unsubscribes do not withdraw email consent",
   );
 if (!API_KEY_PEPPER)
   console.warn("API_KEY_PEPPER not set, Mantle API keys disabled");
