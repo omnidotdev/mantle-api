@@ -18,6 +18,11 @@ export interface HeraldMessage {
   trackOpens: boolean;
   trackClicks: boolean;
   metadata?: Record<string, string>;
+  /**
+   * Herald sends a key at most once; a retry with the same key returns the
+   * message already sent instead of sending a second copy
+   */
+  idempotencyKey?: string;
 }
 
 export type HeraldBatchResult =

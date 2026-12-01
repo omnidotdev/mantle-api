@@ -205,12 +205,15 @@ const sendToRecipients = async (
     const batch = rows.slice(i, i + HERALD_BATCH_SIZE);
     const results = await sendBatch(
       apiKey,
-      batch.map((row) =>
-        toMessage(campaign, row.email, row.variables, {
+      batch.map((row) => ({
+        ...toMessage(campaign, row.email, row.variables, {
           campaignId: campaign.id,
           recipientId: row.id,
         }),
-      ),
+        // One recipient is emailed at most once, even if a send is retried
+        // after Herald took the message but Mantle never heard back
+        idempotencyKey: `mantle-campaign-recipient-${row.id}`,
+      })),
     );
 
     for (const result of results) {
@@ -334,11 +337,26 @@ export const sendCampaignNow = async (
   return outcome;
 };
 
+/**
+ * Return scheduled campaigns stuck mid-send (the server stopped during the
+ * send) to scheduled, so the scheduler finishes them. Safe because every
+ * recipient's send carries an idempotency key: anyone Herald already emailed
+ * is not emailed again
+ */
+const STUCK_AFTER_MINUTES = 10;
+const recoverStuckSends = (db: Db) =>
+  db.execute(
+    sql`UPDATE email_campaign SET status = 'scheduled', updated_at = now()
+         WHERE status = 'sending' AND scheduled_at IS NOT NULL
+           AND updated_at < now() - make_interval(mins => ${STUCK_AFTER_MINUTES})`,
+  );
+
 /** Scheduled campaigns whose time has come, across every workspace */
 export const dueCampaigns = async (
   db: Db,
-): Promise<(CampaignContent & { organizationId: string })[]> =>
-  (
+): Promise<(CampaignContent & { organizationId: string })[]> => {
+  await recoverStuckSends(db);
+  return (
     await db.execute(
       sql`SELECT id, organization_id, from_address, reply_to, subject, html, text
             FROM email_campaign
@@ -354,3 +372,4 @@ export const dueCampaigns = async (
     html: row.html as string,
     text: row.text as string,
   }));
+};
