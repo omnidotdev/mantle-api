@@ -8,10 +8,14 @@
 
 type PeopleTypeFilter = "all" | "internal" | "external";
 
+/** Email consent: anyone, only people who consented, or only people who did not */
+type PeopleConsentFilter = "any" | "yes" | "no";
+
 export interface PeopleFilters {
   /** Free text matched against name, any email, phone, any tag, notes */
   search: string;
   type: PeopleTypeFilter;
+  consent: PeopleConsentFilter;
   /** Custom field filters, field id to option id */
   fields: Record<string, string>;
   /** A company id the person is a member of, or "" for any company */
@@ -26,6 +30,7 @@ export interface PeopleFilters {
 export const NO_FILTERS: PeopleFilters = {
   search: "",
   type: "all",
+  consent: "any",
   fields: {},
   company: "",
   tag: "",
@@ -82,10 +87,12 @@ export const parseViewFilters = (stored: unknown): PeopleFilters => {
   }
   const filters = stored as Record<string, unknown>;
   const type = stringValue(filters, "type");
+  const consent = stringValue(filters, "consent");
 
   return {
     search: stringValue(filters, "search"),
     type: type === "internal" || type === "external" ? type : "all",
+    consent: consent === "yes" || consent === "no" ? consent : "any",
     fields: parseFieldFilters(stringValue(filters, "fields")),
     company: stringValue(filters, "company"),
     tag: stringValue(filters, "tag"),

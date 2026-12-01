@@ -13,6 +13,7 @@ describe("people filters", () => {
       parseViewFilters({
         search: "ada",
         type: "internal",
+        consent: "yes",
         fields: "rel:press,topics:ai",
         company: "c1",
         tag: "vip",
@@ -22,6 +23,7 @@ describe("people filters", () => {
     ).toEqual({
       search: "ada",
       type: "internal",
+      consent: "yes",
       fields: { rel: "press", topics: "ai" },
       company: "c1",
       tag: "vip",
