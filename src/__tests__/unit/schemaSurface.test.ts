@@ -56,6 +56,8 @@ const POLICY: SchemaSurfacePolicy = {
       "member of the campaign's workspace; contacts outside it are skipped",
     sendEmailCampaign: "member of the campaign's workspace (assertWorkspaceAccess)",
     connectReplyMailbox: "owner or admin of the workspace (assertWorkspaceAdmin)",
+    createApiKey: "owner or admin of the workspace (assertWorkspaceAdmin)",
+    revokeApiKey: "owner or admin of the key's workspace (assertWorkspaceAdmin)",
     cancelScheduledEmailCampaign: "member of the campaign's workspace (assertWorkspaceAccess)",
     checkCampaignReplies: "member of the campaign's workspace (assertWorkspaceAccess)",
     applyInvoiceCredit: "member of the invoice's workspace",

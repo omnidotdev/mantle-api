@@ -6,6 +6,35 @@ interface Node {
   id: ID!
 }
 
+type ApiKey implements Node {
+  """
+  A globally unique identifier. Can be used in various places throughout the system to identify this single value.
+  """
+  id: ID!
+  rowId: UUID!
+  organizationId: String!
+  name: String!
+  prefix: String!
+  scopes: [String]!
+  createdAt: Datetime
+  lastUsedAt: Datetime
+  revokedAt: Datetime
+}
+
+"""
+A universally unique identifier as defined by [RFC 4122](https://tools.ietf.org/html/rfc4122).
+"""
+scalar UUID
+
+"""
+A point in time as described by the [ISO
+8601](https://en.wikipedia.org/wiki/ISO_8601) and, if it has a timezone, [RFC
+3339](https://datatracker.ietf.org/doc/html/rfc3339) standards. Input values
+that do not conform to both ISO 8601 and RFC 3339 may be coerced, which may lead
+to unexpected results.
+"""
+scalar Datetime
+
 type ChannelConnection implements Node {
   """
   A globally unique identifier. Can be used in various places throughout the system to identify this single value.
@@ -24,23 +53,9 @@ type ChannelConnection implements Node {
 }
 
 """
-A universally unique identifier as defined by [RFC 4122](https://tools.ietf.org/html/rfc4122).
-"""
-scalar UUID
-
-"""
 Represents JSON values as specified by [ECMA-404](http://www.ecma-international.org/publications/files/ECMA-ST/ECMA-404.pdf).
 """
 scalar JSON
-
-"""
-A point in time as described by the [ISO
-8601](https://en.wikipedia.org/wiki/ISO_8601) and, if it has a timezone, [RFC
-3339](https://datatracker.ietf.org/doc/html/rfc3339) standards. Input values
-that do not conform to both ISO 8601 and RFC 3339 may be coerced, which may lead
-to unexpected results.
-"""
-scalar Datetime
 
 type Company implements Node {
   """
@@ -2762,6 +2777,74 @@ type SavedView implements Node {
   position: Int!
   createdAt: Datetime
   updatedAt: Datetime
+}
+
+"""A connection to a list of `ApiKey` values."""
+type ApiKeyConnection {
+  """A list of `ApiKey` objects."""
+  nodes: [ApiKey]!
+
+  """
+  A list of edges which contains the `ApiKey` and cursor to aid in pagination.
+  """
+  edges: [ApiKeyEdge]!
+
+  """Information to aid in pagination."""
+  pageInfo: PageInfo!
+
+  """The count of *all* `ApiKey` you could get from the connection."""
+  totalCount: Int!
+}
+
+"""A `ApiKey` edge in the connection."""
+type ApiKeyEdge {
+  """A cursor for use in pagination."""
+  cursor: Cursor
+
+  """The `ApiKey` at the end of the edge."""
+  node: ApiKey
+}
+
+"""
+A condition to be used against `ApiKey` object types. All fields are tested for equality and combined with a logical ‘and.’
+"""
+input ApiKeyCondition {
+  """Checks for equality with the object’s `rowId` field."""
+  rowId: UUID
+
+  """Checks for equality with the object’s `organizationId` field."""
+  organizationId: String
+}
+
+"""
+A filter to be used against `ApiKey` object types. All fields are combined with a logical ‘and.’
+"""
+input ApiKeyFilter {
+  """Filter by the object’s `rowId` field."""
+  rowId: UUIDFilter
+
+  """Filter by the object’s `organizationId` field."""
+  organizationId: StringFilter
+
+  """Checks for all expressions in this list."""
+  and: [ApiKeyFilter!]
+
+  """Checks for any expressions in this list."""
+  or: [ApiKeyFilter!]
+
+  """Negates the expression."""
+  not: ApiKeyFilter
+}
+
+"""Methods to use when ordering `ApiKey`."""
+enum ApiKeyOrderBy {
+  NATURAL
+  PRIMARY_KEY_ASC
+  PRIMARY_KEY_DESC
+  ROW_ID_ASC
+  ROW_ID_DESC
+  ORGANIZATION_ID_ASC
+  ORGANIZATION_ID_DESC
 }
 
 """A connection to a list of `ChannelConnection` values."""
@@ -6252,6 +6335,29 @@ type SendEmailCampaignPayload {
   scheduledAt: Datetime
 }
 
+input CreateApiKeyInput {
+  organizationId: String!
+
+  """What the key is for, e.g. Herald"""
+  name: String!
+
+  """Defaults to people:read, the only scope so far"""
+  scopes: [String!]
+}
+
+type CreatedApiKey {
+  rowId: UUID!
+  name: String!
+
+  """The key's first characters, shown in lists to tell keys apart"""
+  prefix: String!
+  scopes: [String!]!
+  createdAt: Datetime!
+
+  """The key itself. Shown only now: it cannot be read again"""
+  secret: String!
+}
+
 input GenerateDocumentNumberInput {
   organizationId: String!
   documentType: String!
@@ -6328,6 +6434,9 @@ type Query implements Node {
   """
   id: ID!
 
+  """Get a single `ApiKey`."""
+  apiKey(rowId: UUID!): ApiKey
+
   """Get a single `ChannelConnection`."""
   channelConnection(rowId: UUID!): ChannelConnection
 
@@ -6393,6 +6502,12 @@ type Query implements Node {
   mantleCallingCode(region: String): String
   mantleNormalizePhone(raw: String, defaultRegion: String): String
   mantleRegionFromCountry(country: String): String
+
+  """Reads a single `ApiKey` using its globally unique `ID`."""
+  apiKeyById(
+    """The globally unique `ID` to be used in selecting a single `ApiKey`."""
+    id: ID!
+  ): ApiKey
 
   """Reads a single `ChannelConnection` using its globally unique `ID`."""
   channelConnectionById(
@@ -6547,6 +6662,40 @@ type Query implements Node {
     """The globally unique `ID` to be used in selecting a single `Supplier`."""
     id: ID!
   ): Supplier
+
+  """Reads and enables pagination through a set of `ApiKey`."""
+  apiKeys(
+    """Only read the first `n` values of the set."""
+    first: Int
+
+    """Only read the last `n` values of the set."""
+    last: Int
+
+    """
+    Skip the first `n` values from our `after` cursor, an alternative to cursor
+    based pagination. May not be used with `last`.
+    """
+    offset: Int
+
+    """Read all values in the set before (above) this cursor."""
+    before: Cursor
+
+    """Read all values in the set after (below) this cursor."""
+    after: Cursor
+
+    """
+    A condition to be used in determining which values should be returned by the collection.
+    """
+    condition: ApiKeyCondition
+
+    """
+    A filter to be used in determining which values should be returned by the collection.
+    """
+    filter: ApiKeyFilter
+
+    """The method to use when ordering `ApiKey`."""
+    orderBy: [ApiKeyOrderBy!] = [PRIMARY_KEY_ASC]
+  ): ApiKeyConnection
 
   """Reads and enables pagination through a set of `ChannelConnection`."""
   channelConnections(
@@ -7781,6 +7930,15 @@ type Mutation {
 
   """Mark recipients who replied; returns how many were newly marked"""
   checkCampaignReplies(campaignId: UUID!): Int!
+  createApiKey(
+    """
+    The exclusive input argument for this mutation. An object type, make sure to see documentation for this object’s fields.
+    """
+    input: CreateApiKeyInput!
+  ): CreatedApiKey!
+
+  """Revoke a key so it is refused from now on"""
+  revokeApiKey(rowId: UUID!): Boolean!
   generateDocumentNumber(
     """
     The exclusive input argument for this mutation. An object type, make sure to see documentation for this object’s fields.

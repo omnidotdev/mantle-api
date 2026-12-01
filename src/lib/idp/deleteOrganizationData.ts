@@ -2,6 +2,7 @@ import { eq } from "drizzle-orm";
 
 import { dbPool } from "lib/db/db";
 import {
+  apiKeyTable,
   channelConnectionTable,
   companyTable,
   creditTransactionTable,
@@ -28,7 +29,7 @@ type OrganizationDeletionCounts = Record<string, number>;
  * and payments), document numbering, products (with their external links and
  * inventory adjustments), suppliers, companies and people (with their
  * memberships and external links), custom field definitions, email campaigns (with their recipients), saved views, sales channel connections (and the
- * credentials they hold), its settings (including the workspace profile), its
+ * credentials they hold), API keys, its settings (including the workspace profile), its
  * plan usage ledger, and its last known plan.
  *
  * The records are the workspace's own, kept on its behalf, so they go with it.
@@ -56,6 +57,7 @@ export const deleteOrganizationData = async (
       ["customFields", customFieldTable],
       ["savedViews", savedViewTable],
       ["channelConnections", channelConnectionTable],
+      ["apiKeys", apiKeyTable],
       ["organizationSettings", organizationSettingsTable],
       ["usageEvents", usageEventTable],
       ["entitlementSnapshots", entitlementSnapshotTable],

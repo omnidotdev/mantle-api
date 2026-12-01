@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 
 import { HERALD_BATCH_SIZE, sendBatch } from "lib/herald/client";
+import { primaryCompanyName } from "lib/people/resolvePeople";
 
 import type { dbPool } from "lib/db/db";
 import type { HeraldBatchResult, HeraldMessage } from "lib/herald/client";
@@ -83,11 +84,7 @@ export const addRecipients = async (
 
   const people = await db.execute(
     sql`SELECT p.id, p.first_name, p.last_name, p.emails[1] AS email,
-               (SELECT c.name FROM company_member m
-                  JOIN company c ON c.id = m.company_id
-                 WHERE m.person_id = p.id
-                 ORDER BY m.is_primary DESC NULLS LAST, m.created_at
-                 LIMIT 1) AS company_name
+               ${primaryCompanyName} AS company_name
           FROM person p
          WHERE p.organization_id = ${organizationId}
            AND p.id = ANY(${`{${personIds.join(",")}}`}::uuid[])`,

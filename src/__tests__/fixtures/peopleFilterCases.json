@@ -1,0 +1,510 @@
+{
+  "description": "Shared contract for people filtering. The same file runs against mantle-api resolvePeople and mantle-app filterContacts, so the server and client implementations cannot drift. Expected ids are sorted ascending",
+  "companies": [
+    {
+      "id": "00000000-0000-4000-a000-00000000000a",
+      "name": "Acme Press"
+    },
+    {
+      "id": "00000000-0000-4000-a000-00000000000b",
+      "name": "Bolt Capital"
+    }
+  ],
+  "people": [
+    {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "firstName": "Ada",
+      "lastName": "Lovelace",
+      "emails": [
+        "ada@press.test"
+      ],
+      "phone": "+1 555 0100",
+      "tags": [
+        "press",
+        "vip"
+      ],
+      "notes": "Met at launch",
+      "internal": false,
+      "emailConsent": true,
+      "customFields": {
+        "rel": "press",
+        "topics": [
+          "ai",
+          "web"
+        ]
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000002",
+      "firstName": "Grace",
+      "lastName": "Hopper",
+      "emails": [
+        "grace@navy.test",
+        "g.hopper@alt.test"
+      ],
+      "phone": null,
+      "tags": [
+        "investor"
+      ],
+      "notes": null,
+      "internal": false,
+      "emailConsent": false,
+      "customFields": {
+        "rel": "investor",
+        "topics": [
+          "web"
+        ]
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000003",
+      "firstName": "Alan",
+      "lastName": "Turing",
+      "emails": [
+        "alan@team.test"
+      ],
+      "phone": null,
+      "tags": [
+        "engineering"
+      ],
+      "notes": null,
+      "internal": true,
+      "emailConsent": true,
+      "customFields": {}
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000004",
+      "firstName": "  Cher  ",
+      "lastName": "",
+      "emails": [],
+      "phone": "555-0199",
+      "tags": null,
+      "notes": "Singer; PRESS contact",
+      "internal": false,
+      "emailConsent": true,
+      "customFields": {
+        "rel": "press"
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000005",
+      "firstName": "Linus",
+      "lastName": "Torvalds",
+      "emails": [
+        "LINUS@Kernel.test"
+      ],
+      "phone": null,
+      "tags": [
+        "Press"
+      ],
+      "notes": null,
+      "internal": false,
+      "emailConsent": true,
+      "customFields": {
+        "topics": [
+          "ai"
+        ]
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000006",
+      "firstName": "Margaret",
+      "lastName": "Hamilton",
+      "emails": [
+        "margaret@apollo.test"
+      ],
+      "phone": null,
+      "tags": [
+        "press"
+      ],
+      "notes": "",
+      "internal": true,
+      "emailConsent": true,
+      "customFields": {
+        "rel": "press"
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000007",
+      "firstName": "Tim",
+      "lastName": "Berners-Lee",
+      "emails": [
+        "tim@web.test"
+      ],
+      "phone": null,
+      "tags": [
+        "web"
+      ],
+      "notes": null,
+      "internal": false,
+      "emailConsent": true,
+      "customFields": {
+        "rel": [
+          "press"
+        ],
+        "topics": "ai"
+      }
+    }
+  ],
+  "companyMembers": [
+    {
+      "personId": "00000000-0000-4000-8000-000000000001",
+      "companyId": "00000000-0000-4000-a000-00000000000a",
+      "isPrimary": true
+    },
+    {
+      "personId": "00000000-0000-4000-8000-000000000002",
+      "companyId": "00000000-0000-4000-a000-00000000000b",
+      "isPrimary": false
+    },
+    {
+      "personId": "00000000-0000-4000-8000-000000000003",
+      "companyId": "00000000-0000-4000-a000-00000000000a",
+      "isPrimary": false
+    },
+    {
+      "personId": "00000000-0000-4000-8000-000000000003",
+      "companyId": "00000000-0000-4000-a000-00000000000b",
+      "isPrimary": true
+    }
+  ],
+  "cases": [
+    {
+      "name": "no filters",
+      "filters": {},
+      "expected": [
+        "00000000-0000-4000-8000-000000000001",
+        "00000000-0000-4000-8000-000000000002",
+        "00000000-0000-4000-8000-000000000003",
+        "00000000-0000-4000-8000-000000000004",
+        "00000000-0000-4000-8000-000000000005",
+        "00000000-0000-4000-8000-000000000006",
+        "00000000-0000-4000-8000-000000000007"
+      ]
+    },
+    {
+      "name": "search matches an email, a tag in any case, and the notes",
+      "filters": {
+        "search": "press"
+      },
+      "expected": [
+        "00000000-0000-4000-8000-000000000001",
+        "00000000-0000-4000-8000-000000000004",
+        "00000000-0000-4000-8000-000000000005",
+        "00000000-0000-4000-8000-000000000006"
+      ]
+    },
+    {
+      "name": "search is trimmed and ignores case",
+      "filters": {
+        "search": "  ADA  "
+      },
+      "expected": [
+        "00000000-0000-4000-8000-000000000001"
+      ]
+    },
+    {
+      "name": "search matches the full name across first and last",
+      "filters": {
+        "search": "grace hopper"
+      },
+      "expected": [
+        "00000000-0000-4000-8000-000000000002"
+      ]
+    },
+    {
+      "name": "search matches any email, not only the first",
+      "filters": {
+        "search": "g.hopper"
+      },
+      "expected": [
+        "00000000-0000-4000-8000-000000000002"
+      ]
+    },
+    {
+      "name": "search matches the phone",
+      "filters": {
+        "search": "0199"
+      },
+      "expected": [
+        "00000000-0000-4000-8000-000000000004"
+      ]
+    },
+    {
+      "name": "search matches a trimmed first name",
+      "filters": {
+        "search": "cher"
+      },
+      "expected": [
+        "00000000-0000-4000-8000-000000000004"
+      ]
+    },
+    {
+      "name": "internal people only",
+      "filters": {
+        "type": "internal"
+      },
+      "expected": [
+        "00000000-0000-4000-8000-000000000003",
+        "00000000-0000-4000-8000-000000000006"
+      ]
+    },
+    {
+      "name": "external people only",
+      "filters": {
+        "type": "external"
+      },
+      "expected": [
+        "00000000-0000-4000-8000-000000000001",
+        "00000000-0000-4000-8000-000000000002",
+        "00000000-0000-4000-8000-000000000004",
+        "00000000-0000-4000-8000-000000000005",
+        "00000000-0000-4000-8000-000000000007"
+      ]
+    },
+    {
+      "name": "an unknown type is everyone",
+      "filters": {
+        "type": "everyone"
+      },
+      "expected": [
+        "00000000-0000-4000-8000-000000000001",
+        "00000000-0000-4000-8000-000000000002",
+        "00000000-0000-4000-8000-000000000003",
+        "00000000-0000-4000-8000-000000000004",
+        "00000000-0000-4000-8000-000000000005",
+        "00000000-0000-4000-8000-000000000006",
+        "00000000-0000-4000-8000-000000000007"
+      ]
+    },
+    {
+      "name": "a select value equals the option, or an array holds it",
+      "filters": {
+        "fields": "rel:press"
+      },
+      "expected": [
+        "00000000-0000-4000-8000-000000000001",
+        "00000000-0000-4000-8000-000000000004",
+        "00000000-0000-4000-8000-000000000006",
+        "00000000-0000-4000-8000-000000000007"
+      ]
+    },
+    {
+      "name": "a multi-select array holds the option, or a value equals it",
+      "filters": {
+        "fields": "topics:ai"
+      },
+      "expected": [
+        "00000000-0000-4000-8000-000000000001",
+        "00000000-0000-4000-8000-000000000005",
+        "00000000-0000-4000-8000-000000000007"
+      ]
+    },
+    {
+      "name": "every field filter must match",
+      "filters": {
+        "fields": "rel:press,topics:ai"
+      },
+      "expected": [
+        "00000000-0000-4000-8000-000000000001",
+        "00000000-0000-4000-8000-000000000007"
+      ]
+    },
+    {
+      "name": "a field pair without a colon is ignored",
+      "filters": {
+        "fields": "rel:press,bogus"
+      },
+      "expected": [
+        "00000000-0000-4000-8000-000000000001",
+        "00000000-0000-4000-8000-000000000004",
+        "00000000-0000-4000-8000-000000000006",
+        "00000000-0000-4000-8000-000000000007"
+      ]
+    },
+    {
+      "name": "a field pair with two colons is ignored",
+      "filters": {
+        "fields": "rel:press:extra"
+      },
+      "expected": [
+        "00000000-0000-4000-8000-000000000001",
+        "00000000-0000-4000-8000-000000000002",
+        "00000000-0000-4000-8000-000000000003",
+        "00000000-0000-4000-8000-000000000004",
+        "00000000-0000-4000-8000-000000000005",
+        "00000000-0000-4000-8000-000000000006",
+        "00000000-0000-4000-8000-000000000007"
+      ]
+    },
+    {
+      "name": "an unknown option matches nobody",
+      "filters": {
+        "fields": "rel:nobody"
+      },
+      "expected": []
+    },
+    {
+      "name": "members of a company",
+      "filters": {
+        "company": "00000000-0000-4000-a000-00000000000a"
+      },
+      "expected": [
+        "00000000-0000-4000-8000-000000000001",
+        "00000000-0000-4000-8000-000000000003"
+      ]
+    },
+    {
+      "name": "members of another company",
+      "filters": {
+        "company": "00000000-0000-4000-a000-00000000000b"
+      },
+      "expected": [
+        "00000000-0000-4000-8000-000000000002",
+        "00000000-0000-4000-8000-000000000003"
+      ]
+    },
+    {
+      "name": "a company id that is not a uuid matches nobody",
+      "filters": {
+        "company": "not-a-uuid"
+      },
+      "expected": []
+    },
+    {
+      "name": "a tag matches exactly, case included",
+      "filters": {
+        "tag": "press"
+      },
+      "expected": [
+        "00000000-0000-4000-8000-000000000001",
+        "00000000-0000-4000-8000-000000000006"
+      ]
+    },
+    {
+      "name": "name contains",
+      "filters": {
+        "match": "name:ada"
+      },
+      "expected": [
+        "00000000-0000-4000-8000-000000000001"
+      ]
+    },
+    {
+      "name": "any email contains, ignoring case",
+      "filters": {
+        "match": "email:KERNEL"
+      },
+      "expected": [
+        "00000000-0000-4000-8000-000000000005"
+      ]
+    },
+    {
+      "name": "column text is URI-decoded",
+      "filters": {
+        "match": "email:%40navy"
+      },
+      "expected": [
+        "00000000-0000-4000-8000-000000000002"
+      ]
+    },
+    {
+      "name": "phone contains",
+      "filters": {
+        "match": "phone:555"
+      },
+      "expected": [
+        "00000000-0000-4000-8000-000000000001",
+        "00000000-0000-4000-8000-000000000004"
+      ]
+    },
+    {
+      "name": "people without an email never match an email filter",
+      "filters": {
+        "match": "email:test"
+      },
+      "expected": [
+        "00000000-0000-4000-8000-000000000001",
+        "00000000-0000-4000-8000-000000000002",
+        "00000000-0000-4000-8000-000000000003",
+        "00000000-0000-4000-8000-000000000005",
+        "00000000-0000-4000-8000-000000000006",
+        "00000000-0000-4000-8000-000000000007"
+      ]
+    },
+    {
+      "name": "every column filter must match",
+      "filters": {
+        "match": "name:ada;email:press"
+      },
+      "expected": [
+        "00000000-0000-4000-8000-000000000001"
+      ]
+    },
+    {
+      "name": "an unknown column matches nobody",
+      "filters": {
+        "match": "notes:launch"
+      },
+      "expected": []
+    },
+    {
+      "name": "a malformed column text is ignored",
+      "filters": {
+        "match": "name:%E0%A4%A"
+      },
+      "expected": [
+        "00000000-0000-4000-8000-000000000001",
+        "00000000-0000-4000-8000-000000000002",
+        "00000000-0000-4000-8000-000000000003",
+        "00000000-0000-4000-8000-000000000004",
+        "00000000-0000-4000-8000-000000000005",
+        "00000000-0000-4000-8000-000000000006",
+        "00000000-0000-4000-8000-000000000007"
+      ]
+    },
+    {
+      "name": "a blank column text is ignored",
+      "filters": {
+        "match": "name:%20%20"
+      },
+      "expected": [
+        "00000000-0000-4000-8000-000000000001",
+        "00000000-0000-4000-8000-000000000002",
+        "00000000-0000-4000-8000-000000000003",
+        "00000000-0000-4000-8000-000000000004",
+        "00000000-0000-4000-8000-000000000005",
+        "00000000-0000-4000-8000-000000000006",
+        "00000000-0000-4000-8000-000000000007"
+      ]
+    },
+    {
+      "name": "sort params do not filter",
+      "filters": {
+        "sortBy": "lastName",
+        "sortDir": "desc"
+      },
+      "expected": [
+        "00000000-0000-4000-8000-000000000001",
+        "00000000-0000-4000-8000-000000000002",
+        "00000000-0000-4000-8000-000000000003",
+        "00000000-0000-4000-8000-000000000004",
+        "00000000-0000-4000-8000-000000000005",
+        "00000000-0000-4000-8000-000000000006",
+        "00000000-0000-4000-8000-000000000007"
+      ]
+    },
+    {
+      "name": "every filter combines",
+      "filters": {
+        "search": "press",
+        "type": "external",
+        "fields": "rel:press"
+      },
+      "expected": [
+        "00000000-0000-4000-8000-000000000001",
+        "00000000-0000-4000-8000-000000000004"
+      ]
+    }
+  ]
+}

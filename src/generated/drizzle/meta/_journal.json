@@ -267,6 +267,13 @@
       "when": 1796100686417,
       "tag": "0037_wandering_toxin",
       "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1796105587632,
+      "tag": "0038_dapper_misty_knight",
+      "breakpoints": true
     }
   ]
 }
