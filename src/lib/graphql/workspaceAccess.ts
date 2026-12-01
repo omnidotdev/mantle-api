@@ -29,3 +29,28 @@ export const assertWorkspaceAccess = (
     });
   }
 };
+
+/**
+ * Throw unless the caller is an owner or admin of `organizationId` (or a
+ * trusted service). For workspace-wide settings such as connections
+ */
+export const assertWorkspaceAdmin = (
+  context:
+    | (WorkspaceContext & {
+        organizations?: { id: string; roles: string[] }[];
+      })
+    | undefined,
+  organizationId: string,
+): void => {
+  assertWorkspaceAccess(context, organizationId);
+  if (context?.organizationIds?.includes("*")) return;
+
+  const roles =
+    context?.organizations?.find((org) => org.id === organizationId)?.roles ??
+    [];
+  if (!roles.includes("owner") && !roles.includes("admin")) {
+    throw new GraphQLError("Only workspace owners and admins can do this", {
+      extensions: { code: "FORBIDDEN" },
+    });
+  }
+};

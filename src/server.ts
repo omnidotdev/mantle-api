@@ -20,6 +20,7 @@ import {
 } from "lib/config/env.config";
 import graphilePreset from "lib/config/graphile.config";
 import { dbPool, pgPool } from "lib/db/db";
+import heraldWebhook from "lib/emailCampaigns/heraldWebhook";
 import createGraphqlContext from "lib/graphql/createGraphqlContext";
 import { armorPlugin, authenticationPlugin } from "lib/graphql/plugins";
 import idpWebhook from "lib/idp/idpWebhook";
@@ -75,7 +76,9 @@ const app = new Elysia()
     }
   })
   // Gatekeeper identity events (a deleted workspace's data goes with it)
-  .use(idpWebhook);
+  .use(idpWebhook)
+  // Herald delivery and engagement events for campaign emails
+  .use(heraldWebhook);
 
 const { schema } = await makeSchema(graphilePreset);
 

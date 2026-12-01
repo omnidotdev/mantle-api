@@ -38,6 +38,11 @@ export const {
   // Shared secret Vortex signs Gatekeeper identity events (workspace deletion)
   // with, for POST /webhooks/idp
   IDP_WEBHOOK_SECRET,
+  // Herald (Omni email) API, for workspaces that send email campaigns
+  HERALD_API_URL = "https://api.herald.omni.dev",
+  // This API's public URL, where Herald delivers campaign events. Defaults to
+  // the token audience, which on Omni is the API URL
+  API_PUBLIC_URL = process.env.AUTH_AUDIENCE,
 } = process.env;
 
 /**

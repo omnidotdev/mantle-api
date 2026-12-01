@@ -291,6 +291,40 @@ type Person implements Node {
     """The method to use when ordering `PersonExternalLink`."""
     orderBy: [PersonExternalLinkOrderBy!] = [PRIMARY_KEY_ASC]
   ): PersonExternalLinkConnection!
+
+  """Reads and enables pagination through a set of `EmailRecipient`."""
+  emailRecipients(
+    """Only read the first `n` values of the set."""
+    first: Int
+
+    """Only read the last `n` values of the set."""
+    last: Int
+
+    """
+    Skip the first `n` values from our `after` cursor, an alternative to cursor
+    based pagination. May not be used with `last`.
+    """
+    offset: Int
+
+    """Read all values in the set before (above) this cursor."""
+    before: Cursor
+
+    """Read all values in the set after (below) this cursor."""
+    after: Cursor
+
+    """
+    A condition to be used in determining which values should be returned by the collection.
+    """
+    condition: EmailRecipientCondition
+
+    """
+    A filter to be used in determining which values should be returned by the collection.
+    """
+    filter: EmailRecipientFilter
+
+    """The method to use when ordering `EmailRecipient`."""
+    orderBy: [EmailRecipientOrderBy!] = [PRIMARY_KEY_ASC]
+  ): EmailRecipientConnection!
 }
 
 """A location in a connection that can be used for resuming pagination."""
@@ -1008,6 +1042,12 @@ input PersonFilter {
   """Some related `personExternalLinks` exist."""
   personExternalLinksExist: Boolean
 
+  """Filter by the object’s `emailRecipients` relation."""
+  emailRecipients: PersonToManyEmailRecipientFilter
+
+  """Some related `emailRecipients` exist."""
+  emailRecipientsExist: Boolean
+
   """Checks for all expressions in this list."""
   and: [PersonFilter!]
 
@@ -1148,6 +1188,110 @@ input PersonExternalLinkFilter {
 
   """Negates the expression."""
   not: PersonExternalLinkFilter
+}
+
+"""
+A filter to be used against many `EmailRecipient` object types. All fields are combined with a logical ‘and.’
+"""
+input PersonToManyEmailRecipientFilter {
+  """
+  Every related `EmailRecipient` matches the filter criteria. All fields are combined with a logical ‘and.’
+  """
+  every: EmailRecipientFilter
+
+  """
+  Some related `EmailRecipient` matches the filter criteria. All fields are combined with a logical ‘and.’
+  """
+  some: EmailRecipientFilter
+
+  """
+  No related `EmailRecipient` matches the filter criteria. All fields are combined with a logical ‘and.’
+  """
+  none: EmailRecipientFilter
+}
+
+"""
+A filter to be used against `EmailRecipient` object types. All fields are combined with a logical ‘and.’
+"""
+input EmailRecipientFilter {
+  """Filter by the object’s `rowId` field."""
+  rowId: UUIDFilter
+
+  """Filter by the object’s `campaignId` field."""
+  campaignId: UUIDFilter
+
+  """Filter by the object’s `personId` field."""
+  personId: UUIDFilter
+
+  """Filter by the object’s `email` field."""
+  email: StringFilter
+
+  """Filter by the object’s `heraldMessageId` field."""
+  heraldMessageId: StringFilter
+
+  """Filter by the object’s `campaign` relation."""
+  campaign: EmailCampaignFilter
+
+  """Filter by the object’s `person` relation."""
+  person: PersonFilter
+
+  """A related `person` exists."""
+  personExists: Boolean
+
+  """Checks for all expressions in this list."""
+  and: [EmailRecipientFilter!]
+
+  """Checks for any expressions in this list."""
+  or: [EmailRecipientFilter!]
+
+  """Negates the expression."""
+  not: EmailRecipientFilter
+}
+
+"""
+A filter to be used against `EmailCampaign` object types. All fields are combined with a logical ‘and.’
+"""
+input EmailCampaignFilter {
+  """Filter by the object’s `rowId` field."""
+  rowId: UUIDFilter
+
+  """Filter by the object’s `organizationId` field."""
+  organizationId: StringFilter
+
+  """Filter by the object’s `emailRecipientsByCampaignId` relation."""
+  emailRecipientsByCampaignId: EmailCampaignToManyEmailRecipientFilter
+
+  """Some related `emailRecipientsByCampaignId` exist."""
+  emailRecipientsByCampaignIdExist: Boolean
+
+  """Checks for all expressions in this list."""
+  and: [EmailCampaignFilter!]
+
+  """Checks for any expressions in this list."""
+  or: [EmailCampaignFilter!]
+
+  """Negates the expression."""
+  not: EmailCampaignFilter
+}
+
+"""
+A filter to be used against many `EmailRecipient` object types. All fields are combined with a logical ‘and.’
+"""
+input EmailCampaignToManyEmailRecipientFilter {
+  """
+  Every related `EmailRecipient` matches the filter criteria. All fields are combined with a logical ‘and.’
+  """
+  every: EmailRecipientFilter
+
+  """
+  Some related `EmailRecipient` matches the filter criteria. All fields are combined with a logical ‘and.’
+  """
+  some: EmailRecipientFilter
+
+  """
+  No related `EmailRecipient` matches the filter criteria. All fields are combined with a logical ‘and.’
+  """
+  none: EmailRecipientFilter
 }
 
 """
@@ -1420,6 +1564,153 @@ enum PersonExternalLinkOrderBy {
   PROVIDER_DESC
   EXTERNAL_ID_ASC
   EXTERNAL_ID_DESC
+}
+
+"""A connection to a list of `EmailRecipient` values."""
+type EmailRecipientConnection {
+  """A list of `EmailRecipient` objects."""
+  nodes: [EmailRecipient]!
+
+  """
+  A list of edges which contains the `EmailRecipient` and cursor to aid in pagination.
+  """
+  edges: [EmailRecipientEdge]!
+
+  """Information to aid in pagination."""
+  pageInfo: PageInfo!
+
+  """The count of *all* `EmailRecipient` you could get from the connection."""
+  totalCount: Int!
+}
+
+type EmailRecipient implements Node {
+  """
+  A globally unique identifier. Can be used in various places throughout the system to identify this single value.
+  """
+  id: ID!
+  rowId: UUID!
+  campaignId: UUID!
+  personId: UUID
+  email: String!
+  variables: JSON!
+  status: String!
+  heraldMessageId: String
+  error: String
+  sentAt: Datetime
+  deliveredAt: Datetime
+  openedAt: Datetime
+  openCount: Int!
+  clickedAt: Datetime
+  repliedAt: Datetime
+  createdAt: Datetime
+
+  """
+  Reads a single `EmailCampaign` that is related to this `EmailRecipient`.
+  """
+  campaign: EmailCampaign
+
+  """Reads a single `Person` that is related to this `EmailRecipient`."""
+  person: Person
+}
+
+type EmailCampaign implements Node {
+  """
+  A globally unique identifier. Can be used in various places throughout the system to identify this single value.
+  """
+  id: ID!
+  rowId: UUID!
+  organizationId: String!
+  name: String!
+  fromAddress: String!
+  replyTo: String
+  subject: String!
+  html: String!
+  text: String!
+  status: String!
+  sentAt: Datetime
+  createdAt: Datetime
+  updatedAt: Datetime
+
+  """Reads and enables pagination through a set of `EmailRecipient`."""
+  emailRecipientsByCampaignId(
+    """Only read the first `n` values of the set."""
+    first: Int
+
+    """Only read the last `n` values of the set."""
+    last: Int
+
+    """
+    Skip the first `n` values from our `after` cursor, an alternative to cursor
+    based pagination. May not be used with `last`.
+    """
+    offset: Int
+
+    """Read all values in the set before (above) this cursor."""
+    before: Cursor
+
+    """Read all values in the set after (below) this cursor."""
+    after: Cursor
+
+    """
+    A condition to be used in determining which values should be returned by the collection.
+    """
+    condition: EmailRecipientCondition
+
+    """
+    A filter to be used in determining which values should be returned by the collection.
+    """
+    filter: EmailRecipientFilter
+
+    """The method to use when ordering `EmailRecipient`."""
+    orderBy: [EmailRecipientOrderBy!] = [PRIMARY_KEY_ASC]
+  ): EmailRecipientConnection!
+}
+
+"""
+A condition to be used against `EmailRecipient` object types. All fields are
+tested for equality and combined with a logical ‘and.’
+"""
+input EmailRecipientCondition {
+  """Checks for equality with the object’s `rowId` field."""
+  rowId: UUID
+
+  """Checks for equality with the object’s `campaignId` field."""
+  campaignId: UUID
+
+  """Checks for equality with the object’s `personId` field."""
+  personId: UUID
+
+  """Checks for equality with the object’s `email` field."""
+  email: String
+
+  """Checks for equality with the object’s `heraldMessageId` field."""
+  heraldMessageId: String
+}
+
+"""Methods to use when ordering `EmailRecipient`."""
+enum EmailRecipientOrderBy {
+  NATURAL
+  PRIMARY_KEY_ASC
+  PRIMARY_KEY_DESC
+  ROW_ID_ASC
+  ROW_ID_DESC
+  CAMPAIGN_ID_ASC
+  CAMPAIGN_ID_DESC
+  PERSON_ID_ASC
+  PERSON_ID_DESC
+  EMAIL_ASC
+  EMAIL_DESC
+  HERALD_MESSAGE_ID_ASC
+  HERALD_MESSAGE_ID_DESC
+}
+
+"""A `EmailRecipient` edge in the connection."""
+type EmailRecipientEdge {
+  """A cursor for use in pagination."""
+  cursor: Cursor
+
+  """The `EmailRecipient` at the end of the edge."""
+  node: EmailRecipient
 }
 
 """A `CompanyMember` edge in the connection."""
@@ -2769,6 +3060,55 @@ enum DocumentNumberingConfigOrderBy {
   DOCUMENT_TYPE_DESC
 }
 
+"""A connection to a list of `EmailCampaign` values."""
+type EmailCampaignConnection {
+  """A list of `EmailCampaign` objects."""
+  nodes: [EmailCampaign]!
+
+  """
+  A list of edges which contains the `EmailCampaign` and cursor to aid in pagination.
+  """
+  edges: [EmailCampaignEdge]!
+
+  """Information to aid in pagination."""
+  pageInfo: PageInfo!
+
+  """The count of *all* `EmailCampaign` you could get from the connection."""
+  totalCount: Int!
+}
+
+"""A `EmailCampaign` edge in the connection."""
+type EmailCampaignEdge {
+  """A cursor for use in pagination."""
+  cursor: Cursor
+
+  """The `EmailCampaign` at the end of the edge."""
+  node: EmailCampaign
+}
+
+"""
+A condition to be used against `EmailCampaign` object types. All fields are
+tested for equality and combined with a logical ‘and.’
+"""
+input EmailCampaignCondition {
+  """Checks for equality with the object’s `rowId` field."""
+  rowId: UUID
+
+  """Checks for equality with the object’s `organizationId` field."""
+  organizationId: String
+}
+
+"""Methods to use when ordering `EmailCampaign`."""
+enum EmailCampaignOrderBy {
+  NATURAL
+  PRIMARY_KEY_ASC
+  PRIMARY_KEY_DESC
+  ROW_ID_ASC
+  ROW_ID_DESC
+  ORGANIZATION_ID_ASC
+  ORGANIZATION_ID_DESC
+}
+
 """A connection to a list of `OrganizationSetting` values."""
 type OrganizationSettingConnection {
   """A list of `OrganizationSetting` objects."""
@@ -3329,6 +3669,55 @@ input DocumentNumberingConfigInput {
   updatedAt: Datetime
   globalPrefix: String
   companyId: UUID
+}
+
+"""The output of our create `EmailCampaign` mutation."""
+type CreateEmailCampaignPayload {
+  """
+  The exact same `clientMutationId` that was provided in the mutation input,
+  unchanged and unused. May be used by a client to track mutations.
+  """
+  clientMutationId: String
+
+  """The `EmailCampaign` that was created by this mutation."""
+  emailCampaign: EmailCampaign
+
+  """
+  Our root query field type. Allows us to run any query from our mutation payload.
+  """
+  query: Query
+
+  """An edge for our `EmailCampaign`. May be used by Relay 1."""
+  emailCampaignEdge(
+    """The method to use when ordering `EmailCampaign`."""
+    orderBy: [EmailCampaignOrderBy!]! = [PRIMARY_KEY_ASC]
+  ): EmailCampaignEdge
+}
+
+"""All input for the create `EmailCampaign` mutation."""
+input CreateEmailCampaignInput {
+  """
+  An arbitrary string value with no semantic meaning. Will be included in the
+  payload verbatim. May be used to track mutations by the client.
+  """
+  clientMutationId: String
+
+  """The `EmailCampaign` to be created by this mutation."""
+  emailCampaign: EmailCampaignInput!
+}
+
+"""An input for mutations affecting `EmailCampaign`"""
+input EmailCampaignInput {
+  rowId: UUID
+  organizationId: String!
+  name: String!
+  fromAddress: String!
+  replyTo: String
+  subject: String!
+  html: String
+  text: String
+  createdAt: Datetime
+  updatedAt: Datetime
 }
 
 """The output of our create `InventoryAdjustment` mutation."""
@@ -4287,6 +4676,106 @@ input DocumentNumberingConfigPatch {
   companyId: UUID
 }
 
+"""The output of our update `EmailCampaign` mutation."""
+type UpdateEmailCampaignPayload {
+  """
+  The exact same `clientMutationId` that was provided in the mutation input,
+  unchanged and unused. May be used by a client to track mutations.
+  """
+  clientMutationId: String
+
+  """The `EmailCampaign` that was updated by this mutation."""
+  emailCampaign: EmailCampaign
+
+  """
+  Our root query field type. Allows us to run any query from our mutation payload.
+  """
+  query: Query
+
+  """An edge for our `EmailCampaign`. May be used by Relay 1."""
+  emailCampaignEdge(
+    """The method to use when ordering `EmailCampaign`."""
+    orderBy: [EmailCampaignOrderBy!]! = [PRIMARY_KEY_ASC]
+  ): EmailCampaignEdge
+}
+
+"""All input for the `updateEmailCampaign` mutation."""
+input UpdateEmailCampaignInput {
+  """
+  An arbitrary string value with no semantic meaning. Will be included in the
+  payload verbatim. May be used to track mutations by the client.
+  """
+  clientMutationId: String
+  rowId: UUID!
+
+  """
+  An object where the defined keys will be set on the `EmailCampaign` being updated.
+  """
+  patch: EmailCampaignPatch!
+}
+
+"""
+Represents an update to a `EmailCampaign`. Fields that are set will be updated.
+"""
+input EmailCampaignPatch {
+  rowId: UUID
+  name: String
+  fromAddress: String
+  replyTo: String
+  subject: String
+  html: String
+  text: String
+  createdAt: Datetime
+  updatedAt: Datetime
+}
+
+"""The output of our update `EmailRecipient` mutation."""
+type UpdateEmailRecipientPayload {
+  """
+  The exact same `clientMutationId` that was provided in the mutation input,
+  unchanged and unused. May be used by a client to track mutations.
+  """
+  clientMutationId: String
+
+  """The `EmailRecipient` that was updated by this mutation."""
+  emailRecipient: EmailRecipient
+
+  """
+  Our root query field type. Allows us to run any query from our mutation payload.
+  """
+  query: Query
+
+  """An edge for our `EmailRecipient`. May be used by Relay 1."""
+  emailRecipientEdge(
+    """The method to use when ordering `EmailRecipient`."""
+    orderBy: [EmailRecipientOrderBy!]! = [PRIMARY_KEY_ASC]
+  ): EmailRecipientEdge
+}
+
+"""All input for the `updateEmailRecipient` mutation."""
+input UpdateEmailRecipientInput {
+  """
+  An arbitrary string value with no semantic meaning. Will be included in the
+  payload verbatim. May be used to track mutations by the client.
+  """
+  clientMutationId: String
+  rowId: UUID!
+
+  """
+  An object where the defined keys will be set on the `EmailRecipient` being updated.
+  """
+  patch: EmailRecipientPatch!
+}
+
+"""
+Represents an update to a `EmailRecipient`. Fields that are set will be updated.
+"""
+input EmailRecipientPatch {
+  rowId: UUID
+  repliedAt: Datetime
+  createdAt: Datetime
+}
+
 """The output of our update `InventoryAdjustment` mutation."""
 type UpdateInventoryAdjustmentPayload {
   """
@@ -5199,6 +5688,74 @@ input DeleteDocumentNumberingConfigInput {
   rowId: UUID!
 }
 
+"""The output of our delete `EmailCampaign` mutation."""
+type DeleteEmailCampaignPayload {
+  """
+  The exact same `clientMutationId` that was provided in the mutation input,
+  unchanged and unused. May be used by a client to track mutations.
+  """
+  clientMutationId: String
+
+  """The `EmailCampaign` that was deleted by this mutation."""
+  emailCampaign: EmailCampaign
+  deletedEmailCampaignId: ID
+
+  """
+  Our root query field type. Allows us to run any query from our mutation payload.
+  """
+  query: Query
+
+  """An edge for our `EmailCampaign`. May be used by Relay 1."""
+  emailCampaignEdge(
+    """The method to use when ordering `EmailCampaign`."""
+    orderBy: [EmailCampaignOrderBy!]! = [PRIMARY_KEY_ASC]
+  ): EmailCampaignEdge
+}
+
+"""All input for the `deleteEmailCampaign` mutation."""
+input DeleteEmailCampaignInput {
+  """
+  An arbitrary string value with no semantic meaning. Will be included in the
+  payload verbatim. May be used to track mutations by the client.
+  """
+  clientMutationId: String
+  rowId: UUID!
+}
+
+"""The output of our delete `EmailRecipient` mutation."""
+type DeleteEmailRecipientPayload {
+  """
+  The exact same `clientMutationId` that was provided in the mutation input,
+  unchanged and unused. May be used by a client to track mutations.
+  """
+  clientMutationId: String
+
+  """The `EmailRecipient` that was deleted by this mutation."""
+  emailRecipient: EmailRecipient
+  deletedEmailRecipientId: ID
+
+  """
+  Our root query field type. Allows us to run any query from our mutation payload.
+  """
+  query: Query
+
+  """An edge for our `EmailRecipient`. May be used by Relay 1."""
+  emailRecipientEdge(
+    """The method to use when ordering `EmailRecipient`."""
+    orderBy: [EmailRecipientOrderBy!]! = [PRIMARY_KEY_ASC]
+  ): EmailRecipientEdge
+}
+
+"""All input for the `deleteEmailRecipient` mutation."""
+input DeleteEmailRecipientInput {
+  """
+  An arbitrary string value with no semantic meaning. Will be included in the
+  payload verbatim. May be used to track mutations by the client.
+  """
+  clientMutationId: String
+  rowId: UUID!
+}
+
 """The output of our delete `InventoryAdjustment` mutation."""
 type DeleteInventoryAdjustmentPayload {
   """
@@ -5641,6 +6198,42 @@ input DeleteSupplierInput {
   rowId: UUID!
 }
 
+input ConnectHeraldInput {
+  organizationId: String!
+  apiKey: String!
+}
+
+type EmailSendingStatus {
+  connected: Boolean!
+
+  """Domains Herald has verified for sending"""
+  domains: [String!]!
+}
+
+input AddEmailCampaignRecipientsInput {
+  campaignId: UUID!
+  personIds: [UUID!]!
+}
+
+type AddEmailCampaignRecipientsPayload {
+  added: Int!
+
+  """Contacts without an email, or already on the campaign"""
+  skipped: Int!
+}
+
+input SendEmailCampaignInput {
+  campaignId: UUID!
+
+  """Send one preview copy here instead of sending the campaign"""
+  testEmail: String
+}
+
+type SendEmailCampaignPayload {
+  sent: Int!
+  failed: Int!
+}
+
 input GenerateDocumentNumberInput {
   organizationId: String!
   documentType: String!
@@ -5735,6 +6328,12 @@ type Query implements Node {
   """Get a single `DocumentNumberingConfig`."""
   documentNumberingConfig(rowId: UUID!): DocumentNumberingConfig
 
+  """Get a single `EmailCampaign`."""
+  emailCampaign(rowId: UUID!): EmailCampaign
+
+  """Get a single `EmailRecipient`."""
+  emailRecipient(rowId: UUID!): EmailRecipient
+
   """Get a single `InventoryAdjustment`."""
   inventoryAdjustment(rowId: UUID!): InventoryAdjustment
 
@@ -5824,6 +6423,22 @@ type Query implements Node {
     """
     id: ID!
   ): DocumentNumberingConfig
+
+  """Reads a single `EmailCampaign` using its globally unique `ID`."""
+  emailCampaignById(
+    """
+    The globally unique `ID` to be used in selecting a single `EmailCampaign`.
+    """
+    id: ID!
+  ): EmailCampaign
+
+  """Reads a single `EmailRecipient` using its globally unique `ID`."""
+  emailRecipientById(
+    """
+    The globally unique `ID` to be used in selecting a single `EmailRecipient`.
+    """
+    id: ID!
+  ): EmailRecipient
 
   """Reads a single `InventoryAdjustment` using its globally unique `ID`."""
   inventoryAdjustmentById(
@@ -6120,6 +6735,74 @@ type Query implements Node {
     """The method to use when ordering `DocumentNumberingConfig`."""
     orderBy: [DocumentNumberingConfigOrderBy!] = [PRIMARY_KEY_ASC]
   ): DocumentNumberingConfigConnection
+
+  """Reads and enables pagination through a set of `EmailCampaign`."""
+  emailCampaigns(
+    """Only read the first `n` values of the set."""
+    first: Int
+
+    """Only read the last `n` values of the set."""
+    last: Int
+
+    """
+    Skip the first `n` values from our `after` cursor, an alternative to cursor
+    based pagination. May not be used with `last`.
+    """
+    offset: Int
+
+    """Read all values in the set before (above) this cursor."""
+    before: Cursor
+
+    """Read all values in the set after (below) this cursor."""
+    after: Cursor
+
+    """
+    A condition to be used in determining which values should be returned by the collection.
+    """
+    condition: EmailCampaignCondition
+
+    """
+    A filter to be used in determining which values should be returned by the collection.
+    """
+    filter: EmailCampaignFilter
+
+    """The method to use when ordering `EmailCampaign`."""
+    orderBy: [EmailCampaignOrderBy!] = [PRIMARY_KEY_ASC]
+  ): EmailCampaignConnection
+
+  """Reads and enables pagination through a set of `EmailRecipient`."""
+  emailRecipients(
+    """Only read the first `n` values of the set."""
+    first: Int
+
+    """Only read the last `n` values of the set."""
+    last: Int
+
+    """
+    Skip the first `n` values from our `after` cursor, an alternative to cursor
+    based pagination. May not be used with `last`.
+    """
+    offset: Int
+
+    """Read all values in the set before (above) this cursor."""
+    before: Cursor
+
+    """Read all values in the set after (below) this cursor."""
+    after: Cursor
+
+    """
+    A condition to be used in determining which values should be returned by the collection.
+    """
+    condition: EmailRecipientCondition
+
+    """
+    A filter to be used in determining which values should be returned by the collection.
+    """
+    filter: EmailRecipientFilter
+
+    """The method to use when ordering `EmailRecipient`."""
+    orderBy: [EmailRecipientOrderBy!] = [PRIMARY_KEY_ASC]
+  ): EmailRecipientConnection
 
   """Reads and enables pagination through a set of `InventoryAdjustment`."""
   inventoryAdjustments(
@@ -6562,6 +7245,7 @@ type Query implements Node {
     """The method to use when ordering `Supplier`."""
     orderBy: [SupplierOrderBy!] = [PRIMARY_KEY_ASC]
   ): SupplierConnection
+  emailSending(organizationId: String!): EmailSendingStatus!
 
   """
   Render an invoice as a self-contained HTML document suitable for
@@ -6615,6 +7299,14 @@ type Mutation {
     """
     input: CreateDocumentNumberingConfigInput!
   ): CreateDocumentNumberingConfigPayload
+
+  """Creates a single `EmailCampaign`."""
+  createEmailCampaign(
+    """
+    The exclusive input argument for this mutation. An object type, make sure to see documentation for this object’s fields.
+    """
+    input: CreateEmailCampaignInput!
+  ): CreateEmailCampaignPayload
 
   """Creates a single `InventoryAdjustment`."""
   createInventoryAdjustment(
@@ -6762,6 +7454,22 @@ type Mutation {
     input: UpdateDocumentNumberingConfigInput!
   ): UpdateDocumentNumberingConfigPayload
 
+  """Updates a single `EmailCampaign` using a unique key and a patch."""
+  updateEmailCampaign(
+    """
+    The exclusive input argument for this mutation. An object type, make sure to see documentation for this object’s fields.
+    """
+    input: UpdateEmailCampaignInput!
+  ): UpdateEmailCampaignPayload
+
+  """Updates a single `EmailRecipient` using a unique key and a patch."""
+  updateEmailRecipient(
+    """
+    The exclusive input argument for this mutation. An object type, make sure to see documentation for this object’s fields.
+    """
+    input: UpdateEmailRecipientInput!
+  ): UpdateEmailRecipientPayload
+
   """Updates a single `InventoryAdjustment` using a unique key and a patch."""
   updateInventoryAdjustment(
     """
@@ -6906,6 +7614,22 @@ type Mutation {
     input: DeleteDocumentNumberingConfigInput!
   ): DeleteDocumentNumberingConfigPayload
 
+  """Deletes a single `EmailCampaign` using a unique key."""
+  deleteEmailCampaign(
+    """
+    The exclusive input argument for this mutation. An object type, make sure to see documentation for this object’s fields.
+    """
+    input: DeleteEmailCampaignInput!
+  ): DeleteEmailCampaignPayload
+
+  """Deletes a single `EmailRecipient` using a unique key."""
+  deleteEmailRecipient(
+    """
+    The exclusive input argument for this mutation. An object type, make sure to see documentation for this object’s fields.
+    """
+    input: DeleteEmailRecipientInput!
+  ): DeleteEmailRecipientPayload
+
   """Deletes a single `InventoryAdjustment` using a unique key."""
   deleteInventoryAdjustment(
     """
@@ -7009,6 +7733,24 @@ type Mutation {
     """
     input: DeleteSupplierInput!
   ): DeleteSupplierPayload
+  connectHerald(
+    """
+    The exclusive input argument for this mutation. An object type, make sure to see documentation for this object’s fields.
+    """
+    input: ConnectHeraldInput!
+  ): EmailSendingStatus!
+  addEmailCampaignRecipients(
+    """
+    The exclusive input argument for this mutation. An object type, make sure to see documentation for this object’s fields.
+    """
+    input: AddEmailCampaignRecipientsInput!
+  ): AddEmailCampaignRecipientsPayload!
+  sendEmailCampaign(
+    """
+    The exclusive input argument for this mutation. An object type, make sure to see documentation for this object’s fields.
+    """
+    input: SendEmailCampaignInput!
+  ): SendEmailCampaignPayload!
   generateDocumentNumber(
     """
     The exclusive input argument for this mutation. An object type, make sure to see documentation for this object’s fields.

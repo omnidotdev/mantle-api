@@ -1,0 +1,110 @@
+import { HERALD_API_URL } from "lib/config/env.config";
+
+/**
+ * Minimal Herald client for email campaigns: check a workspace's API key,
+ * register the webhook Herald reports delivery and engagement to, and send
+ * personalized messages in batches
+ */
+
+/** One personalized message; Herald merges `variables` into the templates */
+export interface HeraldMessage {
+  to: string;
+  from: string;
+  replyTo?: string;
+  subject: string;
+  html: string;
+  text?: string;
+  variables: Record<string, string>;
+  trackOpens: boolean;
+  trackClicks: boolean;
+  metadata?: Record<string, string>;
+}
+
+export type HeraldBatchResult =
+  | { index: number; ok: true; id: string | null; status: string }
+  | { index: number; ok: false; code: string; error: string };
+
+/** Herald accepts at most this many messages per batch request */
+export const HERALD_BATCH_SIZE = 100;
+
+export class HeraldError extends Error {}
+
+const request = async <T>(
+  apiKey: string,
+  path: string,
+  body: unknown,
+): Promise<T> => {
+  const response = await fetch(`${HERALD_API_URL}${path}`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(body),
+  });
+
+  if (response.status === 401 || response.status === 403) {
+    throw new HeraldError("Herald rejected the API key");
+  }
+  if (!response.ok) {
+    throw new HeraldError(`Herald request failed (${response.status})`);
+  }
+
+  return (await response.json()) as T;
+};
+
+const graphql = async <T>(
+  apiKey: string,
+  query: string,
+  variables?: Record<string, unknown>,
+): Promise<T> => {
+  const result = await request<{ data?: T; errors?: { message: string }[] }>(
+    apiKey,
+    "/graphql",
+    { query, variables },
+  );
+  if (result.errors?.length || !result.data) {
+    const message = result.errors?.[0]?.message ?? "no data";
+    throw new HeraldError(
+      message === "Unauthorized"
+        ? "Herald rejected the API key"
+        : `Herald error: ${message}`,
+    );
+  }
+  return result.data;
+};
+
+/** The verified domains this key may send from */
+export const verifiedDomains = async (apiKey: string): Promise<string[]> => {
+  const data = await graphql<{
+    sendingDomains: { nodes: { domain: string; verified: boolean | null }[] };
+  }>(apiKey, "{ sendingDomains { nodes { domain verified } } }");
+
+  return data.sendingDomains.nodes
+    .filter((domain) => domain.verified)
+    .map((domain) => domain.domain);
+};
+
+/** Register a webhook for message events; returns its id and signing secret */
+export const createWebhook = (apiKey: string, url: string) =>
+  graphql<{ createWebhook: { webhookId: string; secret: string } }>(
+    apiKey,
+    `mutation ($url: String!) {
+      createWebhook(input: { url: $url, eventTypes: ["delivered", "bounced", "complained", "failed", "opened", "clicked"] }) {
+        webhookId
+        secret
+      }
+    }`,
+    { url },
+  ).then((data) => data.createWebhook);
+
+/** Send up to HERALD_BATCH_SIZE messages; each succeeds or fails on its own */
+export const sendBatch = async (
+  apiKey: string,
+  messages: HeraldMessage[],
+): Promise<HeraldBatchResult[]> =>
+  (
+    await request<{ results: HeraldBatchResult[] }>(apiKey, "/messages/batch", {
+      messages,
+    })
+  ).results;

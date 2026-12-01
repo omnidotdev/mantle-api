@@ -4,6 +4,8 @@ export * from "./companyMember.table";
 export * from "./creditTransaction.table";
 export * from "./customField.table";
 export * from "./documentNumberingConfig.table";
+export * from "./emailCampaign.table";
+export * from "./emailRecipient.table";
 export * from "./entitlementSnapshot.table";
 export * from "./inventoryAdjustment.table";
 export * from "./invoice.table";
