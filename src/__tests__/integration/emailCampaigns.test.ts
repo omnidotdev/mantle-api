@@ -20,6 +20,7 @@ interface Sent {
   from: string;
   variables: Record<string, string>;
   metadata?: Record<string, string>;
+  idempotencyKey?: string;
 }
 
 /** Mock Herald: verified domains, webhook creation, and batch sends */
@@ -205,6 +206,8 @@ describe("email campaigns", () => {
 
     expect((await send(campaign, "brian@topcrush.app")).errors).toBeUndefined();
     expect(sent.map((m) => m.to)).toEqual(["brian@topcrush.app"]);
+    // Tests are previews, never deduplicated against the real send
+    expect(sent[0]?.idempotencyKey).toBeUndefined();
     expect(sent[0]?.variables.firstName).toBe("Ada");
 
     const statuses = await ctx.pool.query(
@@ -239,6 +242,12 @@ describe("email campaigns", () => {
       herald_message_id: "msg-1",
     });
     expect(rows.rows[1]).toMatchObject({ status: "failed" });
+
+    // Each real send carries a per-recipient key, so a retry can never email
+    // the same person twice
+    const keys = sent.map((m) => m.idempotencyKey);
+    expect(keys.every((k) => k?.startsWith("mantle-campaign-recipient-"))).toBe(true);
+    expect(new Set(keys).size).toBe(keys.length);
 
     const status = await ctx.pool.query(
       "select status, sent_at from email_campaign where id = $1",
@@ -282,6 +291,43 @@ describe("email campaigns", () => {
     await sendDueCampaigns(ctx.db as any);
     expect(sent).toHaveLength(2);
     expect((await status(campaign)).status).toBe("sent");
+  });
+
+  test("finishes a scheduled send that stopped midway, without resending", async () => {
+    const sent = mockHerald();
+    await connect();
+    const { campaign, people } = await seed();
+    await addRecipients(campaign, people);
+    await send(campaign, undefined, new Date(Date.now() + 3_600_000).toISOString());
+
+    // The server stopped mid-send: claimed, one recipient already handed off
+    await ctx.pool.query(
+      "update email_campaign set status = 'sending', scheduled_at = now() - interval '20 minutes', updated_at = now() - interval '15 minutes' where id = $1",
+      [campaign],
+    );
+    await ctx.pool.query(
+      "update email_recipient set status = 'queued', herald_message_id = 'msg-earlier', sent_at = now() where campaign_id = $1 and email = 'ada@wapo.test'",
+      [campaign],
+    );
+
+    // biome-ignore lint/suspicious/noExplicitAny: test database client stands in for the pool
+    await sendDueCampaigns(ctx.db as any);
+    expect(sent.map((m) => m.to)).toEqual(["bad@x.test"]);
+    expect((await status(campaign)).status).toBe("sent");
+  });
+
+  test("leaves a send in progress alone", async () => {
+    const sent = mockHerald();
+    await connect();
+    const { campaign, people } = await seed();
+    await addRecipients(campaign, people);
+    await ctx.pool.query(
+      "update email_campaign set status = 'sending', scheduled_at = now() - interval '1 minute', updated_at = now() where id = $1",
+      [campaign],
+    );
+    // biome-ignore lint/suspicious/noExplicitAny: test database client stands in for the pool
+    await sendDueCampaigns(ctx.db as any);
+    expect(sent).toHaveLength(0);
   });
 
   test("cancels a scheduled campaign back to draft", async () => {
