@@ -90,7 +90,7 @@ export const createWebhook = (apiKey: string, url: string) =>
   graphql<{ createWebhook: { webhookId: string; secret: string } }>(
     apiKey,
     `mutation ($url: String!) {
-      createWebhook(input: { url: $url, eventTypes: ["delivered", "bounced", "complained", "failed", "opened", "clicked"] }) {
+      createWebhook(input: { url: $url, eventTypes: ["delivered", "bounced", "complained", "opened", "clicked"] }) {
         webhookId
         secret
       }

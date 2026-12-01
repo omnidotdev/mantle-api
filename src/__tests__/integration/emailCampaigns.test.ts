@@ -26,7 +26,10 @@ const mockHerald = (sent: Sent[] = [], domains = ["topcrush.app"]) => {
   let next = 0;
   mswServer.use(
     http.post(`${HERALD}/graphql`, async ({ request }) => {
-      const { query } = (await request.json()) as { query: string };
+      const { query, variables } = (await request.json()) as {
+        query: string;
+        variables?: { url?: string };
+      };
       if (query.includes("sendingDomains")) {
         return HttpResponse.json({
           data: {
@@ -35,6 +38,15 @@ const mockHerald = (sent: Sent[] = [], domains = ["topcrush.app"]) => {
             },
           },
         });
+      }
+      // Herald accepts only its own message event names
+      const allowed = ["delivered", "bounced", "complained", "opened", "clicked"];
+      const requested = /eventTypes: \[([^\]]*)\]/.exec(query)?.[1] ?? "";
+      const unknown = [...requested.matchAll(/"([^"]+)"/g)]
+        .map((m) => m[1])
+        .filter((type) => !allowed.includes(type ?? ""));
+      if (unknown.length > 0 || !variables?.url?.startsWith("https://")) {
+        return HttpResponse.json({ errors: [{ message: "bad input" }] });
       }
       return HttpResponse.json({
         data: { createWebhook: { webhookId: "wh-1", secret: SECRET } },
