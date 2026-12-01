@@ -94,6 +94,7 @@ const scopeChild = (parentTable: string, fkColumn: string): PlanWrapperFn =>
  *   product_external_link -> product, email_recipient -> email_campaign
  */
 const ORG_TABLES: Record<string, ScopeSetting> = {
+  apiKey: "app.organization_ids",
   channelConnection: "app.admin_organization_ids",
   company: "app.organization_ids",
   creditTransaction: "app.organization_ids",
@@ -110,6 +111,7 @@ const ORG_TABLES: Record<string, ScopeSetting> = {
 };
 
 const ORG_COLLECTIONS: Record<string, string> = {
+  apiKey: "apiKeys",
   channelConnection: "channelConnections",
   company: "companies",
   creditTransaction: "creditTransactions",

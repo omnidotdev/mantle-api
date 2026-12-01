@@ -27,6 +27,7 @@ import createGraphqlContext from "lib/graphql/createGraphqlContext";
 import { armorPlugin, authenticationPlugin } from "lib/graphql/plugins";
 import idpWebhook from "lib/idp/idpWebhook";
 import { maintenanceMiddleware } from "lib/middleware/maintenance";
+import peopleApi from "lib/people/peopleApi";
 
 const commit = (() => {
   try {
@@ -80,7 +81,9 @@ const app = new Elysia()
   // Gatekeeper identity events (a deleted workspace's data goes with it)
   .use(idpWebhook)
   // Herald delivery and engagement events for campaign emails
-  .use(heraldWebhook);
+  .use(heraldWebhook)
+  // A workspace's people for machine readers holding a workspace API key
+  .use(peopleApi);
 
 const { schema } = await makeSchema(graphilePreset);
 

@@ -18,7 +18,7 @@ Product documentation lives at [docs.omni.dev](https://docs.omni.dev/products/ma
    cp .env.local.template .env.local
    ```
 
-   `DATABASE_URL` is required. `AUTH_JWKS_URL` points at the identity provider's JWKS endpoint; without it, every request is anonymous. Set `AUTH_AUDIENCE` to the resource the provider mints this API's tokens for, so a token minted for another API is refused. Optional integrations (billing, events, feature flags, workspace deletion) log a warning on boot and stay disabled when their variables are unset.
+   `DATABASE_URL` is required. `AUTH_JWKS_URL` points at the identity provider's JWKS endpoint; without it, every request is anonymous. Set `AUTH_AUDIENCE` to the resource the provider mints this API's tokens for, so a token minted for another API is refused. Optional integrations (billing, events, feature flags, workspace deletion, API keys) log a warning on boot and stay disabled when their variables are unset.
 
 2. Generate the local TLS certificate (`key.pem` and `cert.pem` in the repository root):
 
@@ -41,6 +41,19 @@ Product documentation lives at [docs.omni.dev](https://docs.omni.dev/products/ma
    ```
 
 The API serves GraphQL at `https://localhost:4000/graphql`.
+
+## Machine API
+
+Services that read a workspace's people (e.g. Herald resolving an audience at send time) use a workspace API key instead of a user token. A workspace owner or admin creates one with the `createApiKey` mutation, which returns the `mk_...` secret once; `revokeApiKey` refuses it from then on, and any member can list keys (never their secrets) with `apiKeys`. Keys need `API_KEY_PEPPER` set.
+
+`GET /v1/people` with `Authorization: Bearer mk_...` returns `{ data, nextCursor }`: the key's workspace's people, ordered by id. Query params:
+
+- `view`: a saved people view's id, to apply its filters (omit for everyone)
+- `cursor`: the previous page's `nextCursor`
+- `limit`: page size (default 100, at most 500)
+- `require_email`, `require_consent`, `exclude_internal`: `true` to skip people without an email, without email consent, or on the workspace's own team
+
+Each person carries `id`, `email` (their first), `firstName`, `lastName`, `fullName`, `company` (primary company name), `tags`, `emailConsent` and `internal`.
 
 ## Diagnostics
 

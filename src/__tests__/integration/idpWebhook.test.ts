@@ -4,6 +4,7 @@ import { createHmac } from "node:crypto";
 import { eq, inArray } from "drizzle-orm";
 
 import {
+  apiKeyTable,
   channelConnectionTable,
   companyMemberTable,
   companyTable,
@@ -144,6 +145,12 @@ describe("POST /webhooks/idp organization.deleted", () => {
       credentials: { accessToken: "secret" },
     });
     await db.insert(organizationSettingsTable).values({ organizationId });
+    await db.insert(apiKeyTable).values({
+      organizationId,
+      name: "Herald",
+      prefix: "mk_seed00",
+      keyHash: `hash-${organizationId}`,
+    });
     return { invoiceId: invoice.id, companyId: company.id };
   };
 
@@ -159,6 +166,7 @@ describe("POST /webhooks/idp organization.deleted", () => {
       creditTransactionTable,
       channelConnectionTable,
       organizationSettingsTable,
+      apiKeyTable,
     ] as const;
     let total = 0;
     for (const table of tables) {
@@ -174,7 +182,7 @@ describe("POST /webhooks/idp organization.deleted", () => {
 
   test("deletes everything the workspace keeps, children included", async () => {
     const { invoiceId, companyId } = await seed(ORG);
-    expect(await countOrg(ORG)).toBe(9);
+    expect(await countOrg(ORG)).toBe(10);
 
     const res = await post(deleted(ORG));
     expect(res.status).toBe(200);
@@ -207,7 +215,7 @@ describe("POST /webhooks/idp organization.deleted", () => {
 
     await post(deleted(ORG));
 
-    expect(await countOrg(OTHER_ORG)).toBe(9);
+    expect(await countOrg(OTHER_ORG)).toBe(10);
   });
 
   test("is idempotent: a redelivery acks 200", async () => {
@@ -222,13 +230,13 @@ describe("POST /webhooks/idp organization.deleted", () => {
     expect((await post(deleted(ORG), { signature: "deadbeef" })).status).toBe(
       401,
     );
-    expect(await countOrg(ORG)).toBe(9);
+    expect(await countOrg(ORG)).toBe(10);
   });
 
   test("fails closed (503) when no secret is configured", async () => {
     await seed(ORG);
     expect((await post(deleted(ORG), { secret: "" })).status).toBe(503);
-    expect(await countOrg(ORG)).toBe(9);
+    expect(await countOrg(ORG)).toBe(10);
   });
 
   test("rejects an event without an organization id (400)", async () => {

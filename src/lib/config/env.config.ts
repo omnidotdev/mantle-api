@@ -43,6 +43,9 @@ export const {
   // This API's public URL, where Herald delivers campaign events. Defaults to
   // the token audience, which on Omni is the API URL
   API_PUBLIC_URL = process.env.AUTH_AUDIENCE,
+  // Server secret workspace API keys are hashed with (HMAC-SHA256), so stored
+  // hashes are useless without it. Unset disables API keys
+  API_KEY_PEPPER,
 } = process.env;
 
 /**
@@ -102,6 +105,8 @@ if (!IDP_WEBHOOK_SECRET)
   console.warn(
     "IDP_WEBHOOK_SECRET not set, deleting a deleted workspace's data disabled",
   );
+if (!API_KEY_PEPPER)
+  console.warn("API_KEY_PEPPER not set, Mantle API keys disabled");
 if (!UNLEASH_SERVER_API_URL)
   console.warn("UNLEASH_SERVER_API_URL not set, feature flags disabled");
 if (personalWorkspaceFallback)

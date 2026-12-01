@@ -17,6 +17,7 @@ type Ownership =
 
 /** Owning organization of every generated-CRUD table */
 export const TABLE_OWNERSHIP: Record<string, Ownership> = {
+  api_key: { kind: "org" },
   channel_connection: { kind: "org" },
   company: { kind: "org" },
   credit_transaction: { kind: "org" },
@@ -74,6 +75,7 @@ export const TABLE_OWNERSHIP: Record<string, Ownership> = {
  * (OrganizationScopePlugin)
  */
 const ADMIN_TABLES: ReadonlySet<string> = new Set([
+  "api_key",
   "channel_connection",
   "custom_field",
   "document_numbering_config",

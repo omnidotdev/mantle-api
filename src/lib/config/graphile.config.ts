@@ -3,6 +3,7 @@ import { makePgService } from "postgraphile/adaptors/pg";
 import { PostGraphileAmberPreset } from "postgraphile/presets/amber";
 import { PostGraphileConnectionFilterPreset } from "postgraphile-plugin-connection-filter";
 
+import ApiKeysPlugin from "lib/graphql/plugins/apiKeys.plugin";
 import ApplyInvoiceCreditPlugin from "lib/graphql/plugins/applyInvoiceCredit.plugin";
 import {
   OrgMutationGuardPlugin,
@@ -48,6 +49,7 @@ const graphilePreset: GraphileConfig.Preset = {
     ValidatePaymentLinkPlugin,
     CustomFieldsPlugin,
     EmailCampaignsPlugin,
+    ApiKeysPlugin,
     GenerateDocumentNumberPlugin,
     InvoicePdfPlugin,
     InventoryAdjustmentPlugin,
