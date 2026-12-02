@@ -16,10 +16,12 @@ const checkAll = async () => {
   try {
     for (const organizationId of await workspacesWithMailbox(dbPool)) {
       try {
-        const marked = await checkReplies(dbPool, organizationId);
-        if (marked > 0) {
+        const { replied, bounced } = await checkReplies(dbPool, organizationId);
+        if (replied > 0 || bounced > 0) {
           // biome-ignore lint/suspicious/noConsole: background job observability
-          console.log(`[replies] ${organizationId}: ${marked} new`);
+          console.log(
+            `[replies] ${organizationId}: ${replied} replied, ${bounced} bounced`,
+          );
         }
       } catch (err) {
         // The mailbox refused or timed out; the error never carries the password

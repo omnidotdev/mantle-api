@@ -14,9 +14,10 @@ import { gql, makeExtendSchemaPlugin } from "graphile-utils";
  * - `sendEmailCampaign`: send a test copy to one address, or send the campaign
  *   to every pending recipient
  * - `connectReplyMailbox` (owners and admins): the IMAP mailbox replies land
- *   in, so recipients who write back are marked replied
- * - `checkCampaignReplies`: look for replies now instead of waiting for the
- *   background check
+ *   in, so recipients who write back are marked replied (and those a bounce
+ *   notice there reports are marked bounced)
+ * - `checkCampaignReplies`: look for replies and bounce notices now instead of
+ *   waiting for the background check
  */
 const EmailCampaignsPlugin = makeExtendSchemaPlugin({
   typeDefs: gql`
@@ -478,9 +479,12 @@ const EmailCampaignsPlugin = makeExtendSchemaPlugin({
             if (!campaign) throw new GraphQLError("Campaign not found");
 
             try {
-              return await checkReplies(dbPool, campaign.organization_id, {
-                campaignId: args.campaignId,
-              });
+              const { replied } = await checkReplies(
+                dbPool,
+                campaign.organization_id,
+                { campaignId: args.campaignId },
+              );
+              return replied;
             } catch {
               throw new GraphQLError(
                 "Could not check the mailbox for replies right now",

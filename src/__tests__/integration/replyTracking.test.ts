@@ -3,7 +3,7 @@ import { describe, expect, test } from "bun:test";
 import { checkReplies } from "lib/emailCampaigns/replies";
 import { setupTestContext } from "test/setup/testContext";
 
-import type { FetchReplies } from "lib/emailCampaigns/replies";
+import type { FetchMailbox } from "lib/emailCampaigns/replies";
 
 const ORG = "org-replies";
 
@@ -46,29 +46,73 @@ describe("reply tracking", () => {
   test("marks a recipient who wrote back after the send", async () => {
     await connectMailbox();
     const { sentAt } = await seed();
-    const fetchReplies: FetchReplies = async () =>
-      new Map([
+    const fetchMailbox: FetchMailbox = async () => ({
+      replies: new Map([
         // a message from before the send is not a reply
         ["grace@nyt.test", [new Date(sentAt - 3_600_000)]],
         ["ada@wapo.test", [new Date(sentAt + 3_600_000)]],
-      ]);
+      ]),
+      bounces: new Map(),
+    });
 
-    expect(await checkReplies(ctx.db as never, ORG, { fetchReplies })).toBe(1);
+    expect(await checkReplies(ctx.db as never, ORG, { fetchMailbox })).toEqual(
+      { replied: 1, bounced: 0 },
+    );
     expect(await replied()).toEqual(["ada@wapo.test"]);
 
     // A second pass marks nobody new
-    expect(await checkReplies(ctx.db as never, ORG, { fetchReplies })).toBe(0);
+    expect(await checkReplies(ctx.db as never, ORG, { fetchMailbox })).toEqual(
+      { replied: 0, bounced: 0 },
+    );
   });
 
   test("does nothing without a connected mailbox", async () => {
     await seed();
     let called = false;
-    const fetchReplies: FetchReplies = async () => {
+    const fetchMailbox: FetchMailbox = async () => {
       called = true;
-      return new Map();
+      return { replies: new Map(), bounces: new Map() };
     };
 
-    expect(await checkReplies(ctx.db as never, ORG, { fetchReplies })).toBe(0);
+    expect(await checkReplies(ctx.db as never, ORG, { fetchMailbox })).toEqual(
+      { replied: 0, bounced: 0 },
+    );
     expect(called).toBe(false);
+  });
+
+  test("marks bounced a recipient a later bounce notice reports", async () => {
+    await connectMailbox();
+    const { sentAt } = await seed();
+    const fetchMailbox: FetchMailbox = async () => ({
+      replies: new Map(),
+      bounces: new Map([
+        [
+          "ada@wapo.test",
+          [{ at: new Date(sentAt + 60_000), reason: "550 5.1.1 no such user" }],
+        ],
+        // a notice from before the send is about an older email
+        [
+          "grace@nyt.test",
+          [{ at: new Date(sentAt - 60_000), reason: "550 5.1.1 no such user" }],
+        ],
+      ]),
+    });
+
+    expect(await checkReplies(ctx.db as never, ORG, { fetchMailbox })).toEqual(
+      { replied: 0, bounced: 1 },
+    );
+    const rows = (
+      await ctx.pool.query(
+        "select email, status, error from email_recipient order by email",
+      )
+    ).rows;
+    expect(rows).toEqual([
+      {
+        email: "ada@wapo.test",
+        status: "bounced",
+        error: "550 5.1.1 no such user",
+      },
+      { email: "grace@nyt.test", status: "delivered", error: null },
+    ]);
   });
 });
