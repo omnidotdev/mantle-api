@@ -7,7 +7,8 @@ import type { dbPool } from "lib/db/db";
  * Reply tracking. Campaign replies land in the sender's own mailbox, which
  * Herald never sees, so the workspace connects that mailbox over IMAP and
  * Mantle marks a recipient replied when a message from their address arrives
- * after their campaign email was sent
+ * after their campaign email was sent. Machine-sent mail (out-of-office
+ * notices, autoresponders) is not a reply
  */
 
 type Db = typeof dbPool;
@@ -31,6 +32,43 @@ export type FetchReplies = (
 /** How far back reply tracking looks; older sends are no longer checked */
 const LOOKBACK_DAYS = 60;
 
+/** Headers that mark a message as sent by software rather than a person */
+const AUTOMATIC_HEADERS = [
+  "auto-submitted",
+  "x-autoreply",
+  "x-autorespond",
+  "x-auto-response",
+  "precedence",
+];
+
+/** `Precedence` values autoresponders and list software set */
+const AUTOMATIC_PRECEDENCE = new Set(["auto_reply", "bulk", "junk", "list"]);
+
+/**
+ * Whether raw message headers mark it as automatic: any `Auto-Submitted`
+ * other than `no` (RFC 3834), an autoresponder header, or a bulk `Precedence`
+ */
+export const isAutomaticMessage = (rawHeaders: string): boolean => {
+  const unfolded = rawHeaders.replace(/\r?\n[ \t]+/g, " ");
+  for (const line of unfolded.split(/\r?\n/)) {
+    const colon = line.indexOf(":");
+    if (colon < 1) continue;
+    const name = line.slice(0, colon).trim().toLowerCase();
+    const value = line
+      .slice(colon + 1)
+      .trim()
+      .toLowerCase();
+    if (name === "auto-submitted") {
+      if (value && value !== "no") return true;
+    } else if (name === "precedence") {
+      if (AUTOMATIC_PRECEDENCE.has(value)) return true;
+    } else if (AUTOMATIC_HEADERS.includes(name)) {
+      return true;
+    }
+  }
+  return false;
+};
+
 const client = (credentials: MailboxCredentials) =>
   new ImapFlow({
     host: credentials.host,
@@ -49,7 +87,10 @@ export const verifyMailbox = async (
   await imap.logout();
 };
 
-/** Read the inbox's senders and arrival times since a date, without marking anything read */
+/**
+ * Read the inbox's senders and arrival times since a date, skipping
+ * automatic messages, without marking anything read
+ */
 const fetchInboxReplies: FetchReplies = async (credentials, since) => {
   const imap = client(credentials);
   const senders = new Map<string, Date[]>();
@@ -62,9 +103,12 @@ const fetchInboxReplies: FetchReplies = async (credentials, since) => {
       if (uids && uids.length > 0) {
         for await (const message of imap.fetch(
           uids,
-          { envelope: true, internalDate: true },
+          { envelope: true, internalDate: true, headers: AUTOMATIC_HEADERS },
           { uid: true },
         )) {
+          if (isAutomaticMessage(message.headers?.toString("utf8") ?? "")) {
+            continue;
+          }
           const at =
             message.internalDate instanceof Date
               ? message.internalDate
