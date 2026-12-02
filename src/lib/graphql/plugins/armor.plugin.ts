@@ -13,6 +13,11 @@ const armor = new EnvelopArmor({
   maxDepth: {
     enabled: true,
     n: 10,
+    // Measure depth through fragment spreads to the fields they select.
+    // Unflattened, every spread counts as one extra nesting level, so a query
+    // written with fragments (the codegen norm) reads deeper than the identical
+    // query inlined, which protects nothing since inlining sidesteps it
+    flattenFragments: true,
   },
   costLimit: {
     enabled: true,
@@ -20,6 +25,12 @@ const armor = new EnvelopArmor({
     objectCost: 2,
     scalarCost: 1,
     depthCostFactor: 1.5,
+    // Price a fragment spread as the fields it selects, at the depth they sit.
+    // Unflattened, every spread counts as one extra nesting level, so a
+    // selection written with fragments costs 1.5x per spread more than the
+    // identical selection inlined, a surcharge that protects nothing since
+    // inlining sidesteps it
+    flattenFragments: true,
     ignoreIntrospection: true,
   },
 });
