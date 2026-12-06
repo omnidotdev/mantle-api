@@ -6,6 +6,7 @@ import { useOpenTelemetry } from "@envelop/opentelemetry";
 import { useParserCache } from "@envelop/parser-cache";
 import { useValidationCache } from "@envelop/validation-cache";
 import { useDisableIntrospection } from "@graphql-yoga/plugin-disable-introspection";
+import { trace } from "@opentelemetry/api";
 import { sql } from "drizzle-orm";
 import { Elysia } from "elysia";
 import { useGrafast } from "grafast/envelop";
@@ -101,10 +102,14 @@ app.use(
       isProdEnv && useDisableIntrospection(),
       // Variables and results carry customer records (contacts, invoices,
       // the workspace profile), so they stay out of traces
-      useOpenTelemetry({
-        variables: false,
-        result: false,
-      }),
+      // Record operation names and timing only: variables, results, the
+      // document, and resolver args carry secrets and personal data. The global
+      // provider is passed so spans never fall back to the plugin's console
+      // exporter, which prints them into the logs
+      useOpenTelemetry(
+        { variables: false, result: false, document: false, resolvers: false },
+        trace.getTracerProvider(),
+      ),
       useParserCache(),
       useValidationCache(),
       useGrafast(),
