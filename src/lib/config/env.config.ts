@@ -17,7 +17,8 @@ export const {
   AUTH_AUDIENCE,
   // Expected access token issuer. Unset accepts any issuer the JWKS signs for
   AUTH_ISSUER,
-  GRAPHQL_MAX_COMPLEXITY_COST = "5000",
+  // Unset uses the armor plugin default sized to the app's largest query
+  GRAPHQL_MAX_COMPLEXITY_COST,
   UNLEASH_SERVER_API_URL,
   UNLEASH_SERVER_API_TOKEN,
   VORTEX_API_URL,
