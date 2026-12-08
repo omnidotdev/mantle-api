@@ -42,6 +42,7 @@ const CASES: TableCase[] = [
   { table: "organization_settings", collection: "organizationSettings", single: "organizationSetting", type: "OrganizationSetting", column: "company_name", field: "companyName" },
   { table: "person", collection: "people", single: "person", type: "Person", column: "notes", field: "notes" },
   { table: "product", collection: "products", single: "product", type: "Product", column: "name", field: "name" },
+  { table: "product_variant", collection: "productVariants", single: "productVariant", type: "ProductVariant", column: "sku", field: "sku" },
   { table: "quote", collection: "quotes", single: "quote", type: "Quote", column: "title", field: "title" },
   { table: "supplier", collection: "suppliers", single: "supplier", type: "Supplier", column: "name", field: "name" },
   { table: "saved_view", collection: "savedViews", single: "savedView", type: "SavedView", column: "name", field: "name" },
@@ -149,6 +150,10 @@ const seedWorkspace = async (
       "insert into person_external_link (person_id, provider, external_id) values ($1, 'etsy', $2) returning id",
       [person, `seed-${org}`],
     ),
+    product_variant: await one(
+      "insert into product_variant (organization_id, product_id, sku, options) values ($1, $2, 'SKU-1', '{\"color\":\"Black\"}') returning id",
+      [org, product],
+    ),
     product_external_link: await one(
       "insert into product_external_link (product_id, provider, external_id) values ($1, 'etsy', $2) returning id",
       [product, `seed-${org}`],
@@ -244,6 +249,7 @@ describe("workspace isolation, every table", () => {
       ["Payment", "payment", { invoiceId: ids.invoice, amount: "1", paidAt: "2026-08-03" }],
       ["PersonExternalLink", "personExternalLink", { personId: ids.person, provider: "x", externalId: "y" }],
       ["ProductExternalLink", "productExternalLink", { productId: ids.product, provider: "x", externalId: "y" }],
+      ["ProductVariant", "productVariant", { organizationId: ORG_B, productId: ids.product, options: { color: "Red" } }],
       ["QuoteLineItem", "quoteLineItem", { quoteId: ids.quote, description: "x", quantity: "1", unitPrice: "1", amount: "1" }],
     ];
 
@@ -260,6 +266,12 @@ describe("workspace isolation, every table", () => {
       [ids.invoice],
     );
     expect(rows[0]?.n).toBe(1);
+
+    const variants = await ctx.pool.query(
+      "select count(*)::int as n from product_variant where product_id = $1",
+      [ids.product],
+    );
+    expect(variants.rows[0]?.n).toBe(1);
   });
 
   test("stored sales channel credentials are never served", async () => {

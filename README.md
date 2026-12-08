@@ -61,6 +61,16 @@ Each person carries `id`, `email` (their first), `firstName`, `lastName`, `fullN
 
 Connecting Herald (`connectHerald`) also mints a `people:read` key named "Herald" and registers it with Herald (`PUT /integrations/mantle` with `API_PUBLIC_URL` and the key), so Herald audiences read the workspace's people live. Reconnecting rotates the key and revokes the old one. If `API_KEY_PEPPER` is unset or Herald cannot be reached, email sending still connects and `emailSending.contactsLinked` is `false`; owners and admins retry with `linkHeraldContacts`.
 
+## Sales Channels
+
+Mantle is the source of truth for a workspace's Etsy catalog. With `ETSY_API_KEY` (`keystring:shared_secret`) in `.env.local`:
+
+- `bun channel:connect <organizationId> etsy` runs the OAuth flow and saves the shop connection
+- `bun import:etsy <organizationId>` reconciles the shop's active listings and their inventory into products, variants and listing links
+- `bun sync:channels <organizationId>` pushes products to their listings (price, SKU and quantity per variant; title, description, tags and materials per listing) and creates drafts, never published, for active products flagged for a channel with no listing yet
+
+`import:etsy` and `sync:channels` print the planned changes and write nothing until run with `--apply`. Providers live in `src/lib/channels`; a new channel implements `ChannelProvider` and registers in `src/lib/channels/index.ts`.
+
 ## Diagnostics
 
 - `GET /health` reports liveness and the running commit

@@ -774,6 +774,12 @@ input ProductFilter {
   """Some related `productExternalLinks` exist."""
   productExternalLinksExist: Boolean
 
+  """Filter by the object’s `productVariants` relation."""
+  productVariants: ProductToManyProductVariantFilter
+
+  """Some related `productVariants` exist."""
+  productVariantsExist: Boolean
+
   """Filter by the object’s `supplier` relation."""
   supplier: SupplierFilter
 
@@ -880,6 +886,55 @@ input ProductExternalLinkFilter {
 
   """Negates the expression."""
   not: ProductExternalLinkFilter
+}
+
+"""
+A filter to be used against many `ProductVariant` object types. All fields are combined with a logical ‘and.’
+"""
+input ProductToManyProductVariantFilter {
+  """
+  Every related `ProductVariant` matches the filter criteria. All fields are combined with a logical ‘and.’
+  """
+  every: ProductVariantFilter
+
+  """
+  Some related `ProductVariant` matches the filter criteria. All fields are combined with a logical ‘and.’
+  """
+  some: ProductVariantFilter
+
+  """
+  No related `ProductVariant` matches the filter criteria. All fields are combined with a logical ‘and.’
+  """
+  none: ProductVariantFilter
+}
+
+"""
+A filter to be used against `ProductVariant` object types. All fields are combined with a logical ‘and.’
+"""
+input ProductVariantFilter {
+  """Filter by the object’s `rowId` field."""
+  rowId: UUIDFilter
+
+  """Filter by the object’s `organizationId` field."""
+  organizationId: StringFilter
+
+  """Filter by the object’s `productId` field."""
+  productId: UUIDFilter
+
+  """Filter by the object’s `sku` field."""
+  sku: StringFilter
+
+  """Filter by the object’s `product` relation."""
+  product: ProductFilter
+
+  """Checks for all expressions in this list."""
+  and: [ProductVariantFilter!]
+
+  """Checks for any expressions in this list."""
+  or: [ProductVariantFilter!]
+
+  """Negates the expression."""
+  not: ProductVariantFilter
 }
 
 """
@@ -2039,6 +2094,40 @@ type Product implements Node {
     """The method to use when ordering `ProductExternalLink`."""
     orderBy: [ProductExternalLinkOrderBy!] = [PRIMARY_KEY_ASC]
   ): ProductExternalLinkConnection!
+
+  """Reads and enables pagination through a set of `ProductVariant`."""
+  productVariants(
+    """Only read the first `n` values of the set."""
+    first: Int
+
+    """Only read the last `n` values of the set."""
+    last: Int
+
+    """
+    Skip the first `n` values from our `after` cursor, an alternative to cursor
+    based pagination. May not be used with `last`.
+    """
+    offset: Int
+
+    """Read all values in the set before (above) this cursor."""
+    before: Cursor
+
+    """Read all values in the set after (below) this cursor."""
+    after: Cursor
+
+    """
+    A condition to be used in determining which values should be returned by the collection.
+    """
+    condition: ProductVariantCondition
+
+    """
+    A filter to be used in determining which values should be returned by the collection.
+    """
+    filter: ProductVariantFilter
+
+    """The method to use when ordering `ProductVariant`."""
+    orderBy: [ProductVariantOrderBy!] = [PRIMARY_KEY_ASC]
+  ): ProductVariantConnection!
 }
 
 type Supplier implements Node {
@@ -2206,6 +2295,88 @@ enum ProductExternalLinkOrderBy {
   PROVIDER_DESC
   EXTERNAL_ID_ASC
   EXTERNAL_ID_DESC
+}
+
+"""A connection to a list of `ProductVariant` values."""
+type ProductVariantConnection {
+  """A list of `ProductVariant` objects."""
+  nodes: [ProductVariant]!
+
+  """
+  A list of edges which contains the `ProductVariant` and cursor to aid in pagination.
+  """
+  edges: [ProductVariantEdge]!
+
+  """Information to aid in pagination."""
+  pageInfo: PageInfo!
+
+  """The count of *all* `ProductVariant` you could get from the connection."""
+  totalCount: Int!
+}
+
+type ProductVariant implements Node {
+  """
+  A globally unique identifier. Can be used in various places throughout the system to identify this single value.
+  """
+  id: ID!
+  rowId: UUID!
+  organizationId: String!
+  productId: UUID!
+  sku: String
+  options: JSON!
+  price: BigFloat
+  costPrice: BigFloat
+  supplierSku: String
+  quantity: Int!
+  isActive: Boolean!
+  position: Int!
+  createdAt: Datetime
+  updatedAt: Datetime
+
+  """Reads a single `Product` that is related to this `ProductVariant`."""
+  product: Product
+}
+
+"""A `ProductVariant` edge in the connection."""
+type ProductVariantEdge {
+  """A cursor for use in pagination."""
+  cursor: Cursor
+
+  """The `ProductVariant` at the end of the edge."""
+  node: ProductVariant
+}
+
+"""
+A condition to be used against `ProductVariant` object types. All fields are
+tested for equality and combined with a logical ‘and.’
+"""
+input ProductVariantCondition {
+  """Checks for equality with the object’s `rowId` field."""
+  rowId: UUID
+
+  """Checks for equality with the object’s `organizationId` field."""
+  organizationId: String
+
+  """Checks for equality with the object’s `productId` field."""
+  productId: UUID
+
+  """Checks for equality with the object’s `sku` field."""
+  sku: String
+}
+
+"""Methods to use when ordering `ProductVariant`."""
+enum ProductVariantOrderBy {
+  NATURAL
+  PRIMARY_KEY_ASC
+  PRIMARY_KEY_DESC
+  ROW_ID_ASC
+  ROW_ID_DESC
+  ORGANIZATION_ID_ASC
+  ORGANIZATION_ID_DESC
+  PRODUCT_ID_ASC
+  PRODUCT_ID_DESC
+  SKU_ASC
+  SKU_DESC
 }
 
 """A `InvoiceLineItem` edge in the connection."""
@@ -4267,6 +4438,58 @@ input ProductExternalLinkInput {
   updatedAt: Datetime
 }
 
+"""The output of our create `ProductVariant` mutation."""
+type CreateProductVariantPayload {
+  """
+  The exact same `clientMutationId` that was provided in the mutation input,
+  unchanged and unused. May be used by a client to track mutations.
+  """
+  clientMutationId: String
+
+  """The `ProductVariant` that was created by this mutation."""
+  productVariant: ProductVariant
+
+  """
+  Our root query field type. Allows us to run any query from our mutation payload.
+  """
+  query: Query
+
+  """An edge for our `ProductVariant`. May be used by Relay 1."""
+  productVariantEdge(
+    """The method to use when ordering `ProductVariant`."""
+    orderBy: [ProductVariantOrderBy!]! = [PRIMARY_KEY_ASC]
+  ): ProductVariantEdge
+}
+
+"""All input for the create `ProductVariant` mutation."""
+input CreateProductVariantInput {
+  """
+  An arbitrary string value with no semantic meaning. Will be included in the
+  payload verbatim. May be used to track mutations by the client.
+  """
+  clientMutationId: String
+
+  """The `ProductVariant` to be created by this mutation."""
+  productVariant: ProductVariantInput!
+}
+
+"""An input for mutations affecting `ProductVariant`"""
+input ProductVariantInput {
+  rowId: UUID
+  organizationId: String!
+  productId: UUID!
+  sku: String
+  options: JSON
+  price: BigFloat
+  costPrice: BigFloat
+  supplierSku: String
+  quantity: Int
+  isActive: Boolean
+  position: Int
+  createdAt: Datetime
+  updatedAt: Datetime
+}
+
 """The output of our create `Quote` mutation."""
 type CreateQuotePayload {
   """
@@ -5362,6 +5585,62 @@ input ProductExternalLinkPatch {
   updatedAt: Datetime
 }
 
+"""The output of our update `ProductVariant` mutation."""
+type UpdateProductVariantPayload {
+  """
+  The exact same `clientMutationId` that was provided in the mutation input,
+  unchanged and unused. May be used by a client to track mutations.
+  """
+  clientMutationId: String
+
+  """The `ProductVariant` that was updated by this mutation."""
+  productVariant: ProductVariant
+
+  """
+  Our root query field type. Allows us to run any query from our mutation payload.
+  """
+  query: Query
+
+  """An edge for our `ProductVariant`. May be used by Relay 1."""
+  productVariantEdge(
+    """The method to use when ordering `ProductVariant`."""
+    orderBy: [ProductVariantOrderBy!]! = [PRIMARY_KEY_ASC]
+  ): ProductVariantEdge
+}
+
+"""All input for the `updateProductVariant` mutation."""
+input UpdateProductVariantInput {
+  """
+  An arbitrary string value with no semantic meaning. Will be included in the
+  payload verbatim. May be used to track mutations by the client.
+  """
+  clientMutationId: String
+  rowId: UUID!
+
+  """
+  An object where the defined keys will be set on the `ProductVariant` being updated.
+  """
+  patch: ProductVariantPatch!
+}
+
+"""
+Represents an update to a `ProductVariant`. Fields that are set will be updated.
+"""
+input ProductVariantPatch {
+  rowId: UUID
+  productId: UUID
+  sku: String
+  options: JSON
+  price: BigFloat
+  costPrice: BigFloat
+  supplierSku: String
+  quantity: Int
+  isActive: Boolean
+  position: Int
+  createdAt: Datetime
+  updatedAt: Datetime
+}
+
 """The output of our update `Quote` mutation."""
 type UpdateQuotePayload {
   """
@@ -6146,6 +6425,40 @@ input DeleteProductExternalLinkInput {
   rowId: UUID!
 }
 
+"""The output of our delete `ProductVariant` mutation."""
+type DeleteProductVariantPayload {
+  """
+  The exact same `clientMutationId` that was provided in the mutation input,
+  unchanged and unused. May be used by a client to track mutations.
+  """
+  clientMutationId: String
+
+  """The `ProductVariant` that was deleted by this mutation."""
+  productVariant: ProductVariant
+  deletedProductVariantId: ID
+
+  """
+  Our root query field type. Allows us to run any query from our mutation payload.
+  """
+  query: Query
+
+  """An edge for our `ProductVariant`. May be used by Relay 1."""
+  productVariantEdge(
+    """The method to use when ordering `ProductVariant`."""
+    orderBy: [ProductVariantOrderBy!]! = [PRIMARY_KEY_ASC]
+  ): ProductVariantEdge
+}
+
+"""All input for the `deleteProductVariant` mutation."""
+input DeleteProductVariantInput {
+  """
+  An arbitrary string value with no semantic meaning. Will be included in the
+  payload verbatim. May be used to track mutations by the client.
+  """
+  clientMutationId: String
+  rowId: UUID!
+}
+
 """The output of our delete `Quote` mutation."""
 type DeleteQuotePayload {
   """
@@ -6491,6 +6804,9 @@ type Query implements Node {
   """Get a single `ProductExternalLink`."""
   productExternalLink(rowId: UUID!): ProductExternalLink
 
+  """Get a single `ProductVariant`."""
+  productVariant(rowId: UUID!): ProductVariant
+
   """Get a single `Quote`."""
   quote(rowId: UUID!): Quote
 
@@ -6639,6 +6955,14 @@ type Query implements Node {
     """
     id: ID!
   ): ProductExternalLink
+
+  """Reads a single `ProductVariant` using its globally unique `ID`."""
+  productVariantById(
+    """
+    The globally unique `ID` to be used in selecting a single `ProductVariant`.
+    """
+    id: ID!
+  ): ProductVariant
 
   """Reads a single `Quote` using its globally unique `ID`."""
   quoteById(
@@ -7280,6 +7604,40 @@ type Query implements Node {
     orderBy: [ProductExternalLinkOrderBy!] = [PRIMARY_KEY_ASC]
   ): ProductExternalLinkConnection
 
+  """Reads and enables pagination through a set of `ProductVariant`."""
+  productVariants(
+    """Only read the first `n` values of the set."""
+    first: Int
+
+    """Only read the last `n` values of the set."""
+    last: Int
+
+    """
+    Skip the first `n` values from our `after` cursor, an alternative to cursor
+    based pagination. May not be used with `last`.
+    """
+    offset: Int
+
+    """Read all values in the set before (above) this cursor."""
+    before: Cursor
+
+    """Read all values in the set after (below) this cursor."""
+    after: Cursor
+
+    """
+    A condition to be used in determining which values should be returned by the collection.
+    """
+    condition: ProductVariantCondition
+
+    """
+    A filter to be used in determining which values should be returned by the collection.
+    """
+    filter: ProductVariantFilter
+
+    """The method to use when ordering `ProductVariant`."""
+    orderBy: [ProductVariantOrderBy!] = [PRIMARY_KEY_ASC]
+  ): ProductVariantConnection
+
   """Reads and enables pagination through a set of `Quote`."""
   quotes(
     """Only read the first `n` values of the set."""
@@ -7550,6 +7908,14 @@ type Mutation {
     input: CreateProductExternalLinkInput!
   ): CreateProductExternalLinkPayload
 
+  """Creates a single `ProductVariant`."""
+  createProductVariant(
+    """
+    The exclusive input argument for this mutation. An object type, make sure to see documentation for this object’s fields.
+    """
+    input: CreateProductVariantInput!
+  ): CreateProductVariantPayload
+
   """Creates a single `Quote`."""
   createQuote(
     """
@@ -7712,6 +8078,14 @@ type Mutation {
     input: UpdateProductExternalLinkInput!
   ): UpdateProductExternalLinkPayload
 
+  """Updates a single `ProductVariant` using a unique key and a patch."""
+  updateProductVariant(
+    """
+    The exclusive input argument for this mutation. An object type, make sure to see documentation for this object’s fields.
+    """
+    input: UpdateProductVariantInput!
+  ): UpdateProductVariantPayload
+
   """Updates a single `Quote` using a unique key and a patch."""
   updateQuote(
     """
@@ -7871,6 +8245,14 @@ type Mutation {
     """
     input: DeleteProductExternalLinkInput!
   ): DeleteProductExternalLinkPayload
+
+  """Deletes a single `ProductVariant` using a unique key."""
+  deleteProductVariant(
+    """
+    The exclusive input argument for this mutation. An object type, make sure to see documentation for this object’s fields.
+    """
+    input: DeleteProductVariantInput!
+  ): DeleteProductVariantPayload
 
   """Deletes a single `Quote` using a unique key."""
   deleteQuote(

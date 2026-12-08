@@ -17,6 +17,7 @@ export * from "./person.table";
 export * from "./personExternalLink.table";
 export * from "./product.table";
 export * from "./productExternalLink.table";
+export * from "./productVariant.table";
 export * from "./quote.table";
 export * from "./quoteLineItem.table";
 export * from "./savedView.table";

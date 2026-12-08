@@ -75,6 +75,7 @@ const WORKSPACE_TABLES = [
   "organization_settings",
   "person",
   "product",
+  "product_variant",
   "quote",
   "saved_view",
   "supplier",

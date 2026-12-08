@@ -1,0 +1,117 @@
+{
+  "count": 3,
+  "results": [
+    {
+      "listing_id": 1423804501,
+      "shop_id": 40908492,
+      "title": "Low-Poly Fox Sitting Desktop Figurine Statue | Gift for Animal Lovers",
+      "description": "This cute fox figurine is the perfect decoration as a desktop display piece for a fox or animal lover! 🦊",
+      "state": "active",
+      "quantity": 999,
+      "url": "https://www.etsy.com/listing/1423804501/low-poly-fox-sitting-desktop-figurine",
+      "tags": [
+        "fox",
+        "figurine",
+        "statue",
+        "mini animal",
+        "decoration",
+        "small animal",
+        "sitting fox",
+        "low-poly",
+        "abstract",
+        "multiple colors"
+      ],
+      "materials": [
+        "3D printed PLA plastic"
+      ],
+      "shipping_profile_id": 195041399355,
+      "return_policy_id": 1122621362802,
+      "taxonomy_id": 130,
+      "who_made": "i_did",
+      "when_made": "made_to_order",
+      "is_supply": false,
+      "readiness_state_id": 1402585206200,
+      "price": {
+        "amount": 899,
+        "divisor": 100,
+        "currency_code": "USD"
+      }
+    },
+    {
+      "listing_id": 1619036231,
+      "shop_id": 40908492,
+      "title": "DNA Double Helix Decoration | Tabletop Desk Decor | Science & Biology Gifts",
+      "description": "Show off your love, passion, or interest for science and biology with this cool DNA double helix decoration!",
+      "state": "active",
+      "quantity": 990,
+      "url": "https://www.etsy.com/listing/1619036231/dna-double-helix-decoration-tabletop",
+      "tags": [
+        "figurine",
+        "statue",
+        "decoration",
+        "multiple colors",
+        "desktop tabletop",
+        "DNA double helix",
+        "science bilogy",
+        "bilogical smart toy",
+        "nature statue",
+        "geometric",
+        "deoxyribonucleic"
+      ],
+      "materials": [
+        "3D printed PLA plastic"
+      ],
+      "shipping_profile_id": 195041399355,
+      "return_policy_id": 1122621362802,
+      "taxonomy_id": 130,
+      "who_made": "i_did",
+      "when_made": "made_to_order",
+      "is_supply": false,
+      "readiness_state_id": 1402585206200,
+      "price": {
+        "amount": 1399,
+        "divisor": 100,
+        "currency_code": "USD"
+      }
+    },
+    {
+      "listing_id": 1594866334,
+      "shop_id": 40908492,
+      "title": "Hummingbird Geometric Low-Poly Wall Art",
+      "description": "Low-polygon geometric hummingbird wall art designed to add a touch of nature to any room.",
+      "state": "active",
+      "quantity": 999,
+      "url": "https://www.etsy.com/listing/1594866334/hummingbird-geometric-low-poly-wall-art",
+      "tags": [
+        "decoration",
+        "wall decor",
+        "wall art",
+        "decal",
+        "hanging",
+        "geometric",
+        "hummingbird",
+        "birds",
+        "avian",
+        "low-poly",
+        "polygonal",
+        "nature",
+        "beak"
+      ],
+      "materials": [
+        "3D printed PLA plastic"
+      ],
+      "shipping_profile_id": 195041399355,
+      "return_policy_id": 1122621362802,
+      "taxonomy_id": 1027,
+      "who_made": "i_did",
+      "when_made": "made_to_order",
+      "is_supply": false,
+      "readiness_state_id": 1402585206200,
+      "price": {
+        "amount": 1399,
+        "divisor": 100,
+        "currency_code": "USD"
+      }
+    }
+  ]
+}

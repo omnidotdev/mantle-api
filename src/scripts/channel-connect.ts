@@ -13,10 +13,22 @@ import { createServer } from "node:http";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 
+import { describeError } from "lib/channels/errors";
+import {
+  ETSY_API_BASE,
+  ETSY_TOKEN_URL,
+  etsyApiKey,
+} from "lib/channels/etsy/api";
 import * as schema from "lib/db/schema";
 import { channelConnectionTable } from "lib/db/schema/channelConnection.table";
 
-const SCOPES = ["listings_r", "listings_w"];
+const SCOPES = [
+  "listings_r",
+  "listings_w",
+  "listings_d",
+  "shops_r",
+  "transactions_r",
+];
 const CALLBACK_PORT = 3456;
 const REDIRECT_URI = `http://localhost:${CALLBACK_PORT}/callback`;
 
@@ -43,13 +55,15 @@ if (!databaseUrl) {
   process.exit(1);
 }
 
-const etsyApiKey = process.env.ETSY_API_KEY;
-if (!etsyApiKey) {
-  console.error("ETSY_API_KEY is required (set in .env.local)");
+let apiKey: string;
+try {
+  apiKey = etsyApiKey();
+} catch (err) {
+  console.error(`${describeError(err)} (set it in .env.local)`);
   process.exit(1);
 }
 
-const keystring = etsyApiKey.split(":")[0]!;
+const keystring = apiKey.split(":")[0]!;
 
 // -- DB setup ---------------------------------------------------------------
 
@@ -111,7 +125,7 @@ const server = createServer(async (req, res) => {
 
   try {
     // Exchange code for tokens
-    const tokenRes = await fetch("https://api.etsy.com/v3/public/oauth/token", {
+    const tokenRes = await fetch(ETSY_TOKEN_URL, {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams({
@@ -124,8 +138,7 @@ const server = createServer(async (req, res) => {
     });
 
     if (!tokenRes.ok) {
-      const body = await tokenRes.text();
-      throw new Error(`Token exchange failed (${tokenRes.status}): ${body}`);
+      throw new Error(`Token exchange failed (${tokenRes.status})`);
     }
 
     const tokenData = (await tokenRes.json()) as {
@@ -134,18 +147,13 @@ const server = createServer(async (req, res) => {
       expires_in: number;
     };
 
-    const expiresAt = new Date(
-      Date.now() + tokenData.expires_in * 1000,
-    ).toISOString();
+    // Epoch milliseconds, the form the provider compares against
+    const expiresAt = Date.now() + tokenData.expires_in * 1000;
 
     // Fetch shop info
     const shopRes = await fetch(
-      `https://openapi.etsy.com/v3/application/shops?shop_name=${process.env.ETSY_SHOP_HANDLE ?? "matterforgeco"}`,
-      {
-        headers: {
-          "x-api-key": `${keystring}:${process.env.ETSY_API_KEY?.split(":")[1] ?? ""}`,
-        },
-      },
+      `${ETSY_API_BASE}/shops?shop_name=${process.env.ETSY_SHOP_HANDLE ?? "matterforgeco"}`,
+      { headers: { "x-api-key": apiKey } },
     );
 
     if (!shopRes.ok) {
@@ -197,7 +205,9 @@ const server = createServer(async (req, res) => {
     res.writeHead(200, { "Content-Type": "text/html" });
     res.end("<h1>Connected! You can close this tab.</h1>");
   } catch (err) {
-    console.error("OAuth exchange failed:", err);
+    // Never print the raw error: a failed save carries the tokens in its
+    // query parameters
+    console.error(`OAuth exchange failed: ${describeError(err)}`);
     res.writeHead(500);
     res.end("OAuth exchange failed");
   } finally {

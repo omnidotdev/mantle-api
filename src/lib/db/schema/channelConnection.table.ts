@@ -23,8 +23,12 @@ export const channelConnectionTable = pgTable(
     scopes: text().array(),
     syncConfig: jsonb("sync_config")
       .$type<{
+        /** Fields a push writes (default: all of them) */
         syncFields?: string[];
+        /** Field name to the provider that owns it, which a push then skips */
         fieldOverrides?: Record<string, string>;
+        /** Channel-specific fields new listing drafts are created with */
+        listingDefaults?: Record<string, unknown>;
       }>()
       .notNull()
       .default({}),
