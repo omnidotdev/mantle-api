@@ -1,8 +1,11 @@
+import { renderProductListing } from "lib/listingTemplates/render";
 import { effectiveAmount, optionsKey } from "./variants";
 
+import type { SelectListingTemplate } from "lib/db/schema/listingTemplate.table";
 import type { SelectProduct } from "lib/db/schema/product.table";
 import type { SelectProductVariant } from "lib/db/schema/productVariant.table";
 import type { FieldChange } from "./reconcile";
+import type { DesiredSection } from "./sections";
 import type {
   ChannelInventory,
   ChannelListing,
@@ -19,6 +22,7 @@ export const SYNC_FIELDS = [
   "description",
   "tags",
   "materials",
+  "section",
 ] as const;
 
 export type SyncField = (typeof SYNC_FIELDS)[number];
@@ -117,10 +121,35 @@ const sameList = (a: string[] = [], b: string[] = []) =>
   a.length === b.length && a.every((value, i) => value === b[i]);
 
 /**
+ * Cap tags to a channel's limit, keeping the first ones. Returns a warning
+ * naming the dropped tags when any were
+ */
+export const capTags = (
+  tags: string[],
+  maxTags: number | undefined,
+): { tags: string[]; warning: string | null } => {
+  if (maxTags === undefined || tags.length <= maxTags) {
+    return { tags, warning: null };
+  }
+  const dropped = tags.slice(maxTags);
+  return {
+    tags: tags.slice(0, maxTags),
+    warning: `${dropped.length} tag(s) over the channel's limit of ${maxTags} dropped: ${dropped.join(", ")}`,
+  };
+};
+
+/**
  * Plan a Mantle to channel push for one linked product. Inventory is compared
  * per variant (matched by options) and written whole when anything differs.
  * A field outside `isSynced` keeps the channel's value. The listing title is
- * the link's channel title (`metadata.title`), falling back to the product name
+ * the link's channel title (`metadata.title`), falling back to the product name.
+ *
+ * A product with a listing template is pushed with the rendered copy: its
+ * description, its tags (the product's then the template's, capped to
+ * `maxTags`) and the template's materials when set; the link's stored tags
+ * and materials are ignored. `section` is the shop section the template
+ * names, already resolved to the channel's id. Throws when the template
+ * cannot be rendered (a placeholder the product does not fill)
  */
 export const planPush = ({
   product,
@@ -130,6 +159,10 @@ export const planPush = ({
   inventory,
   isSynced,
   force = false,
+  template = null,
+  maxTags,
+  section,
+  sectionNames,
 }: {
   product: SelectProduct;
   variants: SelectProductVariant[];
@@ -138,7 +171,15 @@ export const planPush = ({
   inventory: ChannelInventory;
   isSynced: (field: SyncField) => boolean;
   force?: boolean;
+  /** The product's listing template, when it names one */
+  template?: SelectListingTemplate | null;
+  /** Most tags the channel takes */
+  maxTags?: number;
+  section?: DesiredSection;
+  /** Shop section names by id, to show the listing's current section */
+  sectionNames?: ReadonlyMap<string, string>;
 }): PushPlan => {
+  const rendered = renderProductListing(product, template);
   const currentByKey = new Map(
     inventory.variants.map((v) => [optionsKey(v.options), v]),
   );
@@ -207,26 +248,34 @@ export const planPush = ({
     listingChanges.push({ field: "title", from: listing.title, to: title });
   }
 
+  const description = rendered ? rendered.description : product.description;
   if (
     isSynced("description") &&
-    product.description !== null &&
-    (force || product.description !== listing.description)
+    description !== null &&
+    (force || description !== listing.description)
   ) {
-    update.description = product.description;
+    update.description = description;
     listingChanges.push({
       field: "description",
       from: listing.description,
-      to: product.description,
+      to: description,
     });
   }
 
-  const tags = linkMetadata.tags as string[] | undefined;
+  let tags = linkMetadata.tags as string[] | undefined;
+  if (rendered) {
+    const capped = capTags(rendered.tags, maxTags);
+    tags = capped.tags;
+    if (capped.warning && isSynced("tags")) warnings.push(capped.warning);
+  }
   if (isSynced("tags") && tags && (force || !sameList(tags, listing.tags))) {
     update.tags = tags;
     listingChanges.push({ field: "tags", from: listing.tags, to: tags });
   }
 
-  const materials = linkMetadata.materials as string[] | undefined;
+  const materials = rendered
+    ? (rendered.materials ?? undefined)
+    : (linkMetadata.materials as string[] | undefined);
   const currentMaterials = listing.metadata.materials as string[] | undefined;
   if (
     isSynced("materials") &&
@@ -239,6 +288,23 @@ export const planPush = ({
       from: currentMaterials,
       to: materials,
     });
+  }
+
+  if (section && isSynced("section")) {
+    if (section.id === null) {
+      warnings.push(
+        section.unresolved ?? `section "${section.name}" cannot be set`,
+      );
+    } else if (force || section.id !== listing.sectionId) {
+      update.sectionId = section.id;
+      listingChanges.push({
+        field: "section",
+        from: listing.sectionId
+          ? (sectionNames?.get(listing.sectionId) ?? listing.sectionId)
+          : null,
+        to: section.name,
+      });
+    }
   }
 
   return {

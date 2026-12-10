@@ -72,6 +72,7 @@ const WORKSPACE_TABLES = [
   "document_numbering_config",
   "email_campaign",
   "invoice",
+  "listing_template",
   "organization_settings",
   "person",
   "product",

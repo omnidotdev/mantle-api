@@ -1,5 +1,6 @@
 import { optionsKey, sameAmount, toAmount, toStoredAmount } from "./variants";
 
+import type { SelectListingTemplate } from "lib/db/schema/listingTemplate.table";
 import type { InsertProduct, SelectProduct } from "lib/db/schema/product.table";
 import type { SelectProductExternalLink } from "lib/db/schema/productExternalLink.table";
 import type {
@@ -47,11 +48,15 @@ export type ReconcilePlan = {
   warnings: string[];
 };
 
-/** A product already linked to the listing, with its variants */
+/**
+ * A product already linked to the listing, with its variants and its listing
+ * template (null when it names none, or names one outside its workspace)
+ */
 export type LinkedProduct = {
   product: SelectProduct;
   link: SelectProductExternalLink;
   variants: SelectProductVariant[];
+  template: SelectListingTemplate | null;
 };
 
 /** Metadata keys an earlier import wrote, now replaced (`url`, `imageUrls`) */
@@ -285,7 +290,13 @@ export const planReconcile = ({
   if (current.name === listing.title && desired.name !== current.name) {
     change("name", desired.name);
   }
-  if ((current.description ?? null) !== desired.description) {
+  // A templated product's listing copy is a render of Mantle data (its own
+  // description is only the template's intro), so the channel's never
+  // replaces it
+  if (
+    !current.listingTemplateId &&
+    (current.description ?? null) !== desired.description
+  ) {
     change("description", desired.description);
   }
   if ((current.sku ?? null) !== desired.sku) change("sku", desired.sku);

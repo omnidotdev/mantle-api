@@ -1,5 +1,10 @@
-import { toChannelVariants } from "./push";
+import {
+  renderProductListing,
+  templateSection,
+} from "lib/listingTemplates/render";
+import { capTags, toChannelVariants } from "./push";
 
+import type { SelectListingTemplate } from "lib/db/schema/listingTemplate.table";
 import type { SelectProduct } from "lib/db/schema/product.table";
 import type { SelectProductVariant } from "lib/db/schema/productVariant.table";
 import type { ChannelListingDraft } from "./types";
@@ -34,28 +39,54 @@ const mostCommon = (values: unknown[]): unknown => {
 };
 
 /**
- * A channel draft for a Mantle product with no listing yet. Returns the draft
- * and which fields were inherited from other listings rather than set in the
- * connection's defaults
+ * A channel draft for a Mantle product with no listing yet. Returns the draft,
+ * which fields were inherited from other listings rather than set in the
+ * connection's (or template's) defaults, the shop section name the draft
+ * belongs in (for the caller to resolve to the channel's id) and warnings.
+ *
+ * A product with a listing template gets the rendered description and tags
+ * (capped to `maxTags`), the template's materials when set, and the
+ * template's `channel_defaults[provider]` over the connection's listing
+ * defaults. Throws when the template cannot be rendered
  */
 export const buildDraft = ({
   product,
   variants,
   listingDefaults = {},
   linkMetadata,
+  provider,
+  template = null,
+  maxTags,
 }: {
   product: SelectProduct;
   variants: SelectProductVariant[];
   listingDefaults?: Record<string, unknown>;
   /** Metadata of the workspace's existing links on this channel */
   linkMetadata: Array<Record<string, unknown>>;
-}): { draft: ChannelListingDraft; inherited: string[] } => {
+  /** The channel's provider name, for the template's channel defaults */
+  provider?: string;
+  /** The product's listing template, when it names one */
+  template?: SelectListingTemplate | null;
+  /** Most tags the channel takes */
+  maxTags?: number;
+}): {
+  draft: ChannelListingDraft;
+  inherited: string[];
+  section: string | null;
+  warnings: string[];
+} => {
+  const rendered = renderProductListing(product, template);
+  const defaults: Record<string, unknown> = {
+    ...listingDefaults,
+    ...(rendered && provider ? rendered.channelDefaults[provider] : {}),
+  };
   const metadata: Record<string, unknown> = {};
   const inherited: string[] = [];
+  const warnings: string[] = [];
 
   for (const field of INHERITED_FIELDS) {
-    if (listingDefaults[field] !== undefined) {
-      metadata[field] = listingDefaults[field];
+    if (defaults[field] !== undefined) {
+      metadata[field] = defaults[field];
       continue;
     }
     const value = mostCommon(linkMetadata.map((m) => m[field]));
@@ -70,11 +101,25 @@ export const buildDraft = ({
     Array.isArray(m.properties) ? m.properties : [],
   );
 
+  let tags: string[] = [];
+  if (rendered) {
+    if (rendered.materials) {
+      metadata.materials = rendered.materials;
+      const index = inherited.indexOf("materials");
+      if (index !== -1) inherited.splice(index, 1);
+    }
+    const capped = capTags(rendered.tags, maxTags);
+    tags = capped.tags;
+    if (capped.warning) warnings.push(capped.warning);
+  }
+
   return {
     draft: {
       title: product.name,
-      description: product.description ?? product.name,
-      tags: [],
+      description: rendered
+        ? rendered.description
+        : (product.description ?? product.name),
+      tags,
       imageUrls: [
         product.imageUrl,
         product.imageUrl2,
@@ -84,5 +129,7 @@ export const buildDraft = ({
       metadata,
     },
     inherited,
+    section: rendered && provider ? templateSection(template, provider) : null,
+    warnings,
   };
 };

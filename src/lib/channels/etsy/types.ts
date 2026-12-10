@@ -26,6 +26,13 @@ export type EtsyListing = {
   when_made: string | null;
   is_supply: boolean | null;
   readiness_state_id?: number | null;
+  shop_section_id?: number | null;
+};
+
+/** A shop section: getShopSections results, createShopSection response */
+export type EtsyShopSection = {
+  shop_section_id: number;
+  title: string;
 };
 
 export type EtsyImage = { url_fullxfull: string };

@@ -1,7 +1,10 @@
+import { sql } from "drizzle-orm";
 import {
   boolean,
+  check,
   index,
   integer,
+  jsonb,
   numeric,
   pgTable,
   text,
@@ -10,6 +13,7 @@ import {
 } from "drizzle-orm/pg-core";
 
 import { generateDefaultDate, generateDefaultId } from "lib/db/util";
+import { listingTemplateTable } from "./listingTemplate.table";
 import { supplierTable } from "./supplier.table";
 
 import type { InferInsertModel, InferSelectModel } from "drizzle-orm";
@@ -47,6 +51,22 @@ export const productTable = pgTable(
     isRestricted: boolean("is_restricted").default(false),
     isActive: boolean("is_active").default(true),
     channels: text().array().default([]),
+    /**
+     * The workspace's listing template whose copy the product's channel
+     * listings use. With one, `description` is the product's own intro (the
+     * template's `{{description}}`) rather than the full listing copy
+     */
+    listingTemplateId: uuid("listing_template_id").references(
+      () => listingTemplateTable.id,
+      { onDelete: "set null" },
+    ),
+    /** Values for the listing template's own placeholders, by key */
+    templateFields: jsonb("template_fields")
+      .$type<Record<string, string>>()
+      .notNull()
+      .default({}),
+    /** The product's own channel-agnostic keywords, ahead of a template's */
+    tags: jsonb().$type<string[]>().notNull().default([]),
     createdAt: generateDefaultDate(),
     updatedAt: generateDefaultDate(),
   },
@@ -56,6 +76,15 @@ export const productTable = pgTable(
     uniqueIndex("product_organization_id_sku_idx").on(
       table.organizationId,
       table.sku,
+    ),
+    index("product_listing_template_id_idx").on(table.listingTemplateId),
+    check(
+      "product_template_fields_check",
+      sql`jsonb_typeof(${table.templateFields}) = 'object' and not jsonb_path_exists(${table.templateFields}, '$.* ? (@.type() != "string")')`,
+    ),
+    check(
+      "product_tags_check",
+      sql`jsonb_typeof(${table.tags}) = 'array' and not jsonb_path_exists(${table.tags}, '$[*] ? (@.type() != "string")')`,
     ),
   ],
 );

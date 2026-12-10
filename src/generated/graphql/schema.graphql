@@ -762,6 +762,9 @@ input ProductFilter {
   """Filter by the object’s `sku` field."""
   sku: StringFilter
 
+  """Filter by the object’s `listingTemplateId` field."""
+  listingTemplateId: UUIDFilter
+
   """Filter by the object’s `inventoryAdjustments` relation."""
   inventoryAdjustments: ProductToManyInventoryAdjustmentFilter
 
@@ -779,6 +782,12 @@ input ProductFilter {
 
   """Some related `productVariants` exist."""
   productVariantsExist: Boolean
+
+  """Filter by the object’s `listingTemplate` relation."""
+  listingTemplate: ListingTemplateFilter
+
+  """A related `listingTemplate` exists."""
+  listingTemplateExists: Boolean
 
   """Filter by the object’s `supplier` relation."""
   supplier: SupplierFilter
@@ -935,6 +944,55 @@ input ProductVariantFilter {
 
   """Negates the expression."""
   not: ProductVariantFilter
+}
+
+"""
+A filter to be used against `ListingTemplate` object types. All fields are combined with a logical ‘and.’
+"""
+input ListingTemplateFilter {
+  """Filter by the object’s `rowId` field."""
+  rowId: UUIDFilter
+
+  """Filter by the object’s `organizationId` field."""
+  organizationId: StringFilter
+
+  """Filter by the object’s `name` field."""
+  name: StringFilter
+
+  """Filter by the object’s `products` relation."""
+  products: ListingTemplateToManyProductFilter
+
+  """Some related `products` exist."""
+  productsExist: Boolean
+
+  """Checks for all expressions in this list."""
+  and: [ListingTemplateFilter!]
+
+  """Checks for any expressions in this list."""
+  or: [ListingTemplateFilter!]
+
+  """Negates the expression."""
+  not: ListingTemplateFilter
+}
+
+"""
+A filter to be used against many `Product` object types. All fields are combined with a logical ‘and.’
+"""
+input ListingTemplateToManyProductFilter {
+  """
+  Every related `Product` matches the filter criteria. All fields are combined with a logical ‘and.’
+  """
+  every: ProductFilter
+
+  """
+  Some related `Product` matches the filter criteria. All fields are combined with a logical ‘and.’
+  """
+  some: ProductFilter
+
+  """
+  No related `Product` matches the filter criteria. All fields are combined with a logical ‘and.’
+  """
+  none: ProductFilter
 }
 
 """
@@ -2023,6 +2081,12 @@ type Product implements Node {
   imageUrl3: String
   isRestricted: Boolean
   channels: [String]
+  listingTemplateId: UUID
+  templateFields: JSON!
+  tags: JSON!
+
+  """Reads a single `ListingTemplate` that is related to this `Product`."""
+  listingTemplate: ListingTemplate
 
   """Reads a single `Supplier` that is related to this `Product`."""
   supplier: Supplier
@@ -2128,6 +2192,121 @@ type Product implements Node {
     """The method to use when ordering `ProductVariant`."""
     orderBy: [ProductVariantOrderBy!] = [PRIMARY_KEY_ASC]
   ): ProductVariantConnection!
+
+  """
+  The product's channel listing description rendered from its listing
+  template. Null when the product has no template, or when the
+  template uses a placeholder the product does not fill.
+  """
+  renderedListingDescription: String
+}
+
+type ListingTemplate implements Node {
+  """
+  A globally unique identifier. Can be used in various places throughout the system to identify this single value.
+  """
+  id: ID!
+  rowId: UUID!
+  organizationId: String!
+  name: String!
+  description: String!
+  tags: JSON!
+  materials: JSON
+  channelDefaults: JSON!
+  createdAt: Datetime
+  updatedAt: Datetime
+
+  """Reads and enables pagination through a set of `Product`."""
+  products(
+    """Only read the first `n` values of the set."""
+    first: Int
+
+    """Only read the last `n` values of the set."""
+    last: Int
+
+    """
+    Skip the first `n` values from our `after` cursor, an alternative to cursor
+    based pagination. May not be used with `last`.
+    """
+    offset: Int
+
+    """Read all values in the set before (above) this cursor."""
+    before: Cursor
+
+    """Read all values in the set after (below) this cursor."""
+    after: Cursor
+
+    """
+    A condition to be used in determining which values should be returned by the collection.
+    """
+    condition: ProductCondition
+
+    """
+    A filter to be used in determining which values should be returned by the collection.
+    """
+    filter: ProductFilter
+
+    """The method to use when ordering `Product`."""
+    orderBy: [ProductOrderBy!] = [PRIMARY_KEY_ASC]
+  ): ProductConnection!
+}
+
+"""A connection to a list of `Product` values."""
+type ProductConnection {
+  """A list of `Product` objects."""
+  nodes: [Product]!
+
+  """
+  A list of edges which contains the `Product` and cursor to aid in pagination.
+  """
+  edges: [ProductEdge]!
+
+  """Information to aid in pagination."""
+  pageInfo: PageInfo!
+
+  """The count of *all* `Product` you could get from the connection."""
+  totalCount: Int!
+}
+
+"""A `Product` edge in the connection."""
+type ProductEdge {
+  """A cursor for use in pagination."""
+  cursor: Cursor
+
+  """The `Product` at the end of the edge."""
+  node: Product
+}
+
+"""
+A condition to be used against `Product` object types. All fields are tested for equality and combined with a logical ‘and.’
+"""
+input ProductCondition {
+  """Checks for equality with the object’s `rowId` field."""
+  rowId: UUID
+
+  """Checks for equality with the object’s `organizationId` field."""
+  organizationId: String
+
+  """Checks for equality with the object’s `sku` field."""
+  sku: String
+
+  """Checks for equality with the object’s `listingTemplateId` field."""
+  listingTemplateId: UUID
+}
+
+"""Methods to use when ordering `Product`."""
+enum ProductOrderBy {
+  NATURAL
+  PRIMARY_KEY_ASC
+  PRIMARY_KEY_DESC
+  ROW_ID_ASC
+  ROW_ID_DESC
+  ORGANIZATION_ID_ASC
+  ORGANIZATION_ID_DESC
+  SKU_ASC
+  SKU_DESC
+  LISTING_TEMPLATE_ID_ASC
+  LISTING_TEMPLATE_ID_DESC
 }
 
 type Supplier implements Node {
@@ -3389,6 +3568,62 @@ enum EmailCampaignOrderBy {
   ORGANIZATION_ID_DESC
 }
 
+"""A connection to a list of `ListingTemplate` values."""
+type ListingTemplateConnection {
+  """A list of `ListingTemplate` objects."""
+  nodes: [ListingTemplate]!
+
+  """
+  A list of edges which contains the `ListingTemplate` and cursor to aid in pagination.
+  """
+  edges: [ListingTemplateEdge]!
+
+  """Information to aid in pagination."""
+  pageInfo: PageInfo!
+
+  """
+  The count of *all* `ListingTemplate` you could get from the connection.
+  """
+  totalCount: Int!
+}
+
+"""A `ListingTemplate` edge in the connection."""
+type ListingTemplateEdge {
+  """A cursor for use in pagination."""
+  cursor: Cursor
+
+  """The `ListingTemplate` at the end of the edge."""
+  node: ListingTemplate
+}
+
+"""
+A condition to be used against `ListingTemplate` object types. All fields are
+tested for equality and combined with a logical ‘and.’
+"""
+input ListingTemplateCondition {
+  """Checks for equality with the object’s `rowId` field."""
+  rowId: UUID
+
+  """Checks for equality with the object’s `organizationId` field."""
+  organizationId: String
+
+  """Checks for equality with the object’s `name` field."""
+  name: String
+}
+
+"""Methods to use when ordering `ListingTemplate`."""
+enum ListingTemplateOrderBy {
+  NATURAL
+  PRIMARY_KEY_ASC
+  PRIMARY_KEY_DESC
+  ROW_ID_ASC
+  ROW_ID_DESC
+  ORGANIZATION_ID_ASC
+  ORGANIZATION_ID_DESC
+  NAME_ASC
+  NAME_DESC
+}
+
 """A connection to a list of `OrganizationSetting` values."""
 type OrganizationSettingConnection {
   """A list of `OrganizationSetting` objects."""
@@ -3506,59 +3741,6 @@ enum PersonOrderBy {
   ROW_ID_DESC
   ORGANIZATION_ID_ASC
   ORGANIZATION_ID_DESC
-}
-
-"""A connection to a list of `Product` values."""
-type ProductConnection {
-  """A list of `Product` objects."""
-  nodes: [Product]!
-
-  """
-  A list of edges which contains the `Product` and cursor to aid in pagination.
-  """
-  edges: [ProductEdge]!
-
-  """Information to aid in pagination."""
-  pageInfo: PageInfo!
-
-  """The count of *all* `Product` you could get from the connection."""
-  totalCount: Int!
-}
-
-"""A `Product` edge in the connection."""
-type ProductEdge {
-  """A cursor for use in pagination."""
-  cursor: Cursor
-
-  """The `Product` at the end of the edge."""
-  node: Product
-}
-
-"""
-A condition to be used against `Product` object types. All fields are tested for equality and combined with a logical ‘and.’
-"""
-input ProductCondition {
-  """Checks for equality with the object’s `rowId` field."""
-  rowId: UUID
-
-  """Checks for equality with the object’s `organizationId` field."""
-  organizationId: String
-
-  """Checks for equality with the object’s `sku` field."""
-  sku: String
-}
-
-"""Methods to use when ordering `Product`."""
-enum ProductOrderBy {
-  NATURAL
-  PRIMARY_KEY_ASC
-  PRIMARY_KEY_DESC
-  ROW_ID_ASC
-  ROW_ID_DESC
-  ORGANIZATION_ID_ASC
-  ORGANIZATION_ID_DESC
-  SKU_ASC
-  SKU_DESC
 }
 
 """A connection to a list of `SavedView` values."""
@@ -4151,6 +4333,54 @@ input InvoiceLineItemInput {
   sortOrder: Int
 }
 
+"""The output of our create `ListingTemplate` mutation."""
+type CreateListingTemplatePayload {
+  """
+  The exact same `clientMutationId` that was provided in the mutation input,
+  unchanged and unused. May be used by a client to track mutations.
+  """
+  clientMutationId: String
+
+  """The `ListingTemplate` that was created by this mutation."""
+  listingTemplate: ListingTemplate
+
+  """
+  Our root query field type. Allows us to run any query from our mutation payload.
+  """
+  query: Query
+
+  """An edge for our `ListingTemplate`. May be used by Relay 1."""
+  listingTemplateEdge(
+    """The method to use when ordering `ListingTemplate`."""
+    orderBy: [ListingTemplateOrderBy!]! = [PRIMARY_KEY_ASC]
+  ): ListingTemplateEdge
+}
+
+"""All input for the create `ListingTemplate` mutation."""
+input CreateListingTemplateInput {
+  """
+  An arbitrary string value with no semantic meaning. Will be included in the
+  payload verbatim. May be used to track mutations by the client.
+  """
+  clientMutationId: String
+
+  """The `ListingTemplate` to be created by this mutation."""
+  listingTemplate: ListingTemplateInput!
+}
+
+"""An input for mutations affecting `ListingTemplate`"""
+input ListingTemplateInput {
+  rowId: UUID
+  organizationId: String!
+  name: String!
+  description: String!
+  tags: JSON
+  materials: JSON
+  channelDefaults: JSON
+  createdAt: Datetime
+  updatedAt: Datetime
+}
+
 """The output of our create `OrganizationSetting` mutation."""
 type CreateOrganizationSettingPayload {
   """
@@ -4415,6 +4645,9 @@ input ProductInput {
   imageUrl3: String
   isRestricted: Boolean
   channels: [String]
+  listingTemplateId: UUID
+  templateFields: JSON
+  tags: JSON
 }
 
 """The output of our create `ProductExternalLink` mutation."""
@@ -5276,6 +5509,58 @@ input InvoiceLineItemPatch {
   sortOrder: Int
 }
 
+"""The output of our update `ListingTemplate` mutation."""
+type UpdateListingTemplatePayload {
+  """
+  The exact same `clientMutationId` that was provided in the mutation input,
+  unchanged and unused. May be used by a client to track mutations.
+  """
+  clientMutationId: String
+
+  """The `ListingTemplate` that was updated by this mutation."""
+  listingTemplate: ListingTemplate
+
+  """
+  Our root query field type. Allows us to run any query from our mutation payload.
+  """
+  query: Query
+
+  """An edge for our `ListingTemplate`. May be used by Relay 1."""
+  listingTemplateEdge(
+    """The method to use when ordering `ListingTemplate`."""
+    orderBy: [ListingTemplateOrderBy!]! = [PRIMARY_KEY_ASC]
+  ): ListingTemplateEdge
+}
+
+"""All input for the `updateListingTemplate` mutation."""
+input UpdateListingTemplateInput {
+  """
+  An arbitrary string value with no semantic meaning. Will be included in the
+  payload verbatim. May be used to track mutations by the client.
+  """
+  clientMutationId: String
+  rowId: UUID!
+
+  """
+  An object where the defined keys will be set on the `ListingTemplate` being updated.
+  """
+  patch: ListingTemplatePatch!
+}
+
+"""
+Represents an update to a `ListingTemplate`. Fields that are set will be updated.
+"""
+input ListingTemplatePatch {
+  rowId: UUID
+  name: String
+  description: String
+  tags: JSON
+  materials: JSON
+  channelDefaults: JSON
+  createdAt: Datetime
+  updatedAt: Datetime
+}
+
 """The output of our update `OrganizationSetting` mutation."""
 type UpdateOrganizationSettingPayload {
   """
@@ -5562,6 +5847,9 @@ input ProductPatch {
   imageUrl3: String
   isRestricted: Boolean
   channels: [String]
+  listingTemplateId: UUID
+  templateFields: JSON
+  tags: JSON
 }
 
 """The output of our update `ProductExternalLink` mutation."""
@@ -6256,6 +6544,40 @@ input DeleteInvoiceLineItemInput {
   rowId: UUID!
 }
 
+"""The output of our delete `ListingTemplate` mutation."""
+type DeleteListingTemplatePayload {
+  """
+  The exact same `clientMutationId` that was provided in the mutation input,
+  unchanged and unused. May be used by a client to track mutations.
+  """
+  clientMutationId: String
+
+  """The `ListingTemplate` that was deleted by this mutation."""
+  listingTemplate: ListingTemplate
+  deletedListingTemplateId: ID
+
+  """
+  Our root query field type. Allows us to run any query from our mutation payload.
+  """
+  query: Query
+
+  """An edge for our `ListingTemplate`. May be used by Relay 1."""
+  listingTemplateEdge(
+    """The method to use when ordering `ListingTemplate`."""
+    orderBy: [ListingTemplateOrderBy!]! = [PRIMARY_KEY_ASC]
+  ): ListingTemplateEdge
+}
+
+"""All input for the `deleteListingTemplate` mutation."""
+input DeleteListingTemplateInput {
+  """
+  An arbitrary string value with no semantic meaning. Will be included in the
+  payload verbatim. May be used to track mutations by the client.
+  """
+  clientMutationId: String
+  rowId: UUID!
+}
+
 """The output of our delete `OrganizationSetting` mutation."""
 type DeleteOrganizationSettingPayload {
   """
@@ -6821,6 +7143,9 @@ type Query implements Node {
   """Get a single `InvoiceLineItem`."""
   invoiceLineItem(rowId: UUID!): InvoiceLineItem
 
+  """Get a single `ListingTemplate`."""
+  listingTemplate(rowId: UUID!): ListingTemplate
+
   """Get a single `OrganizationSetting`."""
   organizationSetting(rowId: UUID!): OrganizationSetting
 
@@ -6948,6 +7273,14 @@ type Query implements Node {
     """
     id: ID!
   ): InvoiceLineItem
+
+  """Reads a single `ListingTemplate` using its globally unique `ID`."""
+  listingTemplateById(
+    """
+    The globally unique `ID` to be used in selecting a single `ListingTemplate`.
+    """
+    id: ID!
+  ): ListingTemplate
 
   """Reads a single `OrganizationSetting` using its globally unique `ID`."""
   organizationSettingById(
@@ -7435,6 +7768,40 @@ type Query implements Node {
     orderBy: [InvoiceLineItemOrderBy!] = [PRIMARY_KEY_ASC]
   ): InvoiceLineItemConnection
 
+  """Reads and enables pagination through a set of `ListingTemplate`."""
+  listingTemplates(
+    """Only read the first `n` values of the set."""
+    first: Int
+
+    """Only read the last `n` values of the set."""
+    last: Int
+
+    """
+    Skip the first `n` values from our `after` cursor, an alternative to cursor
+    based pagination. May not be used with `last`.
+    """
+    offset: Int
+
+    """Read all values in the set before (above) this cursor."""
+    before: Cursor
+
+    """Read all values in the set after (below) this cursor."""
+    after: Cursor
+
+    """
+    A condition to be used in determining which values should be returned by the collection.
+    """
+    condition: ListingTemplateCondition
+
+    """
+    A filter to be used in determining which values should be returned by the collection.
+    """
+    filter: ListingTemplateFilter
+
+    """The method to use when ordering `ListingTemplate`."""
+    orderBy: [ListingTemplateOrderBy!] = [PRIMARY_KEY_ASC]
+  ): ListingTemplateConnection
+
   """Reads and enables pagination through a set of `OrganizationSetting`."""
   organizationSettings(
     """Only read the first `n` values of the set."""
@@ -7895,6 +8262,14 @@ type Mutation {
     input: CreateInvoiceLineItemInput!
   ): CreateInvoiceLineItemPayload
 
+  """Creates a single `ListingTemplate`."""
+  createListingTemplate(
+    """
+    The exclusive input argument for this mutation. An object type, make sure to see documentation for this object’s fields.
+    """
+    input: CreateListingTemplateInput!
+  ): CreateListingTemplatePayload
+
   """Creates a single `OrganizationSetting`."""
   createOrganizationSetting(
     """
@@ -8065,6 +8440,14 @@ type Mutation {
     input: UpdateInvoiceLineItemInput!
   ): UpdateInvoiceLineItemPayload
 
+  """Updates a single `ListingTemplate` using a unique key and a patch."""
+  updateListingTemplate(
+    """
+    The exclusive input argument for this mutation. An object type, make sure to see documentation for this object’s fields.
+    """
+    input: UpdateListingTemplateInput!
+  ): UpdateListingTemplatePayload
+
   """Updates a single `OrganizationSetting` using a unique key and a patch."""
   updateOrganizationSetting(
     """
@@ -8232,6 +8615,14 @@ type Mutation {
     """
     input: DeleteInvoiceLineItemInput!
   ): DeleteInvoiceLineItemPayload
+
+  """Deletes a single `ListingTemplate` using a unique key."""
+  deleteListingTemplate(
+    """
+    The exclusive input argument for this mutation. An object type, make sure to see documentation for this object’s fields.
+    """
+    input: DeleteListingTemplateInput!
+  ): DeleteListingTemplatePayload
 
   """Deletes a single `OrganizationSetting` using a unique key."""
   deleteOrganizationSetting(

@@ -39,6 +39,7 @@ const CASES: TableCase[] = [
   { table: "credit_transaction", collection: "creditTransactions", single: "creditTransaction", type: "CreditTransaction", column: "note", field: "note" },
   { table: "document_numbering_config", collection: "documentNumberingConfigs", single: "documentNumberingConfig", type: "DocumentNumberingConfig", column: "prefix", field: "prefix" },
   { table: "invoice", collection: "invoices", single: "invoice", type: "Invoice", column: "notes", field: "notes" },
+  { table: "listing_template", collection: "listingTemplates", single: "listingTemplate", type: "ListingTemplate", column: "name", field: "name" },
   { table: "organization_settings", collection: "organizationSettings", single: "organizationSetting", type: "OrganizationSetting", column: "company_name", field: "companyName" },
   { table: "person", collection: "people", single: "person", type: "Person", column: "notes", field: "notes" },
   { table: "product", collection: "products", single: "product", type: "Product", column: "name", field: "name" },
@@ -124,6 +125,10 @@ const seedWorkspace = async (
     ),
     organization_settings: await one(
       "insert into organization_settings (organization_id, company_name) values ($1, 'Seed Co') returning id",
+      [org],
+    ),
+    listing_template: await one(
+      "insert into listing_template (organization_id, name, description) values ($1, 'Seed', '{{description}}') returning id",
       [org],
     ),
     supplier: await one(

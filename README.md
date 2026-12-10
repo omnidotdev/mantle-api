@@ -67,9 +67,22 @@ Mantle is the source of truth for a workspace's Etsy catalog. With `ETSY_API_KEY
 
 - `bun channel:connect <organizationId> etsy` runs the OAuth flow and saves the shop connection
 - `bun import:etsy <organizationId>` reconciles the shop's active listings and their inventory into products, variants and listing links
-- `bun sync:channels <organizationId>` pushes products to their listings (price, SKU and quantity per variant; title, description, tags and materials per listing) and creates drafts, never published, for active products flagged for a channel with no listing yet
+- `bun sync:channels <organizationId>` pushes products to their listings (price, SKU and quantity per variant; title, description, tags, materials and shop section per listing) and creates drafts, never published, for active products flagged for a channel with no listing yet
 
 `import:etsy` and `sync:channels` print the planned changes and write nothing until run with `--apply`. Providers live in `src/lib/channels`; a new channel implements `ChannelProvider` and registers in `src/lib/channels/index.ts`.
+
+### Listing Templates
+
+A listing template (`listing_template`) holds the copy a group of similar products shares, such as 12 zodiac keychains or 8 wall art pieces. Change the template, run `sync:channels`, and every listing that uses it updates.
+
+- `description` is the listing body, with `{{placeholders}}`: `{{name}}` (the product's name), `{{description}}` (the product's own description, its product-specific intro) and any key the product sets in `templateFields`. Keys match exactly; whitespace inside the braces is allowed (`{{ sign }}`). There are no conditionals or loops: use one template per kind of product
+- `tags` are rendered the same way. A listing gets the product's own `tags` first, then the template's, trimmed and deduplicated ignoring case, capped to the channel's limit (13 on Etsy; the plan warns which tags were dropped)
+- `materials`, when set, replace the listing's materials
+- `channelDefaults` holds channel-specific fields by provider, e.g. `{ "etsy": { "taxonomyId": 1027, "shippingProfileId": 195041399355, "shopSection": "Wall Art" } }`. New drafts use them over the connection's `syncConfig.listingDefaults`; `shopSection` names the shop section listings belong in
+
+A product uses a template through `listingTemplateId` (a template in its own workspace) and fills its placeholders through `templateFields`; `renderedListingDescription` on `Product` returns the full copy. A placeholder the product does not fill fails that product's sync (the rest of the run goes on), so a listing never ships with a hole. For a templated product, `sync:channels` ignores the tags and materials stored on its listing link, and `import:etsy` never overwrites its description with the channel's (rendered) copy. Products without a template sync exactly as before.
+
+A shop section the shop does not have yet is created on `--apply` when the connection was granted `shops_w`; otherwise, and on every dry run, the plan shows a warning and the listing's other fields still sync. Connections made before `shops_w` was requested need `bun channel:connect` again to create sections.
 
 ## Variant Print Files (temporary)
 

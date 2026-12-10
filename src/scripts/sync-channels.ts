@@ -2,10 +2,16 @@
  * @file Push Mantle products to their sales channel listings (Mantle to channel).
  *
  * For each product linked to a connected channel: listing fields (title,
- * description, tags, materials) through the listing, and price, SKU and
- * quantity per variant through the inventory. Active products flagged for a
- * channel (in `channels`) with no listing there yet become drafts, never
+ * description, tags, materials, shop section) through the listing, and price,
+ * SKU and quantity per variant through the inventory. Active products flagged
+ * for a channel (in `channels`) with no listing there yet become drafts, never
  * published.
+ *
+ * A product with a listing template is pushed with the template's rendered
+ * copy (lib/listingTemplates), into the shop section the template names. A
+ * template the product cannot fill fails that product only. A missing shop
+ * section is created on `--apply` when the connection may create sections,
+ * else reported as a warning.
  *
  * A dry run (the default) prints the diff and writes nothing to the channel or
  * the catalog; `--apply` writes it. A refreshed OAuth token is saved either
@@ -26,6 +32,7 @@ import { formatPushPlan, renderTable } from "lib/channels/diffTable";
 import { buildDraft } from "lib/channels/draft";
 import { describeError } from "lib/channels/errors";
 import { SYNC_FIELDS, planPush } from "lib/channels/push";
+import { createSectionResolver } from "lib/channels/sections";
 import {
   insertLink,
   loadConnections,
@@ -36,8 +43,13 @@ import {
 } from "lib/channels/store";
 import { optionsLabel } from "lib/channels/variants";
 import * as schema from "lib/db/schema";
+import {
+  renderProductListing,
+  templateSection,
+} from "lib/listingTemplates/render";
 
 import type { SyncField } from "lib/channels/push";
+import type { SectionResolver } from "lib/channels/sections";
 import type { ChannelProvider } from "lib/channels/types";
 import type { SelectChannelConnection } from "lib/db/schema/channelConnection.table";
 
@@ -79,6 +91,7 @@ type Stats = {
 const syncLinked = async (
   provider: ChannelProvider,
   connection: SelectChannelConnection,
+  sections: SectionResolver,
   stats: Stats,
 ) => {
   const syncFields = connection.syncConfig.syncFields ?? [...SYNC_FIELDS];
@@ -88,8 +101,19 @@ const syncLinked = async (
 
   const linked = await loadLinkedProducts(db, organizationId, provider.name);
 
-  for (const [externalId, { product, link, variants }] of linked) {
+  for (const [externalId, { product, link, variants, template }] of linked) {
     try {
+      // Render first, so a product its template cannot fill fails before a
+      // shop section is created for it
+      const rendered = renderProductListing(product, template);
+      const sectionName =
+        rendered && isSynced("section")
+          ? templateSection(template, provider.name)
+          : null;
+      const section = sectionName
+        ? await sections.resolve(sectionName)
+        : undefined;
+
       const listing = await provider.getListing(connection, externalId);
       const inventory = await provider.getInventory(connection, externalId);
       const plan = planPush({
@@ -100,6 +124,10 @@ const syncLinked = async (
         inventory,
         isSynced,
         force,
+        template,
+        maxTags: provider.maxTags,
+        section,
+        sectionNames: sections.names(),
       });
 
       console.info(`${formatPushPlan(product.name, plan)}\n`);
@@ -136,6 +164,7 @@ const syncLinked = async (
 const createDrafts = async (
   provider: ChannelProvider,
   connection: SelectChannelConnection,
+  sections: SectionResolver,
   linkMetadata: Array<Record<string, unknown>>,
   stats: Stats,
 ) => {
@@ -145,13 +174,16 @@ const createDrafts = async (
     provider.name,
   );
 
-  for (const { product, variants } of unlinked) {
+  for (const { product, variants, template } of unlinked) {
     try {
-      const { draft, inherited } = buildDraft({
+      const { draft, inherited, section, warnings } = buildDraft({
         product,
         variants,
         listingDefaults: connection.syncConfig.listingDefaults,
         linkMetadata,
+        provider: provider.name,
+        template,
+        maxTags: provider.maxTags,
       });
 
       const missing = provider.missingDraftFields(draft.metadata);
@@ -173,12 +205,22 @@ const createDrafts = async (
           `    Inherited from existing listings: ${inherited.join(", ")}`,
         );
       }
+      for (const warning of warnings) console.info(`    ! ${warning}`);
       if (missing.length > 0) {
         console.info(
-          `    ! Missing ${missing.join(", ")}; set them in the connection's syncConfig.listingDefaults\n`,
+          `    ! Missing ${missing.join(", ")}; set them in the connection's syncConfig.listingDefaults or the listing template's channel defaults\n`,
         );
         stats.failed++;
         continue;
+      }
+      if (section) {
+        const resolved = await sections.resolve(section);
+        if (resolved.id !== null) {
+          draft.sectionId = resolved.id;
+          console.info(`    Section: ${section}`);
+        } else if (resolved.unresolved) {
+          console.info(`    ! ${resolved.unresolved}`);
+        }
       }
       console.info("");
 
@@ -238,8 +280,19 @@ const main = async () => {
       continue;
     }
 
-    const linkMetadata = await syncLinked(provider, connection, stats);
-    await createDrafts(provider, connection, linkMetadata, stats);
+    // A dry run never creates a shop section
+    const sections = createSectionResolver({
+      provider,
+      connection,
+      create: shouldApply,
+    });
+    const linkMetadata = await syncLinked(
+      provider,
+      connection,
+      sections,
+      stats,
+    );
+    await createDrafts(provider, connection, sections, linkMetadata, stats);
 
     if (shouldApply) await markSynced(db, connection.id);
   }

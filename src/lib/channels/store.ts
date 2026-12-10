@@ -1,6 +1,7 @@
 import { and, arrayContains, eq, inArray, isNull } from "drizzle-orm";
 
 import { channelConnectionTable } from "lib/db/schema/channelConnection.table";
+import { listingTemplateTable } from "lib/db/schema/listingTemplate.table";
 import { productTable } from "lib/db/schema/product.table";
 import { productExternalLinkTable } from "lib/db/schema/productExternalLink.table";
 import { productVariantTable } from "lib/db/schema/productVariant.table";
@@ -8,6 +9,7 @@ import { productVariantTable } from "lib/db/schema/productVariant.table";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import type * as schema from "lib/db/schema";
 import type { SelectChannelConnection } from "lib/db/schema/channelConnection.table";
+import type { SelectListingTemplate } from "lib/db/schema/listingTemplate.table";
 import type { SelectProduct } from "lib/db/schema/product.table";
 import type { SelectProductVariant } from "lib/db/schema/productVariant.table";
 import type { LinkedProduct, ReconcilePlan } from "./reconcile";
@@ -16,6 +18,46 @@ import type { ChannelProvider } from "./types";
 export type ChannelDb = NodePgDatabase<typeof schema>;
 
 const now = () => new Date().toISOString();
+
+/**
+ * The listing templates `products` name, by id. Only the workspace's own: a
+ * product naming another workspace's template finds none, so it is never
+ * rendered with that workspace's copy
+ */
+const loadTemplates = async (
+  db: ChannelDb,
+  organizationId: string,
+  products: SelectProduct[],
+): Promise<Map<string, SelectListingTemplate>> => {
+  const ids = [
+    ...new Set(
+      products.flatMap((product) =>
+        product.listingTemplateId ? [product.listingTemplateId] : [],
+      ),
+    ),
+  ];
+  if (ids.length === 0) return new Map();
+
+  const templates = await db
+    .select()
+    .from(listingTemplateTable)
+    .where(
+      and(
+        eq(listingTemplateTable.organizationId, organizationId),
+        inArray(listingTemplateTable.id, ids),
+      ),
+    );
+
+  return new Map(templates.map((template) => [template.id, template]));
+};
+
+const templateOf = (
+  templates: Map<string, SelectListingTemplate>,
+  product: SelectProduct,
+): SelectListingTemplate | null =>
+  product.listingTemplateId
+    ? (templates.get(product.listingTemplateId) ?? null)
+    : null;
 
 /** The workspace's active connections, optionally for one provider */
 export const loadConnections = (
@@ -63,8 +105,8 @@ export const markSynced = (db: ChannelDb, connectionId: string) =>
     .where(eq(channelConnectionTable.id, connectionId));
 
 /**
- * The workspace's products linked to `provider`, with their variants, by
- * channel listing id
+ * The workspace's products linked to `provider`, with their variants and
+ * listing templates, by channel listing id
  */
 export const loadLinkedProducts = async (
   db: ChannelDb,
@@ -93,6 +135,11 @@ export const loadLinkedProducts = async (
           .from(productVariantTable)
           .where(inArray(productVariantTable.productId, productIds))
       : [];
+  const templates = await loadTemplates(
+    db,
+    organizationId,
+    rows.map((row) => row.product),
+  );
 
   return new Map(
     rows.map(({ product, link }) => [
@@ -103,6 +150,7 @@ export const loadLinkedProducts = async (
         variants: variants
           .filter((variant) => variant.productId === product.id)
           .sort((a, b) => a.position - b.position),
+        template: templateOf(templates, product),
       },
     ]),
   );
@@ -158,14 +206,18 @@ export const loadSkuOwners = async (
 
 /**
  * Active products flagged for `provider` (in `channels`) that have no
- * listing there yet
+ * listing there yet, with their variants and listing templates
  */
 export const loadUnlinkedProducts = async (
   db: ChannelDb,
   organizationId: string,
   provider: string,
 ): Promise<
-  Array<{ product: SelectProduct; variants: SelectProductVariant[] }>
+  Array<{
+    product: SelectProduct;
+    variants: SelectProductVariant[];
+    template: SelectListingTemplate | null;
+  }>
 > => {
   const products = await db
     .select({ product: productTable })
@@ -194,12 +246,18 @@ export const loadUnlinkedProducts = async (
           .from(productVariantTable)
           .where(inArray(productVariantTable.productId, ids))
       : [];
+  const templates = await loadTemplates(
+    db,
+    organizationId,
+    products.map(({ product }) => product),
+  );
 
   return products.map(({ product }) => ({
     product,
     variants: variants
       .filter((variant) => variant.productId === product.id)
       .sort((a, b) => a.position - b.position),
+    template: templateOf(templates, product),
   }));
 };
 

@@ -34,6 +34,7 @@ const listing = (): ChannelListing => {
     url: raw.url,
     tags: raw.tags,
     imageUrls: ["https://img.test/fox.jpg"],
+    sectionId: null,
     isMadeToOrder: true,
     metadata: { title: raw.title, tags: raw.tags, taxonomyId: raw.taxonomy_id },
   };

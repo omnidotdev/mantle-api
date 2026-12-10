@@ -11,6 +11,7 @@ import {
   emailCampaignTable,
   entitlementSnapshotTable,
   invoiceTable,
+  listingTemplateTable,
   organizationSettingsTable,
   personTable,
   productTable,
@@ -28,8 +29,8 @@ type OrganizationDeletionCounts = Record<string, number>;
  * Delete everything Mantle keeps for a deleted workspace (Gatekeeper
  * organization): its credit ledger, quotes, invoices (with their line items
  * and payments), document numbering, products (with their variants, external
- * links and inventory adjustments), suppliers, companies and people (with their
- * memberships and external links), custom field definitions, email campaigns (with their recipients), saved views, sales channel connections (and the
+ * links and inventory adjustments), listing templates, suppliers, companies and
+ * people (with their memberships and external links), custom field definitions, email campaigns (with their recipients), saved views, sales channel connections (and the
  * credentials they hold), API keys, its settings (including the workspace profile), its
  * plan usage ledger, and its last known plan.
  *
@@ -52,6 +53,7 @@ export const deleteOrganizationData = async (
       ["documentNumberingConfigs", documentNumberingConfigTable],
       ["productVariants", productVariantTable],
       ["products", productTable],
+      ["listingTemplates", listingTemplateTable],
       ["suppliers", supplierTable],
       ["companies", companyTable],
       ["people", personTable],
