@@ -58,6 +58,9 @@ const productRow = (overrides: Partial<SelectProduct> = {}): SelectProduct => ({
   isRestricted: false,
   isActive: true,
   channels: [],
+  listingTemplateId: null,
+  templateFields: {},
+  tags: [],
   createdAt: "2026-12-01T00:00:00Z",
   updatedAt: "2026-12-01T00:00:00Z",
   ...overrides,
@@ -68,6 +71,7 @@ const stored = (plan: ReconcilePlan, product: Partial<SelectProduct> = {}): Link
   const row = productRow({ ...(plan.product as Partial<SelectProduct>), ...product });
   return {
     product: row,
+    template: null,
     link: {
       id: "link-1",
       productId: row.id,
@@ -196,6 +200,7 @@ describe("channel sync", () => {
           imageUrl: `https://img.test/${DNA}.jpg`,
           channels: ["etsy"],
         }),
+        template: null,
         link: {
           id: "link-1",
           productId: "product-1",

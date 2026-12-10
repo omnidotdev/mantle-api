@@ -44,6 +44,8 @@ export type ChannelListing = {
   url: string | null;
   tags: string[];
   imageUrls: string[];
+  /** The shop section the listing is in, or null when in none */
+  sectionId: string | null;
   /** Produced after the order, so the quantity is capacity rather than stock */
   isMadeToOrder: boolean;
   /**
@@ -61,7 +63,12 @@ export type ChannelListingUpdate = {
   description?: string;
   tags?: string[];
   materials?: string[];
+  /** Shop section to move the listing into (a ChannelSection id) */
+  sectionId?: string;
 };
+
+/** A named group of listings in a channel shop */
+export type ChannelSection = { id: string; name: string };
 
 /** A new listing to create as an unpublished draft */
 export type ChannelListingDraft = {
@@ -70,6 +77,8 @@ export type ChannelListingDraft = {
   tags: string[];
   imageUrls: string[];
   variants: ChannelVariant[];
+  /** Shop section to create the draft in (a ChannelSection id) */
+  sectionId?: string;
   /** Channel-specific required fields (taxonomy, shipping profile, ...) */
   metadata: Record<string, unknown>;
 };
@@ -80,6 +89,8 @@ export type ChannelListingDraft = {
  */
 export type ChannelProvider = {
   name: string;
+  /** Most tags a listing can carry, when the channel caps them */
+  maxTags?: number;
   /** Return the auth with fresh tokens, or the same object when still valid */
   refreshTokenIfNeeded<T extends ChannelAuth>(auth: T): Promise<T>;
   listListings(auth: ChannelAuth): Promise<ChannelListing[]>;
@@ -107,4 +118,10 @@ export type ChannelProvider = {
     auth: ChannelAuth,
     draft: ChannelListingDraft,
   ): Promise<{ externalId: string; url: string | null }>;
+  /** The shop's sections, when the channel has them */
+  listSections?(auth: ChannelAuth): Promise<ChannelSection[]>;
+  /** Create a shop section; needs `sectionCreateScope` granted */
+  createSection?(auth: ChannelAuth, name: string): Promise<ChannelSection>;
+  /** OAuth scope creating a section needs, when the channel has one */
+  sectionCreateScope?: string;
 };

@@ -11,6 +11,7 @@ export * from "./entitlementSnapshot.table";
 export * from "./inventoryAdjustment.table";
 export * from "./invoice.table";
 export * from "./invoiceLineItem.table";
+export * from "./listingTemplate.table";
 export * from "./organizationSettings.table";
 export * from "./payment.table";
 export * from "./person.table";

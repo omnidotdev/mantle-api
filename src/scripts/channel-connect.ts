@@ -27,6 +27,8 @@ const SCOPES = [
   "listings_w",
   "listings_d",
   "shops_r",
+  // Creates the shop sections listing templates name
+  "shops_w",
   "transactions_r",
 ];
 const CALLBACK_PORT = 3456;

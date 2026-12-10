@@ -18,6 +18,7 @@ import type {
   ChannelListing,
   ChannelListingDraft,
   ChannelProvider,
+  ChannelSection,
   ChannelVariant,
 } from "../types";
 import type {
@@ -25,6 +26,7 @@ import type {
   EtsyInventory,
   EtsyLinkMetadata,
   EtsyListing,
+  EtsyShopSection,
 } from "./types";
 
 // Refresh 5 minutes before expiry
@@ -96,6 +98,10 @@ const toChannelListing = (
   url: listing.url,
   tags: listing.tags,
   imageUrls,
+  sectionId:
+    listing.shop_section_id !== null && listing.shop_section_id !== undefined
+      ? String(listing.shop_section_id)
+      : null,
   isMadeToOrder: listing.when_made === "made_to_order",
   metadata: linkMetadataOf(listing, imageUrls),
 });
@@ -224,6 +230,9 @@ const createListing = async (
         is_supply: metadata.isSupply ?? false,
         materials: metadata.materials ?? [],
         tags: toTags(draft.tags),
+        ...(draft.sectionId !== undefined
+          ? { shop_section_id: Number(draft.sectionId) }
+          : {}),
       },
     },
   );
@@ -239,8 +248,15 @@ const createListing = async (
   return { externalId, url: listing.url };
 };
 
+const toChannelSection = (section: EtsyShopSection): ChannelSection => ({
+  id: String(section.shop_section_id),
+  name: section.title,
+});
+
 const etsyProvider: ChannelProvider = {
   name: "etsy",
+  maxTags: MAX_TAGS,
+  sectionCreateScope: "shops_w",
 
   async refreshTokenIfNeeded(auth) {
     const credentials = auth.credentials as EtsyCredentials;
@@ -330,6 +346,9 @@ const etsyProvider: ChannelProvider = {
     if (update.description !== undefined) body.description = update.description;
     if (update.tags !== undefined) body.tags = toTags(update.tags);
     if (update.materials !== undefined) body.materials = update.materials;
+    if (update.sectionId !== undefined) {
+      body.shop_section_id = Number(update.sectionId);
+    }
 
     // Price, quantity and SKU live in the inventory (updateInventory); Etsy
     // ignores them here
@@ -357,6 +376,26 @@ const etsyProvider: ChannelProvider = {
   updateInventory,
   createListing,
   missingDraftFields,
+
+  async listSections(auth) {
+    const { results } = await etsyRequest<{ results: EtsyShopSection[] }>(
+      auth,
+      "getShopSections",
+      `/shops/${shopIdOf(auth)}/sections`,
+    );
+    return (results ?? []).map(toChannelSection);
+  },
+
+  // Needs the shops_w scope, which channel-connect requests
+  async createSection(auth, name) {
+    const section = await etsyRequest<EtsyShopSection>(
+      auth,
+      "createShopSection",
+      `/shops/${shopIdOf(auth)}/sections`,
+      { method: "POST", json: { title: name } },
+    );
+    return toChannelSection(section);
+  },
 };
 
 export default etsyProvider;
