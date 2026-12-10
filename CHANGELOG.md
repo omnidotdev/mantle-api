@@ -1,5 +1,53 @@
 # @omnidotdev/mantle-api
 
+## 0.2.0
+
+### Minor Changes
+
+- [#46](https://github.com/omnidotdev/mantle-api/pull/46) [`3cbae9d`](https://github.com/omnidotdev/mantle-api/commit/3cbae9d71e8ffa01870b2545a6f20ac47415c5d5) Thanks [@coopbri](https://github.com/coopbri)! - Workspaces can add custom fields to people and companies: text, number, date, checkbox, select, and multi-select. Workspace owners and admins define the fields; any member fills them in. Values are checked against the field's type and options on every save. Removing an option or deleting a field clears it from the records that used it.
+
+- [#56](https://github.com/omnidotdev/mantle-api/pull/56) [`ec7952f`](https://github.com/omnidotdev/mantle-api/commit/ec7952fd18d508751973e53020064ecd8da37791) Thanks [@coopbri](https://github.com/coopbri)! - Email campaigns: connect a workspace's Herald account, put contacts on a campaign, send a test copy, then send personalized emails (each contact's first name and company merged in). Every recipient's delivery, bounce, first open and open count come back from Herald automatically, and replies can be marked on the recipient
+
+- [#67](https://github.com/omnidotdev/mantle-api/pull/67) [`f5ceb7f`](https://github.com/omnidotdev/mantle-api/commit/f5ceb7f4f9254ce5efc73c93760c4594c06391c9) Thanks [@coopbri](https://github.com/coopbri)! - GraphQL lists are now capped at 100 rows per request: a `first` or `last` over 100 is refused (fetch more with `after: pageInfo.endCursor`), and a list queried with neither returns its first 100 rows instead of the whole table. The query cost limit now prices every list at the rows it reads, including a `first` passed as a variable, which it used to count as one row; the default limit, previously unset (no cost limit when the env var is missing), is now 1,700,000.
+
+- [#61](https://github.com/omnidotdev/mantle-api/pull/61) [`7a565bd`](https://github.com/omnidotdev/mantle-api/commit/7a565bd7d5396359c3934d807038ab75bd56669c) Thanks [@coopbri](https://github.com/coopbri)! - Connecting Herald now makes the workspace's contacts available to Herald audiences, read live from Mantle instead of copied. Mantle gives Herald its own read-only key, replacing (and revoking) it on every reconnect. Email sending status reports whether contacts are linked, and owners and admins can retry linking without entering the Herald key again. A new `GET /v1/views` lists the workspace's saved people views for API keys that read people
+
+- [#62](https://github.com/omnidotdev/mantle-api/pull/62) [`0dd360b`](https://github.com/omnidotdev/mantle-api/commit/0dd360be30ecce4d3b4ffd6c0dae7b349ab8b0a8) Thanks [@coopbri](https://github.com/coopbri)! - Unsubscribing from a Herald broadcast sent to a Mantle-backed audience now turns off that person's email consent in Mantle, so they drop out of every Mantle-backed audience
+
+- [`b34c9bb`](https://github.com/omnidotdev/mantle-api/commit/b34c9bb915520dd7d385577b8c1cc420c99684db) Thanks [@coopbri](https://github.com/coopbri)! - Workspace settings can list the built-in contact and company fields the workspace does not collect, such as phone, so the app can hide them
+
+- [`f3b2450`](https://github.com/omnidotdev/mantle-api/commit/f3b2450eb908e421846c8a6e9e3058f6e76013c3) Thanks [@coopbri](https://github.com/coopbri)! - A contact's last name is now optional, so people who go by one name and shared inboxes such as a newsroom tips desk can be saved with a first name only
+
+- [#63](https://github.com/omnidotdev/mantle-api/pull/63) [`1f842e8`](https://github.com/omnidotdev/mantle-api/commit/1f842e8d87335b33cc7957e5f04fa8966c49f2cf) Thanks [@coopbri](https://github.com/coopbri)! - Saved views can filter people by email consent (`consent`: `yes` or `no`), and Herald audiences and the people API apply it
+
+- [#60](https://github.com/omnidotdev/mantle-api/pull/60) [`e83ad97`](https://github.com/omnidotdev/mantle-api/commit/e83ad97e5224168980d3fd36eea2971340e06b8a) Thanks [@coopbri](https://github.com/coopbri)! - Workspace API keys let another service read a workspace's people live instead of copying them. Owners and admins create a key (shown once) and can revoke it; any member sees the workspace's keys, never their secrets. `GET /v1/people` returns the key's workspace's people, optionally narrowed by a saved view, paged, and filtered to people with an email, email consent, or outside the team. Saved view filters now also run on the server, matching the people list exactly. Needs `API_KEY_PEPPER`; without it API keys stay disabled
+
+- [#57](https://github.com/omnidotdev/mantle-api/pull/57) [`4f55b35`](https://github.com/omnidotdev/mantle-api/commit/4f55b35e06412ef95668e3736ede31ca8011aa51) Thanks [@coopbri](https://github.com/coopbri)! - Campaign replies are tracked: connect the mailbox replies land in (IMAP), and recipients who write back after their email went out are marked replied automatically every 10 minutes, or on demand per campaign
+
+- [`e2f072d`](https://github.com/omnidotdev/mantle-api/commit/e2f072d58e40b14f05ba973e7cf1c80b94d90e4a) Thanks [@coopbri](https://github.com/coopbri)! - Workspaces can save named views of their people and companies, such as "Press" or "Investors": a view keeps the list's search, filters, and sort, so any member can reopen the same slice of contacts in one click
+
+- [#58](https://github.com/omnidotdev/mantle-api/pull/58) [`ab64e50`](https://github.com/omnidotdev/mantle-api/commit/ab64e5017b8212f6b4d8410c1f5a95e8d56d31d0) Thanks [@coopbri](https://github.com/coopbri)! - Campaigns can be scheduled: choose a send time and the campaign waits as scheduled, then goes out on its own at that time with the same per-recipient tracking. A scheduled campaign can be cancelled back to a draft or rescheduled
+
+### Patch Changes
+
+- [#48](https://github.com/omnidotdev/mantle-api/pull/48) [`42494d2`](https://github.com/omnidotdev/mantle-api/commit/42494d26f9ca366347a9cde57a51a46da1af0796) Thanks [@coopbri](https://github.com/coopbri)! - The production build now runs in production mode, so API errors no longer include internal details and GraphQL runs without development overhead
+
+- [#69](https://github.com/omnidotdev/mantle-api/pull/69) [`747db61`](https://github.com/omnidotdev/mantle-api/commit/747db61cf9c1afebd396ca93935e4475927d0fa0) Thanks [@coopbri](https://github.com/coopbri)! - Fix lists failing to load: the GraphQL cost limit fell back to 5,000 instead of the intended 1,700,000 when `GRAPHQL_MAX_COMPLEXITY_COST` is unset, so companies, invoices, quotes and campaigns were refused once lists were priced by the rows they read
+
+- [#66](https://github.com/omnidotdev/mantle-api/pull/66) [`24d9c54`](https://github.com/omnidotdev/mantle-api/commit/24d9c548dc4267523841434901f05a2f38f0c856) Thanks [@coopbri](https://github.com/coopbri)! - GraphQL queries are no longer rejected as too expensive or too deep just for being written with fragments: a fragment now counts the same as the fields it selects
+
+- [#59](https://github.com/omnidotdev/mantle-api/pull/59) [`e66c262`](https://github.com/omnidotdev/mantle-api/commit/e66c262c90d103465cdd22cf845f3568d3d6f059) Thanks [@coopbri](https://github.com/coopbri)! - Campaign sends can never email the same person twice: every recipient's email carries a one-time key Herald honors on retries, and a scheduled send interrupted by a restart is finished automatically without resending to anyone already emailed
+
+- [#51](https://github.com/omnidotdev/mantle-api/pull/51) [`107bcac`](https://github.com/omnidotdev/mantle-api/commit/107bcacd065f7207fcd6c46ed809afdca88e57ac) Thanks [@coopbri](https://github.com/coopbri)! - Internal: auth helpers are imported from the providers auth entry again now that it no longer needs better-auth.
+
+- [#50](https://github.com/omnidotdev/mantle-api/pull/50) [`ce41d3f`](https://github.com/omnidotdev/mantle-api/commit/ce41d3f71591a4865f27b5d3f629c25778c9ddc7) Thanks [@coopbri](https://github.com/coopbri)! - Plan limits are read correctly whatever form the billing service sends them in, and a plan limit of zero is enforced instead of falling back to the plan's default.
+
+- [#65](https://github.com/omnidotdev/mantle-api/pull/65) [`dc7d52b`](https://github.com/omnidotdev/mantle-api/commit/dc7d52b0454086515396d1f09527a4984cb7138e) Thanks [@coopbri](https://github.com/coopbri)! - Campaign recipients whose email bounced after it was accepted are now marked bounced, from the bounce notices that arrive in the connected reply mailbox, instead of staying "delivered"
+
+- [#64](https://github.com/omnidotdev/mantle-api/pull/64) [`2254dd2`](https://github.com/omnidotdev/mantle-api/commit/2254dd247d495a50c92eb72afe77727e0b3cc07d) Thanks [@coopbri](https://github.com/coopbri)! - Reply tracking no longer counts out-of-office notices and other automatic replies as replies
+
+- [#68](https://github.com/omnidotdev/mantle-api/pull/68) [`6bc9b5a`](https://github.com/omnidotdev/mantle-api/commit/6bc9b5ae96be8b4f7c18c2b8a34d2e2b5d64b4a6) Thanks [@coopbri](https://github.com/coopbri)! - Stop recording GraphQL inputs and results in traces and logs
+
 ## 0.1.0
 
 ### Minor Changes
