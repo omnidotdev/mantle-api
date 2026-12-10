@@ -2333,6 +2333,31 @@ type ProductVariant implements Node {
   createdAt: Datetime
   updatedAt: Datetime
 
+  """
+  Lowercase hex SHA-256 of the variant's print file (STL). Members download the file from GET /print-files/:variantId with their access token. Temporary until Foundry, which becomes the home for model files (plans/2026-12-10-matterforge-model-files-roadmap.md).
+  """
+  printFileSha256: String
+
+  """
+  Size of the variant's print file in bytes. Temporary until Foundry, which becomes the home for model files (plans/2026-12-10-matterforge-model-files-roadmap.md).
+  """
+  printFileSizeBytes: Int
+
+  """
+  Original filename of the variant's print file. Temporary until Foundry, which becomes the home for model files (plans/2026-12-10-matterforge-model-files-roadmap.md).
+  """
+  printFileName: String
+
+  """
+  When the variant's current print file was uploaded. Temporary until Foundry, which becomes the home for model files (plans/2026-12-10-matterforge-model-files-roadmap.md).
+  """
+  printFileUploadedAt: Datetime
+
+  """
+  The manufacturing supplier's id for the current print file (the Slant 3D file id). Cleared when the print file changes. Not the supplier SKU, which names the variant itself. Temporary until Foundry, which becomes the home for model files (plans/2026-12-10-matterforge-model-files-roadmap.md).
+  """
+  supplierFileId: String
+
   """Reads a single `Product` that is related to this `ProductVariant`."""
   product: Product
 }
@@ -4488,6 +4513,11 @@ input ProductVariantInput {
   position: Int
   createdAt: Datetime
   updatedAt: Datetime
+
+  """
+  The manufacturing supplier's id for the current print file (the Slant 3D file id). Cleared when the print file changes. Not the supplier SKU, which names the variant itself. Temporary until Foundry, which becomes the home for model files (plans/2026-12-10-matterforge-model-files-roadmap.md).
+  """
+  supplierFileId: String
 }
 
 """The output of our create `Quote` mutation."""
@@ -5639,6 +5669,11 @@ input ProductVariantPatch {
   position: Int
   createdAt: Datetime
   updatedAt: Datetime
+
+  """
+  The manufacturing supplier's id for the current print file (the Slant 3D file id). Cleared when the print file changes. Not the supplier SKU, which names the variant itself. Temporary until Foundry, which becomes the home for model files (plans/2026-12-10-matterforge-model-files-roadmap.md).
+  """
+  supplierFileId: String
 }
 
 """The output of our update `Quote` mutation."""

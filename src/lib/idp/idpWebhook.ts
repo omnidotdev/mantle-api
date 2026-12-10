@@ -5,6 +5,9 @@ import { Elysia, t } from "elysia";
 import { IDP_WEBHOOK_SECRET } from "lib/config/env.config";
 import { dbPool } from "lib/db/db";
 import { deleteOrganizationData } from "lib/idp/deleteOrganizationData";
+import { deleteWorkspacePrintFiles, printFiles } from "lib/printFiles";
+
+import type { PrintFileStorage } from "lib/printFiles/storage";
 
 /** Constant-time check of a hex HMAC-SHA256 signature over the raw body */
 const verifySignature = (
@@ -30,6 +33,8 @@ interface IdpWebhookDeps {
    * IDP_WEBHOOK_SECRET. When unset every request is refused (fail closed)
    */
   webhookSecret?: string;
+  /** Variant print files bucket, defaults to the configured one */
+  getPrintFileStorage?: () => PrintFileStorage | undefined;
 }
 
 /**
@@ -37,8 +42,9 @@ interface IdpWebhookDeps {
  * HMAC-signed webhooks (`x-idp-signature`, hex HMAC-SHA256 of the raw body).
  *
  * Handles `organization.deleted`: everything the deleted workspace keeps in
- * Mantle is deleted (see deleteOrganizationData). Other events are acked
- * without effect.
+ * Mantle is deleted (see deleteOrganizationData), and then its variant print
+ * files in object storage (TEMPORARY until Foundry, see lib/printFiles).
+ * Other events are acked without effect.
  *
  * No secret is a 503, a missing or bad signature a 401, an unreadable body or
  * a missing organization id a 400, and a failed deletion a 500 so Vortex
@@ -47,6 +53,7 @@ interface IdpWebhookDeps {
 export const createIdpWebhook = ({
   db = dbPool,
   webhookSecret = IDP_WEBHOOK_SECRET,
+  getPrintFileStorage = () => printFiles.storage,
 }: IdpWebhookDeps = {}) =>
   new Elysia({ name: "idp-webhook" }).post(
     "/webhooks/idp",
@@ -93,6 +100,12 @@ export const createIdpWebhook = ({
 
       try {
         const counts = await deleteOrganizationData(organizationId, db);
+        // After the rows, so a failure here retries with nothing left
+        // pointing at the files
+        counts.printFiles = await deleteWorkspacePrintFiles(
+          organizationId,
+          getPrintFileStorage(),
+        );
         // biome-ignore lint/suspicious/noConsole: webhook observability
         console.log(
           `[IDP Webhook] organization.deleted for ${organizationId}: ${JSON.stringify(counts)}`,

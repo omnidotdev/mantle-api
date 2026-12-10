@@ -25,6 +25,7 @@ import RecomputeInvoiceTotalsPlugin from "lib/graphql/plugins/recomputeInvoiceTo
 import RecordOverpaymentCreditPlugin from "lib/graphql/plugins/recordOverpaymentCredit.plugin";
 import ReleaseConvertedQuotePlugin from "lib/graphql/plugins/releaseConvertedQuote.plugin";
 import ValidatePaymentLinkPlugin from "lib/graphql/plugins/validatePaymentLink.plugin";
+import VariantPrintFileTagsPlugin from "lib/graphql/plugins/variantPrintFiles.plugin";
 import WorkspacePlanPlugin from "lib/graphql/plugins/workspacePlan.plugin";
 import { DATABASE_URL, isDevEnv } from "./env.config";
 
@@ -41,6 +42,8 @@ const graphilePreset: GraphileConfig.Preset = {
   grafast: { explain: isDevEnv },
   plugins: [
     HideInternalDataPlugin,
+    // TEMPORARY until Foundry (variant print files)
+    VariantPrintFileTagsPlugin,
     OrganizationScopePlugin,
     OrganizationScopeNestedPlugin,
     RemoveQueryNodePlugin,
