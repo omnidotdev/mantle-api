@@ -281,6 +281,13 @@
       "when": 1796704850465,
       "tag": "0039_ancient_penance",
       "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1796876751590,
+      "tag": "0040_yummy_winter_soldier",
+      "breakpoints": true
     }
   ]
 }

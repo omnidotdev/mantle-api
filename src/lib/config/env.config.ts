@@ -50,6 +50,14 @@ export const {
   // Server secret workspace API keys are hashed with (HMAC-SHA256), so stored
   // hashes are useless without it. Unset disables API keys
   API_KEY_PEPPER,
+  // Variant print files bucket (TEMPORARY until Foundry, see lib/printFiles),
+  // injected from the mantle-print-files FractalObjectStorage. Unset disables
+  // variant print files
+  PRINT_FILES_S3_ENDPOINT,
+  PRINT_FILES_S3_BUCKET,
+  PRINT_FILES_S3_ACCESS_KEY_ID,
+  PRINT_FILES_S3_SECRET_ACCESS_KEY,
+  PRINT_FILES_S3_REGION,
 } = process.env;
 
 /**
@@ -115,6 +123,16 @@ if (!HERALD_EVENTS_WEBHOOK_SECRET)
   );
 if (!API_KEY_PEPPER)
   console.warn("API_KEY_PEPPER not set, Mantle API keys disabled");
+if (!PRINT_FILES_S3_ENDPOINT)
+  console.warn("PRINT_FILES_S3_ENDPOINT not set, variant print files disabled");
+else if (
+  !PRINT_FILES_S3_BUCKET ||
+  !PRINT_FILES_S3_ACCESS_KEY_ID ||
+  !PRINT_FILES_S3_SECRET_ACCESS_KEY
+)
+  console.warn(
+    "PRINT_FILES_S3_BUCKET, PRINT_FILES_S3_ACCESS_KEY_ID or PRINT_FILES_S3_SECRET_ACCESS_KEY not set, variant print files disabled",
+  );
 if (!UNLEASH_SERVER_API_URL)
   console.warn("UNLEASH_SERVER_API_URL not set, feature flags disabled");
 if (personalWorkspaceFallback)

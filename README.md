@@ -18,7 +18,7 @@ Product documentation lives at [docs.omni.dev](https://docs.omni.dev/products/ma
    cp .env.local.template .env.local
    ```
 
-   `DATABASE_URL` is required. `AUTH_JWKS_URL` points at the identity provider's JWKS endpoint; without it, every request is anonymous. Set `AUTH_AUDIENCE` to the resource the provider mints this API's tokens for, so a token minted for another API is refused. Optional integrations (billing, events, feature flags, workspace deletion, API keys) log a warning on boot and stay disabled when their variables are unset.
+   `DATABASE_URL` is required. `AUTH_JWKS_URL` points at the identity provider's JWKS endpoint; without it, every request is anonymous. Set `AUTH_AUDIENCE` to the resource the provider mints this API's tokens for, so a token minted for another API is refused. Optional integrations (billing, events, feature flags, workspace deletion, API keys, variant print files) log a warning on boot and stay disabled when their variables are unset.
 
 2. Generate the local TLS certificate (`key.pem` and `cert.pem` in the repository root):
 
@@ -70,6 +70,19 @@ Mantle is the source of truth for a workspace's Etsy catalog. With `ETSY_API_KEY
 - `bun sync:channels <organizationId>` pushes products to their listings (price, SKU and quantity per variant; title, description, tags and materials per listing) and creates drafts, never published, for active products flagged for a channel with no listing yet
 
 `import:etsy` and `sync:channels` print the planned changes and write nothing until run with `--apply`. Providers live in `src/lib/channels`; a new channel implements `ChannelProvider` and registers in `src/lib/channels/index.ts`.
+
+## Variant Print Files (temporary)
+
+> **Temporary until Foundry.** Foundry becomes the home for model files. Once it can hold them, the files move there, each variant references a Foundry model version instead, and everything in this section is removed (see `plans/2026-12-10-matterforge-model-files-roadmap.md`, phase 1).
+
+A product variant can carry the print file (STL) it is manufactured from, stored in a private bucket (`PRINT_FILES_S3_*`, injected on Omni from the `mantle-print-files` Fractal object storage; unset disables the feature). Keys are workspace-scoped: `<organizationId>/variants/<variantId>/<sha256>.stl`.
+
+- `bun print-files:upload <organizationId> <dir> [<dir>...] [--supplier-file-ids <file.jsonl>]... [--apply]` finds every `<SKU>.stl` under each directory and gives it to every variant of the workspace with that SKU (variants sharing a SKU share the file). A later directory overrides an earlier one for the same SKU. It prints the plan and writes nothing until run with `--apply`, and is idempotent by SHA-256: unchanged files are skipped, a changed file is uploaded under a new key and the old object deleted
+- `--supplier-file-ids` reads JSON lines (`{"sku": "...", "fileId": "..."}`, later wins) and records the manufacturing supplier's file id (the Slant 3D file id) as `supplierFileId`; a new or changed file without one clears it. It is a separate column from `supplierSku`, which names the variant in the supplier's catalog and does not change with the file
+- `ProductVariant` exposes `printFileSha256`, `printFileSizeBytes`, `printFileName`, `printFileUploadedAt` (read-only) and `supplierFileId`. `GET /print-files/:variantId` streams the file to members of the variant's workspace, authenticated like GraphQL (`Authorization: Bearer <access token>` or the service key header); no token or signature ever goes in the URL. No credentials is a `401`, and another workspace's variant, or one without a file, is a `404`. The bucket is in-cluster only, so the API streams the bytes
+- Deleting a workspace deletes its print files; deleting a single variant leaves its object behind until the workspace is deleted or the files move to Foundry
+
+Follow-up to check (unverified, found while building this): crystal-api serves digital downloads as a 302 to a presigned URL, and Fractal object storage injects the in-cluster RustFS address (`s3-rustfs.fractal-system.svc.cluster.local:9000`) as the endpoint, so those redirects may point buyers at an address they cannot reach.
 
 ## Diagnostics
 

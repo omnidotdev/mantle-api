@@ -196,6 +196,26 @@ const resolveUser: ResolveUserFn<Observer, GraphQLContext> = async (ctx) => {
   }
 };
 
+/** Who a plain HTTP request is, authenticated exactly as GraphQL does it */
+export interface RequestCaller {
+  observer: Observer | null;
+  /** Workspaces the caller belongs to (`*` for a trusted service) */
+  organizationIds: string[];
+}
+
+/**
+ * Authenticate a non-GraphQL route's request with the same rules as GraphQL:
+ * the service key header, else a verified `Authorization: Bearer` access token
+ */
+export const authenticateRequest = async (
+  request: Request,
+): Promise<RequestCaller> => {
+  const ctx = { request } as GraphQLContext;
+  const observer = (await resolveUser(ctx)) ?? null;
+
+  return { observer, organizationIds: ctx.organizationIds ?? [] };
+};
+
 /**
  * Authentication plugin.
  * Uses "resolve-only" mode to allow unauthenticated queries.
