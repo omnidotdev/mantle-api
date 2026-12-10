@@ -26,6 +26,20 @@ const INHERITED_FIELDS = [
   "materials",
 ];
 
+/**
+ * Listing fields a draft takes only from the connection's or template's
+ * defaults: the package weight and size differ per design, so another
+ * listing's values would quote the wrong shipping
+ */
+const DEFAULT_ONLY_FIELDS = [
+  "itemWeight",
+  "itemWeightUnit",
+  "itemLength",
+  "itemWidth",
+  "itemHeight",
+  "itemDimensionsUnit",
+];
+
 const mostCommon = (values: unknown[]): unknown => {
   const counts = new Map<string, { value: unknown; count: number }>();
   for (const value of values) {
@@ -94,6 +108,9 @@ export const buildDraft = ({
       metadata[field] = value;
       inherited.push(field);
     }
+  }
+  for (const field of DEFAULT_ONLY_FIELDS) {
+    if (defaults[field] !== undefined) metadata[field] = defaults[field];
   }
 
   // Option ids already used on the channel, so known values keep their ids

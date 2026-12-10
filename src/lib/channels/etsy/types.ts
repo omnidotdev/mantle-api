@@ -120,6 +120,17 @@ export type EtsyLinkMetadata = {
   whenMade?: string;
   isSupply?: boolean;
   readinessStateId?: number;
+  /**
+   * Package weight and size, which a calculated shipping profile needs to
+   * create a listing. Set per design (from a listing template's channel
+   * defaults), never inherited from other listings
+   */
+  itemWeight?: number;
+  itemWeightUnit?: "oz" | "lb" | "g" | "kg";
+  itemLength?: number;
+  itemWidth?: number;
+  itemHeight?: number;
+  itemDimensionsUnit?: "in" | "ft" | "mm" | "cm" | "m";
   state?: string;
   url?: string;
   currency?: string;

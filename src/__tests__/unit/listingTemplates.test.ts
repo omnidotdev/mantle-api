@@ -250,6 +250,41 @@ describe("listing templates", () => {
   });
 
   describe("draft", () => {
+    test("takes the package weight and size from defaults, never from other listings", () => {
+      const { draft, inherited } = buildDraft({
+        product: productRow(),
+        variants: [],
+        listingDefaults: {},
+        linkMetadata: [{ itemWeight: 10, itemLength: 10 }, { itemWeight: 10, itemLength: 10 }],
+        provider: "etsy",
+        template: templateRow({
+          channelDefaults: {
+            etsy: { itemWeight: 2, itemWeightUnit: "oz", itemLength: 6, itemWidth: 4, itemHeight: 1, itemDimensionsUnit: "in" },
+          },
+        }),
+        maxTags: 13,
+      });
+
+      expect(draft.metadata).toMatchObject({
+        itemWeight: 2,
+        itemWeightUnit: "oz",
+        itemLength: 6,
+        itemWidth: 4,
+        itemHeight: 1,
+        itemDimensionsUnit: "in",
+      });
+      expect(inherited).not.toContain("itemWeight");
+
+      const untemplated = buildDraft({
+        product: productRow({ listingTemplateId: null }),
+        variants: [],
+        linkMetadata: [{ itemWeight: 10 }],
+        provider: "etsy",
+        template: null,
+      });
+      expect(untemplated.draft.metadata).not.toHaveProperty("itemWeight");
+    });
+
     test("uses the rendered copy and the template's channel defaults over the connection's", () => {
       const { draft, inherited, section, warnings } = buildDraft({
         product: productRow(),

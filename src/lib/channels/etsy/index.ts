@@ -187,6 +187,23 @@ const missingDraftFields = (metadata: Record<string, unknown>): string[] =>
     (field) => metadata[field] === undefined || metadata[field] === null,
   );
 
+/** The draft's package weight and size in Etsy's field names, where set */
+const packageFieldsOf = (
+  metadata: EtsyLinkMetadata,
+): Record<string, number | string> => {
+  const fields: Record<string, number | string | undefined> = {
+    item_weight: metadata.itemWeight,
+    item_weight_unit: metadata.itemWeightUnit,
+    item_length: metadata.itemLength,
+    item_width: metadata.itemWidth,
+    item_height: metadata.itemHeight,
+    item_dimensions_unit: metadata.itemDimensionsUnit,
+  };
+  return Object.fromEntries(
+    Object.entries(fields).filter(([, value]) => value !== undefined),
+  ) as Record<string, number | string>;
+};
+
 const createListing = async (
   auth: ChannelAuth,
   draft: ChannelListingDraft,
@@ -227,6 +244,7 @@ const createListing = async (
         ...(metadata.returnPolicyId !== undefined
           ? { return_policy_id: metadata.returnPolicyId }
           : {}),
+        ...packageFieldsOf(metadata),
         is_supply: metadata.isSupply ?? false,
         materials: metadata.materials ?? [],
         tags: toTags(draft.tags),

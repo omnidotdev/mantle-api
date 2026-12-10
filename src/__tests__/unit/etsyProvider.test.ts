@@ -218,6 +218,12 @@ describe("Etsy provider", () => {
         taxonomyId: 130,
         shippingProfileId: 195041399355,
         readinessStateId: 1402585206200,
+        itemWeight: 2,
+        itemWeightUnit: "oz",
+        itemLength: 6,
+        itemWidth: 4,
+        itemHeight: 1,
+        itemDimensionsUnit: "in",
       },
     });
 
@@ -230,6 +236,12 @@ describe("Etsy provider", () => {
       quantity: 999,
       taxonomy_id: 130,
       readiness_state_id: 1402585206200,
+      item_weight: 2,
+      item_weight_unit: "oz",
+      item_length: 6,
+      item_width: 4,
+      item_height: 1,
+      item_dimensions_unit: "in",
     });
     expect(create?.body).not.toHaveProperty("state");
     expect(seen.filter((call) => call.path.endsWith("/images") && call.method === "POST").map((c) => c.body)).toEqual([
@@ -246,6 +258,22 @@ describe("Etsy provider", () => {
     await expect(
       etsyProvider.createListing(auth, { title: "x", description: "x", tags: [], imageUrls: [], variants: [], metadata: {} }),
     ).rejects.toThrow("taxonomyId");
+  });
+
+  test("leaves the package fields out of a draft that sets none", async () => {
+    const seen = mockEtsy();
+
+    await etsyProvider.createListing(auth, {
+      title: "x",
+      description: "x",
+      tags: [],
+      imageUrls: [],
+      variants: [{ sku: "3DP-NEW", options: { color: "Black" }, price: 9.99, quantity: 1, isActive: true }],
+      metadata: { whoMade: "i_did", whenMade: "made_to_order", taxonomyId: 130, shippingProfileId: 1, readinessStateId: 1 },
+    });
+
+    const create = seen.find((call) => call.method === "POST" && call.path === `/shops/${SHOP_ID}/listings`);
+    expect(Object.keys(create?.body ?? {}).filter((key) => key.startsWith("item_"))).toEqual([]);
   });
 
   describe("token refresh", () => {
