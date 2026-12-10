@@ -1,32 +1,110 @@
 import type { SelectChannelConnection } from "lib/db/schema/channelConnection.table";
+import type { VariantOptions } from "lib/db/schema/productVariant.table";
 
-export interface ChannelListing {
-  externalId: string;
+/**
+ * What a provider needs to call its channel: the stored credentials and the
+ * shop. A full channel connection row satisfies it; a read-only run without a
+ * connection passes empty credentials
+ */
+export type ChannelAuth = Pick<
+  SelectChannelConnection,
+  "credentials" | "externalShopId"
+>;
+
+/** One sellable combination of options on a channel listing */
+export type ChannelVariant = {
+  sku: string | null;
+  options: VariantOptions;
   price: number;
   quantity: number;
+  isActive: boolean;
+};
+
+/** A listing's variants as a channel holds them */
+export type ChannelInventory = {
+  variants: ChannelVariant[];
+  /**
+   * Channel-specific inventory facts (e.g. the channel's ids for each option
+   * and value), stored on the product's external link
+   */
+  metadata: Record<string, unknown>;
+};
+
+/** A listing as a channel holds it */
+export type ChannelListing = {
+  externalId: string;
   title: string;
   description: string;
-}
+  /** Channel lifecycle state, e.g. `active` or `draft` */
+  state: string;
+  /** Lowest offered price */
+  price: number;
+  currency: string;
+  quantity: number;
+  url: string | null;
+  tags: string[];
+  imageUrls: string[];
+  /** Produced after the order, so the quantity is capacity rather than stock */
+  isMadeToOrder: boolean;
+  /**
+   * Channel-specific listing fields (search title, taxonomy, shipping
+   * profile, ...), stored on the product's external link so the product
+   * itself stays channel neutral
+   */
+  metadata: Record<string, unknown>;
+};
 
-export interface ChannelUpdate {
+/** Listing-level fields to change; omitted fields are left as they are */
+export type ChannelListingUpdate = {
   externalId: string;
-  price?: number;
-  quantity?: number;
   title?: string;
   description?: string;
-}
+  tags?: string[];
+  materials?: string[];
+};
 
-export interface ChannelProvider {
+/** A new listing to create as an unpublished draft */
+export type ChannelListingDraft = {
+  title: string;
+  description: string;
+  tags: string[];
+  imageUrls: string[];
+  variants: ChannelVariant[];
+  /** Channel-specific required fields (taxonomy, shipping profile, ...) */
+  metadata: Record<string, unknown>;
+};
+
+/**
+ * A sales channel (Etsy today). Prices are in the listing currency's major
+ * unit; inventory is read and written as a whole, every variant at once
+ */
+export type ChannelProvider = {
   name: string;
-  refreshTokenIfNeeded(
-    connection: SelectChannelConnection,
-  ): Promise<SelectChannelConnection>;
-  getListing(
-    connection: SelectChannelConnection,
+  /** Return the auth with fresh tokens, or the same object when still valid */
+  refreshTokenIfNeeded<T extends ChannelAuth>(auth: T): Promise<T>;
+  listListings(auth: ChannelAuth): Promise<ChannelListing[]>;
+  getListing(auth: ChannelAuth, externalId: string): Promise<ChannelListing>;
+  updateListing(auth: ChannelAuth, update: ChannelListingUpdate): Promise<void>;
+  getInventory(
+    auth: ChannelAuth,
     externalId: string,
-  ): Promise<ChannelListing>;
-  updateListing(
-    connection: SelectChannelConnection,
-    update: ChannelUpdate,
+  ): Promise<ChannelInventory>;
+  /**
+   * Replace the listing's inventory with `variants`. `metadata` is the
+   * product's external link metadata for this channel (or option hints for a
+   * new listing), for channel ids the variants do not carry
+   */
+  updateInventory(
+    auth: ChannelAuth,
+    externalId: string,
+    variants: ChannelVariant[],
+    metadata?: Record<string, unknown>,
   ): Promise<void>;
-}
+  /** Channel-specific fields a draft's metadata still lacks to be created */
+  missingDraftFields(metadata: Record<string, unknown>): string[];
+  /** Create the listing as a draft; never publish it */
+  createListing(
+    auth: ChannelAuth,
+    draft: ChannelListingDraft,
+  ): Promise<{ externalId: string; url: string | null }>;
+};

@@ -28,6 +28,11 @@ export const productTable = pgTable(
     supplierId: uuid("supplier_id").references(() => supplierTable.id, {
       onDelete: "set null",
     }),
+    /**
+     * How the product reaches a buyer: `stocked` (shipped from stock on hand),
+     * `dropship` (shipped by the supplier) or `made_to_order` (produced after
+     * the order, so its channel quantity is a capacity figure, not stock)
+     */
     fulfillmentType: text("fulfillment_type").default("stocked"),
     supplierSku: text("supplier_sku"),
     upc: text(),

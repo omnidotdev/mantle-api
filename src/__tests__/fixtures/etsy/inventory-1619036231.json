@@ -1,0 +1,668 @@
+{
+  "products": [
+    {
+      "sku": "3DP-FIG-DNA-FULL",
+      "is_deleted": false,
+      "offerings": [
+        {
+          "quantity": 990,
+          "is_enabled": true,
+          "is_deleted": false,
+          "price": {
+            "amount": 1399,
+            "divisor": 100,
+            "currency_code": "USD"
+          },
+          "readiness_state_id": 1402585206200
+        }
+      ],
+      "property_values": [
+        {
+          "property_id": 200,
+          "property_name": "Primary color",
+          "scale_id": null,
+          "value_ids": [
+            49928889190
+          ],
+          "values": [
+            "Black"
+          ]
+        },
+        {
+          "property_id": 513,
+          "property_name": "Type",
+          "scale_id": null,
+          "value_ids": [
+            818732821702
+          ],
+          "values": [
+            "Full Twist"
+          ]
+        }
+      ]
+    },
+    {
+      "sku": "3DP-FIG-DNA-HALF",
+      "is_deleted": false,
+      "offerings": [
+        {
+          "quantity": 990,
+          "is_enabled": true,
+          "is_deleted": false,
+          "price": {
+            "amount": 1399,
+            "divisor": 100,
+            "currency_code": "USD"
+          },
+          "readiness_state_id": 1402585206200
+        }
+      ],
+      "property_values": [
+        {
+          "property_id": 200,
+          "property_name": "Primary color",
+          "scale_id": null,
+          "value_ids": [
+            49928889190
+          ],
+          "values": [
+            "Black"
+          ]
+        },
+        {
+          "property_id": 513,
+          "property_name": "Type",
+          "scale_id": null,
+          "value_ids": [
+            263119114906
+          ],
+          "values": [
+            "Half Twist"
+          ]
+        }
+      ]
+    },
+    {
+      "sku": "3DP-FIG-DNA-FULL",
+      "is_deleted": false,
+      "offerings": [
+        {
+          "quantity": 990,
+          "is_enabled": true,
+          "is_deleted": false,
+          "price": {
+            "amount": 1399,
+            "divisor": 100,
+            "currency_code": "USD"
+          },
+          "readiness_state_id": 1402585206200
+        }
+      ],
+      "property_values": [
+        {
+          "property_id": 200,
+          "property_name": "Primary color",
+          "scale_id": null,
+          "value_ids": [
+            49974750696
+          ],
+          "values": [
+            "White"
+          ]
+        },
+        {
+          "property_id": 513,
+          "property_name": "Type",
+          "scale_id": null,
+          "value_ids": [
+            818732821702
+          ],
+          "values": [
+            "Full Twist"
+          ]
+        }
+      ]
+    },
+    {
+      "sku": "3DP-FIG-DNA-HALF",
+      "is_deleted": false,
+      "offerings": [
+        {
+          "quantity": 990,
+          "is_enabled": true,
+          "is_deleted": false,
+          "price": {
+            "amount": 1399,
+            "divisor": 100,
+            "currency_code": "USD"
+          },
+          "readiness_state_id": 1402585206200
+        }
+      ],
+      "property_values": [
+        {
+          "property_id": 200,
+          "property_name": "Primary color",
+          "scale_id": null,
+          "value_ids": [
+            49974750696
+          ],
+          "values": [
+            "White"
+          ]
+        },
+        {
+          "property_id": 513,
+          "property_name": "Type",
+          "scale_id": null,
+          "value_ids": [
+            263119114906
+          ],
+          "values": [
+            "Half Twist"
+          ]
+        }
+      ]
+    },
+    {
+      "sku": "3DP-FIG-DNA-FULL",
+      "is_deleted": false,
+      "offerings": [
+        {
+          "quantity": 990,
+          "is_enabled": false,
+          "is_deleted": false,
+          "price": {
+            "amount": 1399,
+            "divisor": 100,
+            "currency_code": "USD"
+          },
+          "readiness_state_id": 1402585206200
+        }
+      ],
+      "property_values": [
+        {
+          "property_id": 200,
+          "property_name": "Primary color",
+          "scale_id": null,
+          "value_ids": [
+            49928889202
+          ],
+          "values": [
+            "Orange"
+          ]
+        },
+        {
+          "property_id": 513,
+          "property_name": "Type",
+          "scale_id": null,
+          "value_ids": [
+            818732821702
+          ],
+          "values": [
+            "Full Twist"
+          ]
+        }
+      ]
+    },
+    {
+      "sku": "3DP-FIG-DNA-HALF",
+      "is_deleted": false,
+      "offerings": [
+        {
+          "quantity": 990,
+          "is_enabled": false,
+          "is_deleted": false,
+          "price": {
+            "amount": 1399,
+            "divisor": 100,
+            "currency_code": "USD"
+          },
+          "readiness_state_id": 1402585206200
+        }
+      ],
+      "property_values": [
+        {
+          "property_id": 200,
+          "property_name": "Primary color",
+          "scale_id": null,
+          "value_ids": [
+            49928889202
+          ],
+          "values": [
+            "Orange"
+          ]
+        },
+        {
+          "property_id": 513,
+          "property_name": "Type",
+          "scale_id": null,
+          "value_ids": [
+            263119114906
+          ],
+          "values": [
+            "Half Twist"
+          ]
+        }
+      ]
+    },
+    {
+      "sku": "3DP-FIG-DNA-FULL",
+      "is_deleted": false,
+      "offerings": [
+        {
+          "quantity": 990,
+          "is_enabled": false,
+          "is_deleted": false,
+          "price": {
+            "amount": 1399,
+            "divisor": 100,
+            "currency_code": "USD"
+          },
+          "readiness_state_id": 1402585206200
+        }
+      ],
+      "property_values": [
+        {
+          "property_id": 200,
+          "property_name": "Primary color",
+          "scale_id": null,
+          "value_ids": [
+            52041479605
+          ],
+          "values": [
+            "Yellow"
+          ]
+        },
+        {
+          "property_id": 513,
+          "property_name": "Type",
+          "scale_id": null,
+          "value_ids": [
+            818732821702
+          ],
+          "values": [
+            "Full Twist"
+          ]
+        }
+      ]
+    },
+    {
+      "sku": "3DP-FIG-DNA-HALF",
+      "is_deleted": false,
+      "offerings": [
+        {
+          "quantity": 990,
+          "is_enabled": false,
+          "is_deleted": false,
+          "price": {
+            "amount": 1399,
+            "divisor": 100,
+            "currency_code": "USD"
+          },
+          "readiness_state_id": 1402585206200
+        }
+      ],
+      "property_values": [
+        {
+          "property_id": 200,
+          "property_name": "Primary color",
+          "scale_id": null,
+          "value_ids": [
+            52041479605
+          ],
+          "values": [
+            "Yellow"
+          ]
+        },
+        {
+          "property_id": 513,
+          "property_name": "Type",
+          "scale_id": null,
+          "value_ids": [
+            263119114906
+          ],
+          "values": [
+            "Half Twist"
+          ]
+        }
+      ]
+    },
+    {
+      "sku": "3DP-FIG-DNA-FULL",
+      "is_deleted": false,
+      "offerings": [
+        {
+          "quantity": 990,
+          "is_enabled": false,
+          "is_deleted": false,
+          "price": {
+            "amount": 1399,
+            "divisor": 100,
+            "currency_code": "USD"
+          },
+          "readiness_state_id": 1402585206200
+        }
+      ],
+      "property_values": [
+        {
+          "property_id": 200,
+          "property_name": "Primary color",
+          "scale_id": null,
+          "value_ids": [
+            52041479599
+          ],
+          "values": [
+            "Red"
+          ]
+        },
+        {
+          "property_id": 513,
+          "property_name": "Type",
+          "scale_id": null,
+          "value_ids": [
+            818732821702
+          ],
+          "values": [
+            "Full Twist"
+          ]
+        }
+      ]
+    },
+    {
+      "sku": "3DP-FIG-DNA-HALF",
+      "is_deleted": false,
+      "offerings": [
+        {
+          "quantity": 990,
+          "is_enabled": false,
+          "is_deleted": false,
+          "price": {
+            "amount": 1399,
+            "divisor": 100,
+            "currency_code": "USD"
+          },
+          "readiness_state_id": 1402585206200
+        }
+      ],
+      "property_values": [
+        {
+          "property_id": 200,
+          "property_name": "Primary color",
+          "scale_id": null,
+          "value_ids": [
+            52041479599
+          ],
+          "values": [
+            "Red"
+          ]
+        },
+        {
+          "property_id": 513,
+          "property_name": "Type",
+          "scale_id": null,
+          "value_ids": [
+            263119114906
+          ],
+          "values": [
+            "Half Twist"
+          ]
+        }
+      ]
+    },
+    {
+      "sku": "3DP-FIG-DNA-FULL",
+      "is_deleted": false,
+      "offerings": [
+        {
+          "quantity": 990,
+          "is_enabled": false,
+          "is_deleted": false,
+          "price": {
+            "amount": 1399,
+            "divisor": 100,
+            "currency_code": "USD"
+          },
+          "readiness_state_id": 1402585206200
+        }
+      ],
+      "property_values": [
+        {
+          "property_id": 200,
+          "property_name": "Primary color",
+          "scale_id": null,
+          "value_ids": [
+            49974750690
+          ],
+          "values": [
+            "Purple"
+          ]
+        },
+        {
+          "property_id": 513,
+          "property_name": "Type",
+          "scale_id": null,
+          "value_ids": [
+            818732821702
+          ],
+          "values": [
+            "Full Twist"
+          ]
+        }
+      ]
+    },
+    {
+      "sku": "3DP-FIG-DNA-HALF",
+      "is_deleted": false,
+      "offerings": [
+        {
+          "quantity": 990,
+          "is_enabled": false,
+          "is_deleted": false,
+          "price": {
+            "amount": 1399,
+            "divisor": 100,
+            "currency_code": "USD"
+          },
+          "readiness_state_id": 1402585206200
+        }
+      ],
+      "property_values": [
+        {
+          "property_id": 200,
+          "property_name": "Primary color",
+          "scale_id": null,
+          "value_ids": [
+            49974750690
+          ],
+          "values": [
+            "Purple"
+          ]
+        },
+        {
+          "property_id": 513,
+          "property_name": "Type",
+          "scale_id": null,
+          "value_ids": [
+            263119114906
+          ],
+          "values": [
+            "Half Twist"
+          ]
+        }
+      ]
+    },
+    {
+      "sku": "3DP-FIG-DNA-FULL",
+      "is_deleted": false,
+      "offerings": [
+        {
+          "quantity": 990,
+          "is_enabled": false,
+          "is_deleted": false,
+          "price": {
+            "amount": 1399,
+            "divisor": 100,
+            "currency_code": "USD"
+          },
+          "readiness_state_id": 1402585206200
+        }
+      ],
+      "property_values": [
+        {
+          "property_id": 200,
+          "property_name": "Primary color",
+          "scale_id": null,
+          "value_ids": [
+            52041479593
+          ],
+          "values": [
+            "Pink"
+          ]
+        },
+        {
+          "property_id": 513,
+          "property_name": "Type",
+          "scale_id": null,
+          "value_ids": [
+            818732821702
+          ],
+          "values": [
+            "Full Twist"
+          ]
+        }
+      ]
+    },
+    {
+      "sku": "3DP-FIG-DNA-HALF",
+      "is_deleted": false,
+      "offerings": [
+        {
+          "quantity": 990,
+          "is_enabled": false,
+          "is_deleted": false,
+          "price": {
+            "amount": 1399,
+            "divisor": 100,
+            "currency_code": "USD"
+          },
+          "readiness_state_id": 1402585206200
+        }
+      ],
+      "property_values": [
+        {
+          "property_id": 200,
+          "property_name": "Primary color",
+          "scale_id": null,
+          "value_ids": [
+            52041479593
+          ],
+          "values": [
+            "Pink"
+          ]
+        },
+        {
+          "property_id": 513,
+          "property_name": "Type",
+          "scale_id": null,
+          "value_ids": [
+            263119114906
+          ],
+          "values": [
+            "Half Twist"
+          ]
+        }
+      ]
+    },
+    {
+      "sku": "3DP-FIG-DNA-FULL",
+      "is_deleted": false,
+      "offerings": [
+        {
+          "quantity": 990,
+          "is_enabled": false,
+          "is_deleted": false,
+          "price": {
+            "amount": 1399,
+            "divisor": 100,
+            "currency_code": "USD"
+          },
+          "readiness_state_id": 1402585206200
+        }
+      ],
+      "property_values": [
+        {
+          "property_id": 200,
+          "property_name": "Primary color",
+          "scale_id": null,
+          "value_ids": [
+            49974750678
+          ],
+          "values": [
+            "Green"
+          ]
+        },
+        {
+          "property_id": 513,
+          "property_name": "Type",
+          "scale_id": null,
+          "value_ids": [
+            818732821702
+          ],
+          "values": [
+            "Full Twist"
+          ]
+        }
+      ]
+    },
+    {
+      "sku": "3DP-FIG-DNA-HALF",
+      "is_deleted": false,
+      "offerings": [
+        {
+          "quantity": 990,
+          "is_enabled": false,
+          "is_deleted": false,
+          "price": {
+            "amount": 1399,
+            "divisor": 100,
+            "currency_code": "USD"
+          },
+          "readiness_state_id": 1402585206200
+        }
+      ],
+      "property_values": [
+        {
+          "property_id": 200,
+          "property_name": "Primary color",
+          "scale_id": null,
+          "value_ids": [
+            49974750678
+          ],
+          "values": [
+            "Green"
+          ]
+        },
+        {
+          "property_id": 513,
+          "property_name": "Type",
+          "scale_id": null,
+          "value_ids": [
+            263119114906
+          ],
+          "values": [
+            "Half Twist"
+          ]
+        }
+      ]
+    }
+  ],
+  "price_on_property": [
+    513
+  ],
+  "quantity_on_property": [],
+  "sku_on_property": [
+    513
+  ],
+  "readiness_state_on_property": []
+}

@@ -1,17 +1,15 @@
-import type { ChannelProvider } from "./types";
-
-const providers = new Map<string, ChannelProvider>();
-
-function registerProvider(provider: ChannelProvider) {
-  providers.set(provider.name, provider);
-}
-
-export function getProvider(name: string): ChannelProvider | undefined {
-  return providers.get(name);
-}
-
-export type { ChannelProvider } from "./types";
-
 import etsyProvider from "./etsy";
 
-registerProvider(etsyProvider);
+import type { ChannelProvider } from "./types";
+
+/**
+ * Registered sales channel providers by name (the `provider` of a channel
+ * connection and of a product's external link). A new channel implements
+ * ChannelProvider and registers here
+ */
+const providers = new Map<string, ChannelProvider>([
+  [etsyProvider.name, etsyProvider],
+]);
+
+export const getProvider = (name: string): ChannelProvider | undefined =>
+  providers.get(name);
