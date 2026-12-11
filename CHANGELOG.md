@@ -1,5 +1,27 @@
 # @omnidotdev/mantle-api
 
+## 0.3.0
+
+### Minor Changes
+
+- [#73](https://github.com/omnidotdev/mantle-api/pull/73) [`b395eb7`](https://github.com/omnidotdev/mantle-api/commit/b395eb735e56bd43ddbbd26f6b894c7e52e48101) Thanks [@coopbri](https://github.com/coopbri)! - Workspaces can share listing copy across similar products with listing templates. A template holds a description with `{{placeholders}}` (the product's name, its own intro, and any field the product sets in `templateFields`), tags, optional materials, and per-channel defaults such as the Etsy taxonomy, shipping profile, and shop section. Products pick a template with `listingTemplateId` and gain their own channel-agnostic `tags`; `renderedListingDescription` on a product returns its full copy.
+
+  `bun sync:channels` pushes each templated product's rendered description, tags (the product's first, capped to Etsy's 13 with a warning naming any dropped), and the template's materials, and moves the listing into the template's shop section, so changing a template and syncing updates every listing that uses it. New drafts take the template's channel defaults over the connection's. A product that leaves a placeholder unfilled fails on its own instead of shipping a listing with a hole, and `bun import:etsy` no longer overwrites a templated product's description with the channel copy. A missing Etsy shop section is created on `--apply` when the connection allows it; connecting Etsy now asks for the `shops_w` scope, so connections made earlier need `bun channel:connect` again to create sections.
+
+- [#75](https://github.com/omnidotdev/mantle-api/pull/75) [`9379e1e`](https://github.com/omnidotdev/mantle-api/commit/9379e1e2af876af869cd418c7c4aa8c0366834f6) Thanks [@coopbri](https://github.com/coopbri)! - Contacts can record who referred them. A person's `referredBy` points at another contact in the same workspace, and `peopleByReferredById` lists the contacts they brought in. Deleting the referrer keeps the referred contact and clears the link, and a contact cannot refer themselves.
+
+- [#70](https://github.com/omnidotdev/mantle-api/pull/70) [`d7fb475`](https://github.com/omnidotdev/mantle-api/commit/d7fb4752864b4243c3f30d1247b59092b4ea3f94) Thanks [@coopbri](https://github.com/coopbri)! - Products can have variants: each combination of options (such as color and size) gets its own SKU, price, cost, quantity, and active state. A variant without its own price or cost uses the product's, so changing the product price moves every variant that follows it. Products also take a new `made_to_order` fulfillment type alongside `stocked` and `dropship`.
+
+  Etsy sync now works at the variant level and makes Mantle the source of truth for the catalog. `bun import:etsy` pulls Etsy listings and their inventory into Mantle (real SKUs, sizes, and colors as variants, and Etsy-only listing fields such as the search title, tags, and shipping profile kept on the listing link), and `bun sync:channels` pushes prices, SKUs, quantities, titles, descriptions, and tags back to Etsy and creates listings for new products as unpublished drafts. Both show the planned changes as a dry run first and write only with `--apply`. Etsy calls now send the full API key Etsy requires, connecting a channel no longer prints its tokens when saving fails, and Etsy's rate limit is retried instead of failing the run.
+
+- [#71](https://github.com/omnidotdev/mantle-api/pull/71) [`32bf84e`](https://github.com/omnidotdev/mantle-api/commit/32bf84ecf2e80b15a2a2ffa50e46160a4a8d84ac) Thanks [@coopbri](https://github.com/coopbri)! - Product variants can carry the print file (STL) they are manufactured from. `bun print-files:upload <organizationId> <dir>` matches files named `<SKU>.stl` to variants by SKU, uploads them to private object storage, and records each file's SHA-256, size, name and upload time; it is a dry run unless given `--apply`, and running it again only uploads files that changed. Variants also get a `supplierFileId` for the manufacturing supplier's copy of the file (such as the Slant 3D file id), which the script can fill from `--supplier-file-ids` and clears whenever the file changes. Workspace members read the new fields on `ProductVariant` and download the file from `GET /print-files/:variantId` with their access token in the `Authorization` header. A deleted workspace's print files are deleted with it.
+
+  This is temporary until Foundry, which becomes the home for model files: the files will move there and variants will reference a Foundry model version instead (see plans/2026-12-10-matterforge-model-files-roadmap.md).
+
+### Patch Changes
+
+- [#74](https://github.com/omnidotdev/mantle-api/pull/74) [`9601318`](https://github.com/omnidotdev/mantle-api/commit/9601318704e0b6d9cf21f0f1463e5630102cc833) Thanks [@coopbri](https://github.com/coopbri)! - New Etsy drafts can now use shops with calculated shipping. Set the package weight and size in a listing template's Etsy channel defaults (`itemWeight`, `itemWeightUnit`, `itemLength`, `itemWidth`, `itemHeight`, `itemDimensionsUnit`) or the connection's listing defaults, and `bun sync:channels` sends them when it creates the draft. They are never copied from other listings, since package sizes differ per design.
+
 ## 0.2.0
 
 ### Minor Changes
