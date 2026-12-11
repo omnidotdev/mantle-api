@@ -1,15 +1,19 @@
+import { sql } from "drizzle-orm";
 import {
   boolean,
+  check,
   index,
   jsonb,
   pgTable,
   text,
   uniqueIndex,
+  uuid,
 } from "drizzle-orm/pg-core";
 
 import { generateDefaultDate, generateDefaultId } from "lib/db/util";
 
 import type { InferInsertModel, InferSelectModel } from "drizzle-orm";
+import type { AnyPgColumn } from "drizzle-orm/pg-core";
 
 export const personTable = pgTable(
   "person",
@@ -26,6 +30,11 @@ export const personTable = pgTable(
     avatarUrl: text("avatar_url"),
     tags: text().array(),
     notes: text(),
+    /** The contact who referred this one, so the network can show where clients come from */
+    referredById: uuid("referred_by_id").references(
+      (): AnyPgColumn => personTable.id,
+      { onDelete: "set null" },
+    ),
     /** Values of the workspace's custom fields, keyed by field id */
     customFields: jsonb("custom_fields")
       .$type<Record<string, unknown>>()
@@ -38,6 +47,11 @@ export const personTable = pgTable(
     uniqueIndex().on(table.id),
     index("person_organization_id_idx").on(table.organizationId),
     index("person_emails_idx").on(table.emails),
+    index("person_referred_by_id_idx").on(table.referredById),
+    check(
+      "person_referred_by_not_self_check",
+      sql`${table.referredById} is null or ${table.referredById} <> ${table.id}`,
+    ),
   ],
 );
 

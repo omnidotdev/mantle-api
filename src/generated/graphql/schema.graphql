@@ -238,6 +238,10 @@ type Person implements Node {
   internal: Boolean!
   emailConsent: Boolean!
   customFields: JSON!
+  referredById: UUID
+
+  """Reads a single `Person` that is related to this `Person`."""
+  referredBy: Person
 
   """Reads and enables pagination through a set of `CompanyMember`."""
   companyMembers(
@@ -272,6 +276,40 @@ type Person implements Node {
     """The method to use when ordering `CompanyMember`."""
     orderBy: [CompanyMemberOrderBy!] = [PRIMARY_KEY_ASC]
   ): CompanyMemberConnection!
+
+  """Reads and enables pagination through a set of `Person`."""
+  peopleByReferredById(
+    """Only read the first `n` values of the set."""
+    first: Int
+
+    """Only read the last `n` values of the set."""
+    last: Int
+
+    """
+    Skip the first `n` values from our `after` cursor, an alternative to cursor
+    based pagination. May not be used with `last`.
+    """
+    offset: Int
+
+    """Read all values in the set before (above) this cursor."""
+    before: Cursor
+
+    """Read all values in the set after (below) this cursor."""
+    after: Cursor
+
+    """
+    A condition to be used in determining which values should be returned by the collection.
+    """
+    condition: PersonCondition
+
+    """
+    A filter to be used in determining which values should be returned by the collection.
+    """
+    filter: PersonFilter
+
+    """The method to use when ordering `Person`."""
+    orderBy: [PersonOrderBy!] = [PRIMARY_KEY_ASC]
+  ): PersonConnection!
 
   """Reads and enables pagination through a set of `PersonExternalLink`."""
   personExternalLinks(
@@ -1158,11 +1196,20 @@ input PersonFilter {
   """Filter by the object’s `emails` field."""
   emails: StringListFilter
 
+  """Filter by the object’s `referredById` field."""
+  referredById: UUIDFilter
+
   """Filter by the object’s `companyMembers` relation."""
   companyMembers: PersonToManyCompanyMemberFilter
 
   """Some related `companyMembers` exist."""
   companyMembersExist: Boolean
+
+  """Filter by the object’s `peopleByReferredById` relation."""
+  peopleByReferredById: PersonToManyPersonFilter
+
+  """Some related `peopleByReferredById` exist."""
+  peopleByReferredByIdExist: Boolean
 
   """Filter by the object’s `personExternalLinks` relation."""
   personExternalLinks: PersonToManyPersonExternalLinkFilter
@@ -1175,6 +1222,12 @@ input PersonFilter {
 
   """Some related `emailRecipients` exist."""
   emailRecipientsExist: Boolean
+
+  """Filter by the object’s `referredBy` relation."""
+  referredBy: PersonFilter
+
+  """A related `referredBy` exists."""
+  referredByExists: Boolean
 
   """Checks for all expressions in this list."""
   and: [PersonFilter!]
@@ -1267,6 +1320,26 @@ input PersonToManyCompanyMemberFilter {
   No related `CompanyMember` matches the filter criteria. All fields are combined with a logical ‘and.’
   """
   none: CompanyMemberFilter
+}
+
+"""
+A filter to be used against many `Person` object types. All fields are combined with a logical ‘and.’
+"""
+input PersonToManyPersonFilter {
+  """
+  Every related `Person` matches the filter criteria. All fields are combined with a logical ‘and.’
+  """
+  every: PersonFilter
+
+  """
+  Some related `Person` matches the filter criteria. All fields are combined with a logical ‘and.’
+  """
+  some: PersonFilter
+
+  """
+  No related `Person` matches the filter criteria. All fields are combined with a logical ‘and.’
+  """
+  none: PersonFilter
 }
 
 """
@@ -1602,6 +1675,74 @@ enum CompanyMemberOrderBy {
   PERSON_ID_DESC
 }
 
+"""A connection to a list of `Person` values."""
+type PersonConnection {
+  """A list of `Person` objects."""
+  nodes: [Person]!
+
+  """
+  A list of edges which contains the `Person` and cursor to aid in pagination.
+  """
+  edges: [PersonEdge]!
+
+  """Information to aid in pagination."""
+  pageInfo: PageInfo!
+
+  """The count of *all* `Person` you could get from the connection."""
+  totalCount: Int!
+}
+
+"""A `Person` edge in the connection."""
+type PersonEdge {
+  """A cursor for use in pagination."""
+  cursor: Cursor
+
+  """The `Person` at the end of the edge."""
+  node: Person
+}
+
+"""Information about pagination in a connection."""
+type PageInfo {
+  """When paginating forwards, are there more items?"""
+  hasNextPage: Boolean!
+
+  """When paginating backwards, are there more items?"""
+  hasPreviousPage: Boolean!
+
+  """When paginating backwards, the cursor to continue."""
+  startCursor: Cursor
+
+  """When paginating forwards, the cursor to continue."""
+  endCursor: Cursor
+}
+
+"""
+A condition to be used against `Person` object types. All fields are tested for equality and combined with a logical ‘and.’
+"""
+input PersonCondition {
+  """Checks for equality with the object’s `rowId` field."""
+  rowId: UUID
+
+  """Checks for equality with the object’s `organizationId` field."""
+  organizationId: String
+
+  """Checks for equality with the object’s `referredById` field."""
+  referredById: UUID
+}
+
+"""Methods to use when ordering `Person`."""
+enum PersonOrderBy {
+  NATURAL
+  PRIMARY_KEY_ASC
+  PRIMARY_KEY_DESC
+  ROW_ID_ASC
+  ROW_ID_DESC
+  ORGANIZATION_ID_ASC
+  ORGANIZATION_ID_DESC
+  REFERRED_BY_ID_ASC
+  REFERRED_BY_ID_DESC
+}
+
 """A connection to a list of `PersonExternalLink` values."""
 type PersonExternalLinkConnection {
   """A list of `PersonExternalLink` objects."""
@@ -1644,21 +1785,6 @@ type PersonExternalLinkEdge {
 
   """The `PersonExternalLink` at the end of the edge."""
   node: PersonExternalLink
-}
-
-"""Information about pagination in a connection."""
-type PageInfo {
-  """When paginating forwards, are there more items?"""
-  hasNextPage: Boolean!
-
-  """When paginating backwards, are there more items?"""
-  hasPreviousPage: Boolean!
-
-  """When paginating backwards, the cursor to continue."""
-  startCursor: Cursor
-
-  """When paginating forwards, the cursor to continue."""
-  endCursor: Cursor
 }
 
 """
@@ -3695,54 +3821,6 @@ enum OrganizationSettingOrderBy {
   ORGANIZATION_ID_DESC
 }
 
-"""A connection to a list of `Person` values."""
-type PersonConnection {
-  """A list of `Person` objects."""
-  nodes: [Person]!
-
-  """
-  A list of edges which contains the `Person` and cursor to aid in pagination.
-  """
-  edges: [PersonEdge]!
-
-  """Information to aid in pagination."""
-  pageInfo: PageInfo!
-
-  """The count of *all* `Person` you could get from the connection."""
-  totalCount: Int!
-}
-
-"""A `Person` edge in the connection."""
-type PersonEdge {
-  """A cursor for use in pagination."""
-  cursor: Cursor
-
-  """The `Person` at the end of the edge."""
-  node: Person
-}
-
-"""
-A condition to be used against `Person` object types. All fields are tested for equality and combined with a logical ‘and.’
-"""
-input PersonCondition {
-  """Checks for equality with the object’s `rowId` field."""
-  rowId: UUID
-
-  """Checks for equality with the object’s `organizationId` field."""
-  organizationId: String
-}
-
-"""Methods to use when ordering `Person`."""
-enum PersonOrderBy {
-  NATURAL
-  PRIMARY_KEY_ASC
-  PRIMARY_KEY_DESC
-  ROW_ID_ASC
-  ROW_ID_DESC
-  ORGANIZATION_ID_ASC
-  ORGANIZATION_ID_DESC
-}
-
 """A connection to a list of `SavedView` values."""
 type SavedViewConnection {
   """A list of `SavedView` objects."""
@@ -4536,6 +4614,7 @@ input PersonInput {
   internal: Boolean
   emailConsent: Boolean
   customFields: JSON
+  referredById: UUID
 }
 
 """The output of our create `PersonExternalLink` mutation."""
@@ -5729,6 +5808,7 @@ input PersonPatch {
   internal: Boolean
   emailConsent: Boolean
   customFields: JSON
+  referredById: UUID
 }
 
 """The output of our update `PersonExternalLink` mutation."""
