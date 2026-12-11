@@ -122,6 +122,27 @@ describe("print file upload planning", () => {
     expect(plan.unmatchedFiles.map((f) => f.sku)).toEqual(["3DP-NONE"]);
   });
 
+  test("a per-color SKU gets the file named for its design", () => {
+    const plan = planPrintFileUploads({
+      files: new Map([
+        ["3DP-FIG-FOX-S", file("3DP-FIG-FOX-S")],
+        ["3DP-FIG-FOX", file("3DP-FIG-FOX", SHA_B)],
+      ]),
+      variants: [
+        variant({ id: "small-red", sku: "3DP-FIG-FOX-S-RED" }),
+        variant({ id: "medium-red", sku: "3DP-FIG-FOX-M-RED" }),
+        variant({ id: "near-miss", sku: "3DP-FIG-FOXGLOVE-RED" }),
+      ],
+    });
+
+    // The most specific file wins: the small fox's own file, not the design's
+    expect(plan.variants.map((p) => [p.variant.id, p.file.sku])).toEqual([
+      ["small-red", "3DP-FIG-FOX-S"],
+      ["medium-red", "3DP-FIG-FOX"],
+    ]);
+    expect(plan.unmatchedFiles).toEqual([]);
+  });
+
   test("the SHA-256 decides between unchanged and replace", () => {
     const files = new Map([["3DP-WALL-BEE", file("3DP-WALL-BEE", SHA_A)]]);
     const same = planPrintFileUploads({
