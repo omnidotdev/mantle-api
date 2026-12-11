@@ -142,7 +142,8 @@ describe("channel sync", () => {
       expect(plan.product).toMatchObject({
         organizationId: ORG,
         name: "Low-Poly Fox Sitting Desktop Figurine Statue",
-        sku: null,
+        // The sizes' SKUs share the design's parent SKU
+        sku: "3DP-FIG-FOX",
         unitPrice: "8.99",
         retailPrice: "8.99",
         currentQuantity: 999,
@@ -218,7 +219,7 @@ describe("channel sync", () => {
       expect(plan.action).toBe("update");
       expect(Object.fromEntries(plan.productChanges.map((c) => [c.field, c.to]))).toEqual({
         name: "DNA Double Helix Decoration",
-        sku: null,
+        sku: "3DP-FIG-DNA",
         currentQuantity: 990,
         fulfillmentType: "made_to_order",
       });
@@ -254,6 +255,37 @@ describe("channel sync", () => {
       expect(update).toMatchObject({ options: { color: "Black" }, values: { quantity: 999 } });
       expect(update?.kind === "update" && update.values).not.toHaveProperty("costPrice");
       expect(plan.variants.find((v) => v.kind === "orphaned")).toMatchObject({ id: "extra" });
+    });
+
+    test("keeps the design's parent SKU when every color has its own SKU", async () => {
+      const data = await fetchEtsy(HUMMINGBIRD);
+      const perColor = {
+        ...data,
+        inventory: {
+          ...data.inventory,
+          variants: data.inventory.variants.map((v) => ({
+            ...v,
+            sku: `3DP-WALL-HUMBRD-${v.options.color!.slice(0, 3).toUpperCase()}`,
+          })),
+        },
+      };
+
+      const plan = reconcile(HUMMINGBIRD, perColor);
+
+      expect(plan.product.sku).toBe("3DP-WALL-HUMBRD");
+    });
+
+    test("leaves the parent SKU unset when variants share no design code", async () => {
+      const data = await fetchEtsy(HUMMINGBIRD);
+      const unrelated = {
+        ...data,
+        inventory: {
+          ...data.inventory,
+          variants: data.inventory.variants.map((v, i) => ({ ...v, sku: i === 0 ? "3DP-A" : "3DP-B" })),
+        },
+      };
+
+      expect(reconcile(HUMMINGBIRD, unrelated).product.sku).toBeNull();
     });
 
     test("leaves a SKU another product holds unset, with a warning", async () => {
