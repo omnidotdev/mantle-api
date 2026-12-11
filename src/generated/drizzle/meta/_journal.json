@@ -295,6 +295,13 @@
       "when": 1796888593796,
       "tag": "0041_omniscient_silver_fox",
       "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "7",
+      "when": 1796959421805,
+      "tag": "0042_magical_rattler",
+      "breakpoints": true
     }
   ]
 }

@@ -103,6 +103,7 @@ const REFERENCES: Record<string, string> = {
   personId: "person",
   productId: "product",
   quoteId: "quote",
+  referredById: "person",
   supplierId: "supplier",
 };
 
