@@ -29,6 +29,7 @@
     "graphql:generate": "GRAPHILE_ENV=development bun run --env-file .env.local src/scripts/generateGraphqlSchema.ts",
     "channel:connect": "bun --env-file .env.local src/scripts/channel-connect.ts",
     "sync:channels": "bun --env-file .env.local src/scripts/sync-channels.ts",
+    "sync:orders": "bun --env-file .env.local src/scripts/sync-orders.ts",
     "import:catalog": "bun --env-file .env.local src/scripts/import-catalog.ts",
     "import:etsy": "bun --env-file .env.local src/scripts/import-etsy.ts",
     "print-files:upload": "bun --env-file .env.local src/scripts/upload-print-files.ts",

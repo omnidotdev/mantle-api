@@ -34,6 +34,14 @@ import { jsonPgSmartTags } from "postgraphile/utils";
  * API keys are read-only (`-insert -update -delete`): createApiKey and
  * revokeApiKey are the only writes, owner or admin only, and `key_hash` is
  * hidden so no caller ever reads it back
+ *
+ * Channel orders and their lines are read-only (`-insert -update -delete`):
+ * the order sync (lib/channels/orders) and markOrderShipped are the only
+ * writes. An order's link to its channel connection is hidden (`-*`), so a
+ * member never reaches the admin-only connection through an order (or
+ * filters orders by it). An order's shipping address can be neither filtered
+ * nor sorted on, so no member can probe it; ShippingAddressGuardPlugin serves
+ * its value to trusted services and workspace owners and admins only
  */
 const HIDDEN = { behavior: "-*" } as const;
 const CREATE_ONLY = { behavior: "-attribute:update" } as const;
@@ -41,6 +49,9 @@ const APPEND_ONLY = { behavior: "-insert -update -delete" } as const;
 const READ_ONLY = { behavior: "-insert -update -delete" } as const;
 const SERVER_ONLY = {
   behavior: "-attribute:insert -attribute:update",
+} as const;
+const UNSEARCHABLE = {
+  behavior: "-attribute:filterBy -attribute:orderBy",
 } as const;
 
 /**
@@ -66,6 +77,7 @@ const RECIPIENT_SERVER_COLUMNS = [
 /** Tables with their own workspace column */
 const WORKSPACE_TABLES = [
   "channel_connection",
+  "channel_order",
   "company",
   "credit_transaction",
   "custom_field",
@@ -91,6 +103,8 @@ const HideInternalDataPlugin = jsonPgSmartTags(
         entitlement_snapshot: { tags: HIDDEN },
         credit_transaction: { tags: APPEND_ONLY },
         api_key: { tags: READ_ONLY },
+        channel_order: { tags: READ_ONLY },
+        channel_order_line: { tags: READ_ONLY },
         email_recipient: { tags: { behavior: "-insert" } },
       },
       attribute: {
@@ -102,6 +116,7 @@ const HideInternalDataPlugin = jsonPgSmartTags(
         ),
         "channel_connection.credentials": { tags: HIDDEN },
         "api_key.key_hash": { tags: HIDDEN },
+        "channel_order.shipping_address": { tags: UNSEARCHABLE },
         "custom_field.entity": { tags: CREATE_ONLY },
         "custom_field.type": { tags: CREATE_ONLY },
         "inventory_adjustment.product_id": { tags: CREATE_ONLY },
@@ -115,6 +130,11 @@ const HideInternalDataPlugin = jsonPgSmartTags(
             { tags: SERVER_ONLY },
           ]),
         ),
+      },
+      constraint: {
+        "channel_order.channel_order_connection_id_channel_connection_id_fk": {
+          tags: HIDDEN,
+        },
       },
     },
   },

@@ -302,6 +302,13 @@
       "when": 1796959421805,
       "tag": "0042_magical_rattler",
       "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "7",
+      "when": 1797049667834,
+      "tag": "0043_handy_speed",
+      "breakpoints": true
     }
   ]
 }

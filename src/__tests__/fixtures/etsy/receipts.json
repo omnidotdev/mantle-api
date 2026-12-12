@@ -1,0 +1,73 @@
+{
+  "count": 2,
+  "results": [
+    {
+      "receipt_id": 3456789012,
+      "receipt_type": 0,
+      "status": "Paid",
+      "is_paid": true,
+      "is_shipped": false,
+      "created_timestamp": 1765400000,
+      "updated_timestamp": 1765400100,
+      "name": "Test Buyer",
+      "first_line": "100 Example St",
+      "second_line": "Apt 4",
+      "city": "Minneapolis",
+      "state": "MN",
+      "zip": "55401",
+      "country_iso": "US",
+      "formatted_address": "Test Buyer\n100 Example St\nApt 4\nMinneapolis, MN 55401\nUnited States",
+      "buyer_email": "buyer@example.com",
+      "grandtotal": { "amount": 1798, "divisor": 100, "currency_code": "USD" },
+      "shipments": [],
+      "transactions": [
+        {
+          "transaction_id": 4100000001,
+          "title": "Fox keychain, black",
+          "sku": "KC-FOX-BLK",
+          "quantity": 1,
+          "listing_id": 1423804501,
+          "price": { "amount": 899, "divisor": 100, "currency_code": "USD" }
+        }
+      ]
+    },
+    {
+      "receipt_id": 3456789013,
+      "receipt_type": 0,
+      "status": "Paid",
+      "is_paid": true,
+      "is_shipped": false,
+      "created_timestamp": 1765403600,
+      "updated_timestamp": 1765403700,
+      "name": "Another Buyer",
+      "first_line": "5 Sample Ave",
+      "second_line": null,
+      "city": "Toronto",
+      "state": "ON",
+      "zip": "M5V 2T6",
+      "country_iso": "CA",
+      "formatted_address": "Another Buyer\n5 Sample Ave\nToronto ON M5V 2T6\nCanada",
+      "buyer_email": "another@example.com",
+      "grandtotal": { "amount": 4496, "divisor": 100, "currency_code": "USD" },
+      "shipments": [],
+      "transactions": [
+        {
+          "transaction_id": 4100000002,
+          "title": "Owl keychain, white",
+          "sku": "KC-OWL-WHT",
+          "quantity": 3,
+          "listing_id": 1594866334,
+          "price": { "amount": 999, "divisor": 100, "currency_code": "USD" }
+        },
+        {
+          "transaction_id": 4100000003,
+          "title": "Wall art, no SKU",
+          "sku": "",
+          "quantity": 1,
+          "listing_id": 1619036231,
+          "price": { "amount": 1499, "divisor": 100, "currency_code": "USD" }
+        }
+      ]
+    }
+  ]
+}

@@ -13,3 +13,9 @@ const providers = new Map<string, ChannelProvider>([
 
 export const getProvider = (name: string): ChannelProvider | undefined =>
   providers.get(name);
+
+/** Names of the providers that have orders to sync */
+export const orderProviderNames = (): string[] =>
+  [...providers.values()]
+    .filter((provider) => !!provider.listOrders)
+    .map((provider) => provider.name);

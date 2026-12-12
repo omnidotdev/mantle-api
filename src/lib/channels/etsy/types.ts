@@ -137,3 +137,42 @@ export type EtsyLinkMetadata = {
   imageUrls?: string[];
   properties?: EtsyOptionProperty[];
 };
+
+/** A line of a receipt: one listing variation bought in some quantity */
+export type EtsyTransaction = {
+  transaction_id: number;
+  title: string | null;
+  sku: string | null;
+  quantity: number;
+  /** Price of one unit */
+  price: EtsyMoney;
+};
+
+/** Tracking recorded on a receipt */
+export type EtsyReceiptShipment = {
+  carrier_name: string | null;
+  tracking_code: string | null;
+  /** Epoch seconds */
+  shipment_notification_timestamp: number | null;
+};
+
+/** getShopReceipts result: an order, with its shipping address */
+export type EtsyReceipt = {
+  receipt_id: number;
+  /** e.g. `paid`, `completed`, `open`, `canceled`, `fully refunded` */
+  status: string;
+  is_paid: boolean;
+  is_shipped: boolean;
+  /** Epoch seconds */
+  created_timestamp: number;
+  name: string | null;
+  first_line: string | null;
+  second_line: string | null;
+  city: string | null;
+  state: string | null;
+  zip: string | null;
+  country_iso: string | null;
+  grandtotal?: EtsyMoney | null;
+  shipments?: EtsyReceiptShipment[] | null;
+  transactions: EtsyTransaction[];
+};

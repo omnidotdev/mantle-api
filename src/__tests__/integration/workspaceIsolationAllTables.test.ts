@@ -35,6 +35,8 @@ interface TableCase {
 
 const CASES: TableCase[] = [
   { table: "channel_connection", collection: "channelConnections", single: "channelConnection", type: "ChannelConnection", column: "status", field: "status" },
+  { table: "channel_order", collection: "channelOrders", single: "channelOrder", type: "ChannelOrder", column: "status", field: "status" },
+  { table: "channel_order_line", collection: "channelOrderLines", single: "channelOrderLine", type: "ChannelOrderLine", column: "title", field: "title" },
   { table: "company", collection: "companies", single: "company", type: "Company", column: "name", field: "name" },
   { table: "credit_transaction", collection: "creditTransactions", single: "creditTransaction", type: "CreditTransaction", column: "note", field: "note" },
   { table: "document_numbering_config", collection: "documentNumberingConfigs", single: "documentNumberingConfig", type: "DocumentNumberingConfig", column: "prefix", field: "prefix" },
@@ -91,6 +93,10 @@ const seedWorkspace = async (
     "insert into quote (organization_id, quote_number, title, valid_until) values ($1, $2, 'Q', '2026-09-01') returning id",
     [org, `Q-${org}`],
   );
+  const channelOrder = await one(
+    "insert into channel_order (organization_id, provider, external_id, status, placed_at, shipping_address) values ($1, 'etsy', $2, 'paid', now(), '{\"name\":\"Seed\"}') returning id",
+    [org, `receipt-${org}`],
+  );
 
   return {
     company,
@@ -99,6 +105,11 @@ const seedWorkspace = async (
     invoice,
     quote,
     email_campaign: campaign,
+    channel_order: channelOrder,
+    channel_order_line: await one(
+      "insert into channel_order_line (channel_order_id, external_id, quantity, unit_price, title) values ($1, 'txn-1', 1, 1, 'seed') returning id",
+      [channelOrder],
+    ),
     email_recipient: await one(
       "insert into email_recipient (campaign_id, email) values ($1, 'seed@example.com') returning id",
       [campaign],

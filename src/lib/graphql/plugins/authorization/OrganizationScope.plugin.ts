@@ -91,11 +91,13 @@ const scopeChild = (parentTable: string, fkColumn: string): PlanWrapperFn =>
  *   company_member -> company, invoice_line_item -> invoice,
  *   payment -> invoice, quote_line_item -> quote,
  *   inventory_adjustment -> product, person_external_link -> person,
- *   product_external_link -> product, email_recipient -> email_campaign
+ *   product_external_link -> product, email_recipient -> email_campaign,
+ *   channel_order_line -> channel_order
  */
 const ORG_TABLES: Record<string, ScopeSetting> = {
   apiKey: "app.organization_ids",
   channelConnection: "app.admin_organization_ids",
+  channelOrder: "app.organization_ids",
   company: "app.organization_ids",
   creditTransaction: "app.organization_ids",
   customField: "app.organization_ids",
@@ -115,6 +117,7 @@ const ORG_TABLES: Record<string, ScopeSetting> = {
 const ORG_COLLECTIONS: Record<string, string> = {
   apiKey: "apiKeys",
   channelConnection: "channelConnections",
+  channelOrder: "channelOrders",
   company: "companies",
   creditTransaction: "creditTransactions",
   customField: "customFields",
@@ -135,6 +138,11 @@ const CHILD_TABLES: Record<
   string,
   { collection: string; parent: string; fk: string }
 > = {
+  channelOrderLine: {
+    collection: "channelOrderLines",
+    parent: "channel_order",
+    fk: "channel_order_id",
+  },
   companyMember: {
     collection: "companyMembers",
     parent: "company",

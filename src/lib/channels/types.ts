@@ -1,4 +1,8 @@
 import type { SelectChannelConnection } from "lib/db/schema/channelConnection.table";
+import type {
+  ChannelOrderShippingAddress,
+  ChannelOrderStatus,
+} from "lib/db/schema/channelOrder.table";
 import type { VariantOptions } from "lib/db/schema/productVariant.table";
 
 /**
@@ -83,6 +87,35 @@ export type ChannelListingDraft = {
   metadata: Record<string, unknown>;
 };
 
+/** One line of a channel order */
+export type ChannelOrderLine = {
+  /** The channel's line id (Etsy `transaction_id`) */
+  externalId: string;
+  sku: string | null;
+  quantity: number;
+  /** Price of one unit, in the order currency's major unit */
+  unitPrice: number;
+  title: string | null;
+};
+
+/** A paid order as a channel holds it */
+export type ChannelOrder = {
+  /** The channel's order id (Etsy `receipt_id`) */
+  externalId: string;
+  status: ChannelOrderStatus;
+  placedAt: Date;
+  shippingAddress: ChannelOrderShippingAddress | null;
+  shippedAt: Date | null;
+  carrier: string | null;
+  trackingNumber: string | null;
+  lines: ChannelOrderLine[];
+  /** Channel-specific order facts (e.g. currency), never personal data */
+  metadata: Record<string, unknown>;
+};
+
+/** Tracking for a shipped order */
+export type ChannelShipment = { carrier: string; trackingNumber: string };
+
 /**
  * A sales channel (Etsy today). Prices are in the listing currency's major
  * unit; inventory is read and written as a whole, every variant at once
@@ -124,4 +157,12 @@ export type ChannelProvider = {
   createSection?(auth: ChannelAuth, name: string): Promise<ChannelSection>;
   /** OAuth scope creating a section needs, when the channel has one */
   sectionCreateScope?: string;
+  /** Paid orders placed since `since`, when the channel has orders */
+  listOrders?(auth: ChannelAuth, since: Date): Promise<ChannelOrder[]>;
+  /** Mark an order shipped with its tracking, notifying the buyer */
+  markShipped?(
+    auth: ChannelAuth,
+    externalId: string,
+    shipment: ChannelShipment,
+  ): Promise<void>;
 };

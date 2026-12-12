@@ -57,6 +57,1347 @@ Represents JSON values as specified by [ECMA-404](http://www.ecma-international.
 """
 scalar JSON
 
+type ChannelOrder implements Node {
+  """
+  A globally unique identifier. Can be used in various places throughout the system to identify this single value.
+  """
+  id: ID!
+  rowId: UUID!
+  organizationId: String!
+  connectionId: UUID
+  provider: String!
+  externalId: String!
+  status: String!
+  shippingAddress: JSON
+  placedAt: Datetime!
+  shippedAt: Datetime
+  carrier: String
+  trackingNumber: String
+  metadata: JSON!
+  createdAt: Datetime
+  updatedAt: Datetime
+
+  """Reads and enables pagination through a set of `ChannelOrderLine`."""
+  channelOrderLines(
+    """Only read the first `n` values of the set."""
+    first: Int
+
+    """Only read the last `n` values of the set."""
+    last: Int
+
+    """
+    Skip the first `n` values from our `after` cursor, an alternative to cursor
+    based pagination. May not be used with `last`.
+    """
+    offset: Int
+
+    """Read all values in the set before (above) this cursor."""
+    before: Cursor
+
+    """Read all values in the set after (below) this cursor."""
+    after: Cursor
+
+    """
+    A condition to be used in determining which values should be returned by the collection.
+    """
+    condition: ChannelOrderLineCondition
+
+    """
+    A filter to be used in determining which values should be returned by the collection.
+    """
+    filter: ChannelOrderLineFilter
+
+    """The method to use when ordering `ChannelOrderLine`."""
+    orderBy: [ChannelOrderLineOrderBy!] = [PRIMARY_KEY_ASC]
+  ): ChannelOrderLineConnection!
+}
+
+"""A connection to a list of `ChannelOrderLine` values."""
+type ChannelOrderLineConnection {
+  """A list of `ChannelOrderLine` objects."""
+  nodes: [ChannelOrderLine]!
+
+  """
+  A list of edges which contains the `ChannelOrderLine` and cursor to aid in pagination.
+  """
+  edges: [ChannelOrderLineEdge]!
+
+  """Information to aid in pagination."""
+  pageInfo: PageInfo!
+
+  """
+  The count of *all* `ChannelOrderLine` you could get from the connection.
+  """
+  totalCount: Int!
+}
+
+type ChannelOrderLine implements Node {
+  """
+  A globally unique identifier. Can be used in various places throughout the system to identify this single value.
+  """
+  id: ID!
+  rowId: UUID!
+  channelOrderId: UUID!
+  externalId: String!
+  sku: String
+  productVariantId: UUID
+  quantity: Int!
+  unitPrice: BigFloat!
+  title: String
+  createdAt: Datetime
+
+  """
+  Reads a single `ChannelOrder` that is related to this `ChannelOrderLine`.
+  """
+  channelOrder: ChannelOrder
+
+  """
+  Reads a single `ProductVariant` that is related to this `ChannelOrderLine`.
+  """
+  productVariant: ProductVariant
+}
+
+"""
+A floating point number that requires more precision than IEEE 754 binary 64
+"""
+scalar BigFloat
+
+type ProductVariant implements Node {
+  """
+  A globally unique identifier. Can be used in various places throughout the system to identify this single value.
+  """
+  id: ID!
+  rowId: UUID!
+  organizationId: String!
+  productId: UUID!
+  sku: String
+  options: JSON!
+  price: BigFloat
+  costPrice: BigFloat
+  supplierSku: String
+  quantity: Int!
+  isActive: Boolean!
+  position: Int!
+  createdAt: Datetime
+  updatedAt: Datetime
+
+  """
+  Lowercase hex SHA-256 of the variant's print file (STL). Members download the file from GET /print-files/:variantId with their access token. Temporary until Foundry, which becomes the home for model files (plans/2026-12-10-matterforge-model-files-roadmap.md).
+  """
+  printFileSha256: String
+
+  """
+  Size of the variant's print file in bytes. Temporary until Foundry, which becomes the home for model files (plans/2026-12-10-matterforge-model-files-roadmap.md).
+  """
+  printFileSizeBytes: Int
+
+  """
+  Original filename of the variant's print file. Temporary until Foundry, which becomes the home for model files (plans/2026-12-10-matterforge-model-files-roadmap.md).
+  """
+  printFileName: String
+
+  """
+  When the variant's current print file was uploaded. Temporary until Foundry, which becomes the home for model files (plans/2026-12-10-matterforge-model-files-roadmap.md).
+  """
+  printFileUploadedAt: Datetime
+
+  """
+  The manufacturing supplier's id for the current print file (the Slant 3D file id). Cleared when the print file changes. Not the supplier SKU, which names the variant itself. Temporary until Foundry, which becomes the home for model files (plans/2026-12-10-matterforge-model-files-roadmap.md).
+  """
+  supplierFileId: String
+
+  """Reads a single `Product` that is related to this `ProductVariant`."""
+  product: Product
+
+  """Reads and enables pagination through a set of `ChannelOrderLine`."""
+  channelOrderLines(
+    """Only read the first `n` values of the set."""
+    first: Int
+
+    """Only read the last `n` values of the set."""
+    last: Int
+
+    """
+    Skip the first `n` values from our `after` cursor, an alternative to cursor
+    based pagination. May not be used with `last`.
+    """
+    offset: Int
+
+    """Read all values in the set before (above) this cursor."""
+    before: Cursor
+
+    """Read all values in the set after (below) this cursor."""
+    after: Cursor
+
+    """
+    A condition to be used in determining which values should be returned by the collection.
+    """
+    condition: ChannelOrderLineCondition
+
+    """
+    A filter to be used in determining which values should be returned by the collection.
+    """
+    filter: ChannelOrderLineFilter
+
+    """The method to use when ordering `ChannelOrderLine`."""
+    orderBy: [ChannelOrderLineOrderBy!] = [PRIMARY_KEY_ASC]
+  ): ChannelOrderLineConnection!
+}
+
+type Product implements Node {
+  """
+  A globally unique identifier. Can be used in various places throughout the system to identify this single value.
+  """
+  id: ID!
+  rowId: UUID!
+  organizationId: String!
+  name: String!
+  description: String
+  sku: String
+  unitPrice: BigFloat
+  currentQuantity: Int
+  lowStockThreshold: Int
+  isActive: Boolean
+  createdAt: Datetime
+  updatedAt: Datetime
+  supplierId: UUID
+  fulfillmentType: String
+  supplierSku: String
+  upc: String
+  costPrice: BigFloat
+  retailPrice: BigFloat
+  weight: BigFloat
+  category1: String
+  category2: String
+  imageUrl: String
+  imageUrl2: String
+  imageUrl3: String
+  isRestricted: Boolean
+  channels: [String]
+  listingTemplateId: UUID
+  templateFields: JSON!
+  tags: JSON!
+
+  """Reads a single `ListingTemplate` that is related to this `Product`."""
+  listingTemplate: ListingTemplate
+
+  """Reads a single `Supplier` that is related to this `Product`."""
+  supplier: Supplier
+
+  """Reads and enables pagination through a set of `InventoryAdjustment`."""
+  inventoryAdjustments(
+    """Only read the first `n` values of the set."""
+    first: Int
+
+    """Only read the last `n` values of the set."""
+    last: Int
+
+    """
+    Skip the first `n` values from our `after` cursor, an alternative to cursor
+    based pagination. May not be used with `last`.
+    """
+    offset: Int
+
+    """Read all values in the set before (above) this cursor."""
+    before: Cursor
+
+    """Read all values in the set after (below) this cursor."""
+    after: Cursor
+
+    """
+    A condition to be used in determining which values should be returned by the collection.
+    """
+    condition: InventoryAdjustmentCondition
+
+    """
+    A filter to be used in determining which values should be returned by the collection.
+    """
+    filter: InventoryAdjustmentFilter
+
+    """The method to use when ordering `InventoryAdjustment`."""
+    orderBy: [InventoryAdjustmentOrderBy!] = [PRIMARY_KEY_ASC]
+  ): InventoryAdjustmentConnection!
+
+  """Reads and enables pagination through a set of `ProductExternalLink`."""
+  productExternalLinks(
+    """Only read the first `n` values of the set."""
+    first: Int
+
+    """Only read the last `n` values of the set."""
+    last: Int
+
+    """
+    Skip the first `n` values from our `after` cursor, an alternative to cursor
+    based pagination. May not be used with `last`.
+    """
+    offset: Int
+
+    """Read all values in the set before (above) this cursor."""
+    before: Cursor
+
+    """Read all values in the set after (below) this cursor."""
+    after: Cursor
+
+    """
+    A condition to be used in determining which values should be returned by the collection.
+    """
+    condition: ProductExternalLinkCondition
+
+    """
+    A filter to be used in determining which values should be returned by the collection.
+    """
+    filter: ProductExternalLinkFilter
+
+    """The method to use when ordering `ProductExternalLink`."""
+    orderBy: [ProductExternalLinkOrderBy!] = [PRIMARY_KEY_ASC]
+  ): ProductExternalLinkConnection!
+
+  """Reads and enables pagination through a set of `ProductVariant`."""
+  productVariants(
+    """Only read the first `n` values of the set."""
+    first: Int
+
+    """Only read the last `n` values of the set."""
+    last: Int
+
+    """
+    Skip the first `n` values from our `after` cursor, an alternative to cursor
+    based pagination. May not be used with `last`.
+    """
+    offset: Int
+
+    """Read all values in the set before (above) this cursor."""
+    before: Cursor
+
+    """Read all values in the set after (below) this cursor."""
+    after: Cursor
+
+    """
+    A condition to be used in determining which values should be returned by the collection.
+    """
+    condition: ProductVariantCondition
+
+    """
+    A filter to be used in determining which values should be returned by the collection.
+    """
+    filter: ProductVariantFilter
+
+    """The method to use when ordering `ProductVariant`."""
+    orderBy: [ProductVariantOrderBy!] = [PRIMARY_KEY_ASC]
+  ): ProductVariantConnection!
+
+  """
+  The product's channel listing description rendered from its listing
+  template. Null when the product has no template, or when the
+  template uses a placeholder the product does not fill.
+  """
+  renderedListingDescription: String
+}
+
+type ListingTemplate implements Node {
+  """
+  A globally unique identifier. Can be used in various places throughout the system to identify this single value.
+  """
+  id: ID!
+  rowId: UUID!
+  organizationId: String!
+  name: String!
+  description: String!
+  tags: JSON!
+  materials: JSON
+  channelDefaults: JSON!
+  createdAt: Datetime
+  updatedAt: Datetime
+
+  """Reads and enables pagination through a set of `Product`."""
+  products(
+    """Only read the first `n` values of the set."""
+    first: Int
+
+    """Only read the last `n` values of the set."""
+    last: Int
+
+    """
+    Skip the first `n` values from our `after` cursor, an alternative to cursor
+    based pagination. May not be used with `last`.
+    """
+    offset: Int
+
+    """Read all values in the set before (above) this cursor."""
+    before: Cursor
+
+    """Read all values in the set after (below) this cursor."""
+    after: Cursor
+
+    """
+    A condition to be used in determining which values should be returned by the collection.
+    """
+    condition: ProductCondition
+
+    """
+    A filter to be used in determining which values should be returned by the collection.
+    """
+    filter: ProductFilter
+
+    """The method to use when ordering `Product`."""
+    orderBy: [ProductOrderBy!] = [PRIMARY_KEY_ASC]
+  ): ProductConnection!
+}
+
+"""A connection to a list of `Product` values."""
+type ProductConnection {
+  """A list of `Product` objects."""
+  nodes: [Product]!
+
+  """
+  A list of edges which contains the `Product` and cursor to aid in pagination.
+  """
+  edges: [ProductEdge]!
+
+  """Information to aid in pagination."""
+  pageInfo: PageInfo!
+
+  """The count of *all* `Product` you could get from the connection."""
+  totalCount: Int!
+}
+
+"""A `Product` edge in the connection."""
+type ProductEdge {
+  """A cursor for use in pagination."""
+  cursor: Cursor
+
+  """The `Product` at the end of the edge."""
+  node: Product
+}
+
+"""A location in a connection that can be used for resuming pagination."""
+scalar Cursor
+
+"""Information about pagination in a connection."""
+type PageInfo {
+  """When paginating forwards, are there more items?"""
+  hasNextPage: Boolean!
+
+  """When paginating backwards, are there more items?"""
+  hasPreviousPage: Boolean!
+
+  """When paginating backwards, the cursor to continue."""
+  startCursor: Cursor
+
+  """When paginating forwards, the cursor to continue."""
+  endCursor: Cursor
+}
+
+"""
+A condition to be used against `Product` object types. All fields are tested for equality and combined with a logical ‘and.’
+"""
+input ProductCondition {
+  """Checks for equality with the object’s `rowId` field."""
+  rowId: UUID
+
+  """Checks for equality with the object’s `organizationId` field."""
+  organizationId: String
+
+  """Checks for equality with the object’s `sku` field."""
+  sku: String
+
+  """Checks for equality with the object’s `listingTemplateId` field."""
+  listingTemplateId: UUID
+}
+
+"""
+A filter to be used against `Product` object types. All fields are combined with a logical ‘and.’
+"""
+input ProductFilter {
+  """Filter by the object’s `rowId` field."""
+  rowId: UUIDFilter
+
+  """Filter by the object’s `organizationId` field."""
+  organizationId: StringFilter
+
+  """Filter by the object’s `sku` field."""
+  sku: StringFilter
+
+  """Filter by the object’s `listingTemplateId` field."""
+  listingTemplateId: UUIDFilter
+
+  """Filter by the object’s `inventoryAdjustments` relation."""
+  inventoryAdjustments: ProductToManyInventoryAdjustmentFilter
+
+  """Some related `inventoryAdjustments` exist."""
+  inventoryAdjustmentsExist: Boolean
+
+  """Filter by the object’s `productExternalLinks` relation."""
+  productExternalLinks: ProductToManyProductExternalLinkFilter
+
+  """Some related `productExternalLinks` exist."""
+  productExternalLinksExist: Boolean
+
+  """Filter by the object’s `productVariants` relation."""
+  productVariants: ProductToManyProductVariantFilter
+
+  """Some related `productVariants` exist."""
+  productVariantsExist: Boolean
+
+  """Filter by the object’s `listingTemplate` relation."""
+  listingTemplate: ListingTemplateFilter
+
+  """A related `listingTemplate` exists."""
+  listingTemplateExists: Boolean
+
+  """Filter by the object’s `supplier` relation."""
+  supplier: SupplierFilter
+
+  """A related `supplier` exists."""
+  supplierExists: Boolean
+
+  """Checks for all expressions in this list."""
+  and: [ProductFilter!]
+
+  """Checks for any expressions in this list."""
+  or: [ProductFilter!]
+
+  """Negates the expression."""
+  not: ProductFilter
+}
+
+"""
+A filter to be used against UUID fields. All fields are combined with a logical ‘and.’
+"""
+input UUIDFilter {
+  """
+  Is null (if `true` is specified) or is not null (if `false` is specified).
+  """
+  isNull: Boolean
+
+  """Equal to the specified value."""
+  equalTo: UUID
+
+  """Not equal to the specified value."""
+  notEqualTo: UUID
+
+  """
+  Not equal to the specified value, treating null like an ordinary value.
+  """
+  distinctFrom: UUID
+
+  """Equal to the specified value, treating null like an ordinary value."""
+  notDistinctFrom: UUID
+
+  """Included in the specified list."""
+  in: [UUID!]
+
+  """Not included in the specified list."""
+  notIn: [UUID!]
+
+  """Less than the specified value."""
+  lessThan: UUID
+
+  """Less than or equal to the specified value."""
+  lessThanOrEqualTo: UUID
+
+  """Greater than the specified value."""
+  greaterThan: UUID
+
+  """Greater than or equal to the specified value."""
+  greaterThanOrEqualTo: UUID
+}
+
+"""
+A filter to be used against String fields. All fields are combined with a logical ‘and.’
+"""
+input StringFilter {
+  """
+  Is null (if `true` is specified) or is not null (if `false` is specified).
+  """
+  isNull: Boolean
+
+  """Equal to the specified value."""
+  equalTo: String
+
+  """Not equal to the specified value."""
+  notEqualTo: String
+
+  """
+  Not equal to the specified value, treating null like an ordinary value.
+  """
+  distinctFrom: String
+
+  """Equal to the specified value, treating null like an ordinary value."""
+  notDistinctFrom: String
+
+  """Included in the specified list."""
+  in: [String!]
+
+  """Not included in the specified list."""
+  notIn: [String!]
+
+  """Less than the specified value."""
+  lessThan: String
+
+  """Less than or equal to the specified value."""
+  lessThanOrEqualTo: String
+
+  """Greater than the specified value."""
+  greaterThan: String
+
+  """Greater than or equal to the specified value."""
+  greaterThanOrEqualTo: String
+
+  """Contains the specified string (case-sensitive)."""
+  includes: String
+
+  """Does not contain the specified string (case-sensitive)."""
+  notIncludes: String
+
+  """Contains the specified string (case-insensitive)."""
+  includesInsensitive: String
+
+  """Does not contain the specified string (case-insensitive)."""
+  notIncludesInsensitive: String
+
+  """Starts with the specified string (case-sensitive)."""
+  startsWith: String
+
+  """Does not start with the specified string (case-sensitive)."""
+  notStartsWith: String
+
+  """Starts with the specified string (case-insensitive)."""
+  startsWithInsensitive: String
+
+  """Does not start with the specified string (case-insensitive)."""
+  notStartsWithInsensitive: String
+
+  """Ends with the specified string (case-sensitive)."""
+  endsWith: String
+
+  """Does not end with the specified string (case-sensitive)."""
+  notEndsWith: String
+
+  """Ends with the specified string (case-insensitive)."""
+  endsWithInsensitive: String
+
+  """Does not end with the specified string (case-insensitive)."""
+  notEndsWithInsensitive: String
+
+  """
+  Matches the specified pattern (case-sensitive). An underscore (_) matches any single character; a percent sign (%) matches any sequence of zero or more characters.
+  """
+  like: String
+
+  """
+  Does not match the specified pattern (case-sensitive). An underscore (_) matches any single character; a percent sign (%) matches any sequence of zero or more characters.
+  """
+  notLike: String
+
+  """
+  Matches the specified pattern (case-insensitive). An underscore (_) matches any single character; a percent sign (%) matches any sequence of zero or more characters.
+  """
+  likeInsensitive: String
+
+  """
+  Does not match the specified pattern (case-insensitive). An underscore (_) matches any single character; a percent sign (%) matches any sequence of zero or more characters.
+  """
+  notLikeInsensitive: String
+
+  """Equal to the specified value (case-insensitive)."""
+  equalToInsensitive: String
+
+  """Not equal to the specified value (case-insensitive)."""
+  notEqualToInsensitive: String
+
+  """
+  Not equal to the specified value, treating null like an ordinary value (case-insensitive).
+  """
+  distinctFromInsensitive: String
+
+  """
+  Equal to the specified value, treating null like an ordinary value (case-insensitive).
+  """
+  notDistinctFromInsensitive: String
+
+  """Included in the specified list (case-insensitive)."""
+  inInsensitive: [String!]
+
+  """Not included in the specified list (case-insensitive)."""
+  notInInsensitive: [String!]
+
+  """Less than the specified value (case-insensitive)."""
+  lessThanInsensitive: String
+
+  """Less than or equal to the specified value (case-insensitive)."""
+  lessThanOrEqualToInsensitive: String
+
+  """Greater than the specified value (case-insensitive)."""
+  greaterThanInsensitive: String
+
+  """Greater than or equal to the specified value (case-insensitive)."""
+  greaterThanOrEqualToInsensitive: String
+}
+
+"""
+A filter to be used against many `InventoryAdjustment` object types. All fields are combined with a logical ‘and.’
+"""
+input ProductToManyInventoryAdjustmentFilter {
+  """
+  Every related `InventoryAdjustment` matches the filter criteria. All fields are combined with a logical ‘and.’
+  """
+  every: InventoryAdjustmentFilter
+
+  """
+  Some related `InventoryAdjustment` matches the filter criteria. All fields are combined with a logical ‘and.’
+  """
+  some: InventoryAdjustmentFilter
+
+  """
+  No related `InventoryAdjustment` matches the filter criteria. All fields are combined with a logical ‘and.’
+  """
+  none: InventoryAdjustmentFilter
+}
+
+"""
+A filter to be used against `InventoryAdjustment` object types. All fields are combined with a logical ‘and.’
+"""
+input InventoryAdjustmentFilter {
+  """Filter by the object’s `rowId` field."""
+  rowId: UUIDFilter
+
+  """Filter by the object’s `productId` field."""
+  productId: UUIDFilter
+
+  """Filter by the object’s `product` relation."""
+  product: ProductFilter
+
+  """Checks for all expressions in this list."""
+  and: [InventoryAdjustmentFilter!]
+
+  """Checks for any expressions in this list."""
+  or: [InventoryAdjustmentFilter!]
+
+  """Negates the expression."""
+  not: InventoryAdjustmentFilter
+}
+
+"""
+A filter to be used against many `ProductExternalLink` object types. All fields are combined with a logical ‘and.’
+"""
+input ProductToManyProductExternalLinkFilter {
+  """
+  Every related `ProductExternalLink` matches the filter criteria. All fields are combined with a logical ‘and.’
+  """
+  every: ProductExternalLinkFilter
+
+  """
+  Some related `ProductExternalLink` matches the filter criteria. All fields are combined with a logical ‘and.’
+  """
+  some: ProductExternalLinkFilter
+
+  """
+  No related `ProductExternalLink` matches the filter criteria. All fields are combined with a logical ‘and.’
+  """
+  none: ProductExternalLinkFilter
+}
+
+"""
+A filter to be used against `ProductExternalLink` object types. All fields are combined with a logical ‘and.’
+"""
+input ProductExternalLinkFilter {
+  """Filter by the object’s `rowId` field."""
+  rowId: UUIDFilter
+
+  """Filter by the object’s `productId` field."""
+  productId: UUIDFilter
+
+  """Filter by the object’s `provider` field."""
+  provider: StringFilter
+
+  """Filter by the object’s `externalId` field."""
+  externalId: StringFilter
+
+  """Filter by the object’s `product` relation."""
+  product: ProductFilter
+
+  """Checks for all expressions in this list."""
+  and: [ProductExternalLinkFilter!]
+
+  """Checks for any expressions in this list."""
+  or: [ProductExternalLinkFilter!]
+
+  """Negates the expression."""
+  not: ProductExternalLinkFilter
+}
+
+"""
+A filter to be used against many `ProductVariant` object types. All fields are combined with a logical ‘and.’
+"""
+input ProductToManyProductVariantFilter {
+  """
+  Every related `ProductVariant` matches the filter criteria. All fields are combined with a logical ‘and.’
+  """
+  every: ProductVariantFilter
+
+  """
+  Some related `ProductVariant` matches the filter criteria. All fields are combined with a logical ‘and.’
+  """
+  some: ProductVariantFilter
+
+  """
+  No related `ProductVariant` matches the filter criteria. All fields are combined with a logical ‘and.’
+  """
+  none: ProductVariantFilter
+}
+
+"""
+A filter to be used against `ProductVariant` object types. All fields are combined with a logical ‘and.’
+"""
+input ProductVariantFilter {
+  """Filter by the object’s `rowId` field."""
+  rowId: UUIDFilter
+
+  """Filter by the object’s `organizationId` field."""
+  organizationId: StringFilter
+
+  """Filter by the object’s `productId` field."""
+  productId: UUIDFilter
+
+  """Filter by the object’s `sku` field."""
+  sku: StringFilter
+
+  """Filter by the object’s `channelOrderLines` relation."""
+  channelOrderLines: ProductVariantToManyChannelOrderLineFilter
+
+  """Some related `channelOrderLines` exist."""
+  channelOrderLinesExist: Boolean
+
+  """Filter by the object’s `product` relation."""
+  product: ProductFilter
+
+  """Checks for all expressions in this list."""
+  and: [ProductVariantFilter!]
+
+  """Checks for any expressions in this list."""
+  or: [ProductVariantFilter!]
+
+  """Negates the expression."""
+  not: ProductVariantFilter
+}
+
+"""
+A filter to be used against many `ChannelOrderLine` object types. All fields are combined with a logical ‘and.’
+"""
+input ProductVariantToManyChannelOrderLineFilter {
+  """
+  Every related `ChannelOrderLine` matches the filter criteria. All fields are combined with a logical ‘and.’
+  """
+  every: ChannelOrderLineFilter
+
+  """
+  Some related `ChannelOrderLine` matches the filter criteria. All fields are combined with a logical ‘and.’
+  """
+  some: ChannelOrderLineFilter
+
+  """
+  No related `ChannelOrderLine` matches the filter criteria. All fields are combined with a logical ‘and.’
+  """
+  none: ChannelOrderLineFilter
+}
+
+"""
+A filter to be used against `ChannelOrderLine` object types. All fields are combined with a logical ‘and.’
+"""
+input ChannelOrderLineFilter {
+  """Filter by the object’s `rowId` field."""
+  rowId: UUIDFilter
+
+  """Filter by the object’s `channelOrderId` field."""
+  channelOrderId: UUIDFilter
+
+  """Filter by the object’s `externalId` field."""
+  externalId: StringFilter
+
+  """Filter by the object’s `productVariantId` field."""
+  productVariantId: UUIDFilter
+
+  """Filter by the object’s `channelOrder` relation."""
+  channelOrder: ChannelOrderFilter
+
+  """Filter by the object’s `productVariant` relation."""
+  productVariant: ProductVariantFilter
+
+  """A related `productVariant` exists."""
+  productVariantExists: Boolean
+
+  """Checks for all expressions in this list."""
+  and: [ChannelOrderLineFilter!]
+
+  """Checks for any expressions in this list."""
+  or: [ChannelOrderLineFilter!]
+
+  """Negates the expression."""
+  not: ChannelOrderLineFilter
+}
+
+"""
+A filter to be used against `ChannelOrder` object types. All fields are combined with a logical ‘and.’
+"""
+input ChannelOrderFilter {
+  """Filter by the object’s `rowId` field."""
+  rowId: UUIDFilter
+
+  """Filter by the object’s `organizationId` field."""
+  organizationId: StringFilter
+
+  """Filter by the object’s `connectionId` field."""
+  connectionId: UUIDFilter
+
+  """Filter by the object’s `provider` field."""
+  provider: StringFilter
+
+  """Filter by the object’s `externalId` field."""
+  externalId: StringFilter
+
+  """Filter by the object’s `status` field."""
+  status: StringFilter
+
+  """Filter by the object’s `placedAt` field."""
+  placedAt: DatetimeFilter
+
+  """Filter by the object’s `updatedAt` field."""
+  updatedAt: DatetimeFilter
+
+  """Filter by the object’s `channelOrderLines` relation."""
+  channelOrderLines: ChannelOrderToManyChannelOrderLineFilter
+
+  """Some related `channelOrderLines` exist."""
+  channelOrderLinesExist: Boolean
+
+  """Checks for all expressions in this list."""
+  and: [ChannelOrderFilter!]
+
+  """Checks for any expressions in this list."""
+  or: [ChannelOrderFilter!]
+
+  """Negates the expression."""
+  not: ChannelOrderFilter
+}
+
+"""
+A filter to be used against Datetime fields. All fields are combined with a logical ‘and.’
+"""
+input DatetimeFilter {
+  """
+  Is null (if `true` is specified) or is not null (if `false` is specified).
+  """
+  isNull: Boolean
+
+  """Equal to the specified value."""
+  equalTo: Datetime
+
+  """Not equal to the specified value."""
+  notEqualTo: Datetime
+
+  """
+  Not equal to the specified value, treating null like an ordinary value.
+  """
+  distinctFrom: Datetime
+
+  """Equal to the specified value, treating null like an ordinary value."""
+  notDistinctFrom: Datetime
+
+  """Included in the specified list."""
+  in: [Datetime!]
+
+  """Not included in the specified list."""
+  notIn: [Datetime!]
+
+  """Less than the specified value."""
+  lessThan: Datetime
+
+  """Less than or equal to the specified value."""
+  lessThanOrEqualTo: Datetime
+
+  """Greater than the specified value."""
+  greaterThan: Datetime
+
+  """Greater than or equal to the specified value."""
+  greaterThanOrEqualTo: Datetime
+}
+
+"""
+A filter to be used against many `ChannelOrderLine` object types. All fields are combined with a logical ‘and.’
+"""
+input ChannelOrderToManyChannelOrderLineFilter {
+  """
+  Every related `ChannelOrderLine` matches the filter criteria. All fields are combined with a logical ‘and.’
+  """
+  every: ChannelOrderLineFilter
+
+  """
+  Some related `ChannelOrderLine` matches the filter criteria. All fields are combined with a logical ‘and.’
+  """
+  some: ChannelOrderLineFilter
+
+  """
+  No related `ChannelOrderLine` matches the filter criteria. All fields are combined with a logical ‘and.’
+  """
+  none: ChannelOrderLineFilter
+}
+
+"""
+A filter to be used against `ListingTemplate` object types. All fields are combined with a logical ‘and.’
+"""
+input ListingTemplateFilter {
+  """Filter by the object’s `rowId` field."""
+  rowId: UUIDFilter
+
+  """Filter by the object’s `organizationId` field."""
+  organizationId: StringFilter
+
+  """Filter by the object’s `name` field."""
+  name: StringFilter
+
+  """Filter by the object’s `products` relation."""
+  products: ListingTemplateToManyProductFilter
+
+  """Some related `products` exist."""
+  productsExist: Boolean
+
+  """Checks for all expressions in this list."""
+  and: [ListingTemplateFilter!]
+
+  """Checks for any expressions in this list."""
+  or: [ListingTemplateFilter!]
+
+  """Negates the expression."""
+  not: ListingTemplateFilter
+}
+
+"""
+A filter to be used against many `Product` object types. All fields are combined with a logical ‘and.’
+"""
+input ListingTemplateToManyProductFilter {
+  """
+  Every related `Product` matches the filter criteria. All fields are combined with a logical ‘and.’
+  """
+  every: ProductFilter
+
+  """
+  Some related `Product` matches the filter criteria. All fields are combined with a logical ‘and.’
+  """
+  some: ProductFilter
+
+  """
+  No related `Product` matches the filter criteria. All fields are combined with a logical ‘and.’
+  """
+  none: ProductFilter
+}
+
+"""
+A filter to be used against `Supplier` object types. All fields are combined with a logical ‘and.’
+"""
+input SupplierFilter {
+  """Filter by the object’s `rowId` field."""
+  rowId: UUIDFilter
+
+  """Filter by the object’s `organizationId` field."""
+  organizationId: StringFilter
+
+  """Filter by the object’s `code` field."""
+  code: StringFilter
+
+  """Checks for all expressions in this list."""
+  and: [SupplierFilter!]
+
+  """Checks for any expressions in this list."""
+  or: [SupplierFilter!]
+
+  """Negates the expression."""
+  not: SupplierFilter
+}
+
+"""Methods to use when ordering `Product`."""
+enum ProductOrderBy {
+  NATURAL
+  PRIMARY_KEY_ASC
+  PRIMARY_KEY_DESC
+  ROW_ID_ASC
+  ROW_ID_DESC
+  ORGANIZATION_ID_ASC
+  ORGANIZATION_ID_DESC
+  SKU_ASC
+  SKU_DESC
+  LISTING_TEMPLATE_ID_ASC
+  LISTING_TEMPLATE_ID_DESC
+}
+
+type Supplier implements Node {
+  """
+  A globally unique identifier. Can be used in various places throughout the system to identify this single value.
+  """
+  id: ID!
+  rowId: UUID!
+  organizationId: String!
+  name: String!
+  code: String
+  contactEmail: String
+  contactPhone: String
+  website: String
+  notes: String
+  isActive: Boolean
+  createdAt: Datetime
+  updatedAt: Datetime
+}
+
+"""A connection to a list of `InventoryAdjustment` values."""
+type InventoryAdjustmentConnection {
+  """A list of `InventoryAdjustment` objects."""
+  nodes: [InventoryAdjustment]!
+
+  """
+  A list of edges which contains the `InventoryAdjustment` and cursor to aid in pagination.
+  """
+  edges: [InventoryAdjustmentEdge]!
+
+  """Information to aid in pagination."""
+  pageInfo: PageInfo!
+
+  """
+  The count of *all* `InventoryAdjustment` you could get from the connection.
+  """
+  totalCount: Int!
+}
+
+type InventoryAdjustment implements Node {
+  """
+  A globally unique identifier. Can be used in various places throughout the system to identify this single value.
+  """
+  id: ID!
+  rowId: UUID!
+  productId: UUID!
+  quantityChange: Int!
+  reason: String!
+  referenceId: UUID
+  createdAt: Datetime
+
+  """
+  Reads a single `Product` that is related to this `InventoryAdjustment`.
+  """
+  product: Product
+}
+
+"""A `InventoryAdjustment` edge in the connection."""
+type InventoryAdjustmentEdge {
+  """A cursor for use in pagination."""
+  cursor: Cursor
+
+  """The `InventoryAdjustment` at the end of the edge."""
+  node: InventoryAdjustment
+}
+
+"""
+A condition to be used against `InventoryAdjustment` object types. All fields
+are tested for equality and combined with a logical ‘and.’
+"""
+input InventoryAdjustmentCondition {
+  """Checks for equality with the object’s `rowId` field."""
+  rowId: UUID
+
+  """Checks for equality with the object’s `productId` field."""
+  productId: UUID
+}
+
+"""Methods to use when ordering `InventoryAdjustment`."""
+enum InventoryAdjustmentOrderBy {
+  NATURAL
+  PRIMARY_KEY_ASC
+  PRIMARY_KEY_DESC
+  ROW_ID_ASC
+  ROW_ID_DESC
+  PRODUCT_ID_ASC
+  PRODUCT_ID_DESC
+}
+
+"""A connection to a list of `ProductExternalLink` values."""
+type ProductExternalLinkConnection {
+  """A list of `ProductExternalLink` objects."""
+  nodes: [ProductExternalLink]!
+
+  """
+  A list of edges which contains the `ProductExternalLink` and cursor to aid in pagination.
+  """
+  edges: [ProductExternalLinkEdge]!
+
+  """Information to aid in pagination."""
+  pageInfo: PageInfo!
+
+  """
+  The count of *all* `ProductExternalLink` you could get from the connection.
+  """
+  totalCount: Int!
+}
+
+type ProductExternalLink implements Node {
+  """
+  A globally unique identifier. Can be used in various places throughout the system to identify this single value.
+  """
+  id: ID!
+  rowId: UUID!
+  productId: UUID!
+  provider: String!
+  externalId: String!
+  metadata: JSON
+  createdAt: Datetime
+  updatedAt: Datetime
+
+  """
+  Reads a single `Product` that is related to this `ProductExternalLink`.
+  """
+  product: Product
+}
+
+"""A `ProductExternalLink` edge in the connection."""
+type ProductExternalLinkEdge {
+  """A cursor for use in pagination."""
+  cursor: Cursor
+
+  """The `ProductExternalLink` at the end of the edge."""
+  node: ProductExternalLink
+}
+
+"""
+A condition to be used against `ProductExternalLink` object types. All fields
+are tested for equality and combined with a logical ‘and.’
+"""
+input ProductExternalLinkCondition {
+  """Checks for equality with the object’s `rowId` field."""
+  rowId: UUID
+
+  """Checks for equality with the object’s `productId` field."""
+  productId: UUID
+
+  """Checks for equality with the object’s `provider` field."""
+  provider: String
+
+  """Checks for equality with the object’s `externalId` field."""
+  externalId: String
+}
+
+"""Methods to use when ordering `ProductExternalLink`."""
+enum ProductExternalLinkOrderBy {
+  NATURAL
+  PRIMARY_KEY_ASC
+  PRIMARY_KEY_DESC
+  ROW_ID_ASC
+  ROW_ID_DESC
+  PRODUCT_ID_ASC
+  PRODUCT_ID_DESC
+  PROVIDER_ASC
+  PROVIDER_DESC
+  EXTERNAL_ID_ASC
+  EXTERNAL_ID_DESC
+}
+
+"""A connection to a list of `ProductVariant` values."""
+type ProductVariantConnection {
+  """A list of `ProductVariant` objects."""
+  nodes: [ProductVariant]!
+
+  """
+  A list of edges which contains the `ProductVariant` and cursor to aid in pagination.
+  """
+  edges: [ProductVariantEdge]!
+
+  """Information to aid in pagination."""
+  pageInfo: PageInfo!
+
+  """The count of *all* `ProductVariant` you could get from the connection."""
+  totalCount: Int!
+}
+
+"""A `ProductVariant` edge in the connection."""
+type ProductVariantEdge {
+  """A cursor for use in pagination."""
+  cursor: Cursor
+
+  """The `ProductVariant` at the end of the edge."""
+  node: ProductVariant
+}
+
+"""
+A condition to be used against `ProductVariant` object types. All fields are
+tested for equality and combined with a logical ‘and.’
+"""
+input ProductVariantCondition {
+  """Checks for equality with the object’s `rowId` field."""
+  rowId: UUID
+
+  """Checks for equality with the object’s `organizationId` field."""
+  organizationId: String
+
+  """Checks for equality with the object’s `productId` field."""
+  productId: UUID
+
+  """Checks for equality with the object’s `sku` field."""
+  sku: String
+}
+
+"""Methods to use when ordering `ProductVariant`."""
+enum ProductVariantOrderBy {
+  NATURAL
+  PRIMARY_KEY_ASC
+  PRIMARY_KEY_DESC
+  ROW_ID_ASC
+  ROW_ID_DESC
+  ORGANIZATION_ID_ASC
+  ORGANIZATION_ID_DESC
+  PRODUCT_ID_ASC
+  PRODUCT_ID_DESC
+  SKU_ASC
+  SKU_DESC
+}
+
+"""
+A condition to be used against `ChannelOrderLine` object types. All fields are
+tested for equality and combined with a logical ‘and.’
+"""
+input ChannelOrderLineCondition {
+  """Checks for equality with the object’s `rowId` field."""
+  rowId: UUID
+
+  """Checks for equality with the object’s `channelOrderId` field."""
+  channelOrderId: UUID
+
+  """Checks for equality with the object’s `externalId` field."""
+  externalId: String
+
+  """Checks for equality with the object’s `productVariantId` field."""
+  productVariantId: UUID
+}
+
+"""Methods to use when ordering `ChannelOrderLine`."""
+enum ChannelOrderLineOrderBy {
+  NATURAL
+  PRIMARY_KEY_ASC
+  PRIMARY_KEY_DESC
+  ROW_ID_ASC
+  ROW_ID_DESC
+  CHANNEL_ORDER_ID_ASC
+  CHANNEL_ORDER_ID_DESC
+  EXTERNAL_ID_ASC
+  EXTERNAL_ID_DESC
+  PRODUCT_VARIANT_ID_ASC
+  PRODUCT_VARIANT_ID_DESC
+}
+
+"""A `ChannelOrderLine` edge in the connection."""
+type ChannelOrderLineEdge {
+  """A cursor for use in pagination."""
+  cursor: Cursor
+
+  """The `ChannelOrderLine` at the end of the edge."""
+  node: ChannelOrderLine
+}
+
 type Company implements Node {
   """
   A globally unique identifier. Can be used in various places throughout the system to identify this single value.
@@ -380,9 +1721,6 @@ type Person implements Node {
   ): EmailRecipientConnection!
 }
 
-"""A location in a connection that can be used for resuming pagination."""
-scalar Cursor
-
 """
 A condition to be used against `CompanyMember` object types. All fields are
 tested for equality and combined with a logical ‘and.’
@@ -428,48 +1766,6 @@ input CompanyMemberFilter {
 }
 
 """
-A filter to be used against UUID fields. All fields are combined with a logical ‘and.’
-"""
-input UUIDFilter {
-  """
-  Is null (if `true` is specified) or is not null (if `false` is specified).
-  """
-  isNull: Boolean
-
-  """Equal to the specified value."""
-  equalTo: UUID
-
-  """Not equal to the specified value."""
-  notEqualTo: UUID
-
-  """
-  Not equal to the specified value, treating null like an ordinary value.
-  """
-  distinctFrom: UUID
-
-  """Equal to the specified value, treating null like an ordinary value."""
-  notDistinctFrom: UUID
-
-  """Included in the specified list."""
-  in: [UUID!]
-
-  """Not included in the specified list."""
-  notIn: [UUID!]
-
-  """Less than the specified value."""
-  lessThan: UUID
-
-  """Less than or equal to the specified value."""
-  lessThanOrEqualTo: UUID
-
-  """Greater than the specified value."""
-  greaterThan: UUID
-
-  """Greater than or equal to the specified value."""
-  greaterThanOrEqualTo: UUID
-}
-
-"""
 A filter to be used against `Company` object types. All fields are combined with a logical ‘and.’
 """
 input CompanyFilter {
@@ -505,138 +1801,6 @@ input CompanyFilter {
 
   """Negates the expression."""
   not: CompanyFilter
-}
-
-"""
-A filter to be used against String fields. All fields are combined with a logical ‘and.’
-"""
-input StringFilter {
-  """
-  Is null (if `true` is specified) or is not null (if `false` is specified).
-  """
-  isNull: Boolean
-
-  """Equal to the specified value."""
-  equalTo: String
-
-  """Not equal to the specified value."""
-  notEqualTo: String
-
-  """
-  Not equal to the specified value, treating null like an ordinary value.
-  """
-  distinctFrom: String
-
-  """Equal to the specified value, treating null like an ordinary value."""
-  notDistinctFrom: String
-
-  """Included in the specified list."""
-  in: [String!]
-
-  """Not included in the specified list."""
-  notIn: [String!]
-
-  """Less than the specified value."""
-  lessThan: String
-
-  """Less than or equal to the specified value."""
-  lessThanOrEqualTo: String
-
-  """Greater than the specified value."""
-  greaterThan: String
-
-  """Greater than or equal to the specified value."""
-  greaterThanOrEqualTo: String
-
-  """Contains the specified string (case-sensitive)."""
-  includes: String
-
-  """Does not contain the specified string (case-sensitive)."""
-  notIncludes: String
-
-  """Contains the specified string (case-insensitive)."""
-  includesInsensitive: String
-
-  """Does not contain the specified string (case-insensitive)."""
-  notIncludesInsensitive: String
-
-  """Starts with the specified string (case-sensitive)."""
-  startsWith: String
-
-  """Does not start with the specified string (case-sensitive)."""
-  notStartsWith: String
-
-  """Starts with the specified string (case-insensitive)."""
-  startsWithInsensitive: String
-
-  """Does not start with the specified string (case-insensitive)."""
-  notStartsWithInsensitive: String
-
-  """Ends with the specified string (case-sensitive)."""
-  endsWith: String
-
-  """Does not end with the specified string (case-sensitive)."""
-  notEndsWith: String
-
-  """Ends with the specified string (case-insensitive)."""
-  endsWithInsensitive: String
-
-  """Does not end with the specified string (case-insensitive)."""
-  notEndsWithInsensitive: String
-
-  """
-  Matches the specified pattern (case-sensitive). An underscore (_) matches any single character; a percent sign (%) matches any sequence of zero or more characters.
-  """
-  like: String
-
-  """
-  Does not match the specified pattern (case-sensitive). An underscore (_) matches any single character; a percent sign (%) matches any sequence of zero or more characters.
-  """
-  notLike: String
-
-  """
-  Matches the specified pattern (case-insensitive). An underscore (_) matches any single character; a percent sign (%) matches any sequence of zero or more characters.
-  """
-  likeInsensitive: String
-
-  """
-  Does not match the specified pattern (case-insensitive). An underscore (_) matches any single character; a percent sign (%) matches any sequence of zero or more characters.
-  """
-  notLikeInsensitive: String
-
-  """Equal to the specified value (case-insensitive)."""
-  equalToInsensitive: String
-
-  """Not equal to the specified value (case-insensitive)."""
-  notEqualToInsensitive: String
-
-  """
-  Not equal to the specified value, treating null like an ordinary value (case-insensitive).
-  """
-  distinctFromInsensitive: String
-
-  """
-  Equal to the specified value, treating null like an ordinary value (case-insensitive).
-  """
-  notDistinctFromInsensitive: String
-
-  """Included in the specified list (case-insensitive)."""
-  inInsensitive: [String!]
-
-  """Not included in the specified list (case-insensitive)."""
-  notInInsensitive: [String!]
-
-  """Less than the specified value (case-insensitive)."""
-  lessThanInsensitive: String
-
-  """Less than or equal to the specified value (case-insensitive)."""
-  lessThanOrEqualToInsensitive: String
-
-  """Greater than the specified value (case-insensitive)."""
-  greaterThanInsensitive: String
-
-  """Greater than or equal to the specified value (case-insensitive)."""
-  greaterThanOrEqualToInsensitive: String
 }
 
 """
@@ -785,275 +1949,6 @@ input InvoiceLineItemFilter {
 
   """Negates the expression."""
   not: InvoiceLineItemFilter
-}
-
-"""
-A filter to be used against `Product` object types. All fields are combined with a logical ‘and.’
-"""
-input ProductFilter {
-  """Filter by the object’s `rowId` field."""
-  rowId: UUIDFilter
-
-  """Filter by the object’s `organizationId` field."""
-  organizationId: StringFilter
-
-  """Filter by the object’s `sku` field."""
-  sku: StringFilter
-
-  """Filter by the object’s `listingTemplateId` field."""
-  listingTemplateId: UUIDFilter
-
-  """Filter by the object’s `inventoryAdjustments` relation."""
-  inventoryAdjustments: ProductToManyInventoryAdjustmentFilter
-
-  """Some related `inventoryAdjustments` exist."""
-  inventoryAdjustmentsExist: Boolean
-
-  """Filter by the object’s `productExternalLinks` relation."""
-  productExternalLinks: ProductToManyProductExternalLinkFilter
-
-  """Some related `productExternalLinks` exist."""
-  productExternalLinksExist: Boolean
-
-  """Filter by the object’s `productVariants` relation."""
-  productVariants: ProductToManyProductVariantFilter
-
-  """Some related `productVariants` exist."""
-  productVariantsExist: Boolean
-
-  """Filter by the object’s `listingTemplate` relation."""
-  listingTemplate: ListingTemplateFilter
-
-  """A related `listingTemplate` exists."""
-  listingTemplateExists: Boolean
-
-  """Filter by the object’s `supplier` relation."""
-  supplier: SupplierFilter
-
-  """A related `supplier` exists."""
-  supplierExists: Boolean
-
-  """Checks for all expressions in this list."""
-  and: [ProductFilter!]
-
-  """Checks for any expressions in this list."""
-  or: [ProductFilter!]
-
-  """Negates the expression."""
-  not: ProductFilter
-}
-
-"""
-A filter to be used against many `InventoryAdjustment` object types. All fields are combined with a logical ‘and.’
-"""
-input ProductToManyInventoryAdjustmentFilter {
-  """
-  Every related `InventoryAdjustment` matches the filter criteria. All fields are combined with a logical ‘and.’
-  """
-  every: InventoryAdjustmentFilter
-
-  """
-  Some related `InventoryAdjustment` matches the filter criteria. All fields are combined with a logical ‘and.’
-  """
-  some: InventoryAdjustmentFilter
-
-  """
-  No related `InventoryAdjustment` matches the filter criteria. All fields are combined with a logical ‘and.’
-  """
-  none: InventoryAdjustmentFilter
-}
-
-"""
-A filter to be used against `InventoryAdjustment` object types. All fields are combined with a logical ‘and.’
-"""
-input InventoryAdjustmentFilter {
-  """Filter by the object’s `rowId` field."""
-  rowId: UUIDFilter
-
-  """Filter by the object’s `productId` field."""
-  productId: UUIDFilter
-
-  """Filter by the object’s `product` relation."""
-  product: ProductFilter
-
-  """Checks for all expressions in this list."""
-  and: [InventoryAdjustmentFilter!]
-
-  """Checks for any expressions in this list."""
-  or: [InventoryAdjustmentFilter!]
-
-  """Negates the expression."""
-  not: InventoryAdjustmentFilter
-}
-
-"""
-A filter to be used against many `ProductExternalLink` object types. All fields are combined with a logical ‘and.’
-"""
-input ProductToManyProductExternalLinkFilter {
-  """
-  Every related `ProductExternalLink` matches the filter criteria. All fields are combined with a logical ‘and.’
-  """
-  every: ProductExternalLinkFilter
-
-  """
-  Some related `ProductExternalLink` matches the filter criteria. All fields are combined with a logical ‘and.’
-  """
-  some: ProductExternalLinkFilter
-
-  """
-  No related `ProductExternalLink` matches the filter criteria. All fields are combined with a logical ‘and.’
-  """
-  none: ProductExternalLinkFilter
-}
-
-"""
-A filter to be used against `ProductExternalLink` object types. All fields are combined with a logical ‘and.’
-"""
-input ProductExternalLinkFilter {
-  """Filter by the object’s `rowId` field."""
-  rowId: UUIDFilter
-
-  """Filter by the object’s `productId` field."""
-  productId: UUIDFilter
-
-  """Filter by the object’s `provider` field."""
-  provider: StringFilter
-
-  """Filter by the object’s `externalId` field."""
-  externalId: StringFilter
-
-  """Filter by the object’s `product` relation."""
-  product: ProductFilter
-
-  """Checks for all expressions in this list."""
-  and: [ProductExternalLinkFilter!]
-
-  """Checks for any expressions in this list."""
-  or: [ProductExternalLinkFilter!]
-
-  """Negates the expression."""
-  not: ProductExternalLinkFilter
-}
-
-"""
-A filter to be used against many `ProductVariant` object types. All fields are combined with a logical ‘and.’
-"""
-input ProductToManyProductVariantFilter {
-  """
-  Every related `ProductVariant` matches the filter criteria. All fields are combined with a logical ‘and.’
-  """
-  every: ProductVariantFilter
-
-  """
-  Some related `ProductVariant` matches the filter criteria. All fields are combined with a logical ‘and.’
-  """
-  some: ProductVariantFilter
-
-  """
-  No related `ProductVariant` matches the filter criteria. All fields are combined with a logical ‘and.’
-  """
-  none: ProductVariantFilter
-}
-
-"""
-A filter to be used against `ProductVariant` object types. All fields are combined with a logical ‘and.’
-"""
-input ProductVariantFilter {
-  """Filter by the object’s `rowId` field."""
-  rowId: UUIDFilter
-
-  """Filter by the object’s `organizationId` field."""
-  organizationId: StringFilter
-
-  """Filter by the object’s `productId` field."""
-  productId: UUIDFilter
-
-  """Filter by the object’s `sku` field."""
-  sku: StringFilter
-
-  """Filter by the object’s `product` relation."""
-  product: ProductFilter
-
-  """Checks for all expressions in this list."""
-  and: [ProductVariantFilter!]
-
-  """Checks for any expressions in this list."""
-  or: [ProductVariantFilter!]
-
-  """Negates the expression."""
-  not: ProductVariantFilter
-}
-
-"""
-A filter to be used against `ListingTemplate` object types. All fields are combined with a logical ‘and.’
-"""
-input ListingTemplateFilter {
-  """Filter by the object’s `rowId` field."""
-  rowId: UUIDFilter
-
-  """Filter by the object’s `organizationId` field."""
-  organizationId: StringFilter
-
-  """Filter by the object’s `name` field."""
-  name: StringFilter
-
-  """Filter by the object’s `products` relation."""
-  products: ListingTemplateToManyProductFilter
-
-  """Some related `products` exist."""
-  productsExist: Boolean
-
-  """Checks for all expressions in this list."""
-  and: [ListingTemplateFilter!]
-
-  """Checks for any expressions in this list."""
-  or: [ListingTemplateFilter!]
-
-  """Negates the expression."""
-  not: ListingTemplateFilter
-}
-
-"""
-A filter to be used against many `Product` object types. All fields are combined with a logical ‘and.’
-"""
-input ListingTemplateToManyProductFilter {
-  """
-  Every related `Product` matches the filter criteria. All fields are combined with a logical ‘and.’
-  """
-  every: ProductFilter
-
-  """
-  Some related `Product` matches the filter criteria. All fields are combined with a logical ‘and.’
-  """
-  some: ProductFilter
-
-  """
-  No related `Product` matches the filter criteria. All fields are combined with a logical ‘and.’
-  """
-  none: ProductFilter
-}
-
-"""
-A filter to be used against `Supplier` object types. All fields are combined with a logical ‘and.’
-"""
-input SupplierFilter {
-  """Filter by the object’s `rowId` field."""
-  rowId: UUIDFilter
-
-  """Filter by the object’s `organizationId` field."""
-  organizationId: StringFilter
-
-  """Filter by the object’s `code` field."""
-  code: StringFilter
-
-  """Checks for all expressions in this list."""
-  and: [SupplierFilter!]
-
-  """Checks for any expressions in this list."""
-  or: [SupplierFilter!]
-
-  """Negates the expression."""
-  not: SupplierFilter
 }
 
 """
@@ -1701,21 +2596,6 @@ type PersonEdge {
   node: Person
 }
 
-"""Information about pagination in a connection."""
-type PageInfo {
-  """When paginating forwards, are there more items?"""
-  hasNextPage: Boolean!
-
-  """When paginating backwards, are there more items?"""
-  hasPreviousPage: Boolean!
-
-  """When paginating backwards, the cursor to continue."""
-  startCursor: Cursor
-
-  """When paginating forwards, the cursor to continue."""
-  endCursor: Cursor
-}
-
 """
 A condition to be used against `Person` object types. All fields are tested for equality and combined with a logical ‘and.’
 """
@@ -2132,11 +3012,6 @@ type Invoice implements Node {
 """A calendar date in YYYY-MM-DD format."""
 scalar Date
 
-"""
-A floating point number that requires more precision than IEEE 754 binary 64
-"""
-scalar BigFloat
-
 """A connection to a list of `InvoiceLineItem` values."""
 type InvoiceLineItemConnection {
   """A list of `InvoiceLineItem` objects."""
@@ -2175,538 +3050,6 @@ type InvoiceLineItem implements Node {
 
   """Reads a single `Product` that is related to this `InvoiceLineItem`."""
   product: Product
-}
-
-type Product implements Node {
-  """
-  A globally unique identifier. Can be used in various places throughout the system to identify this single value.
-  """
-  id: ID!
-  rowId: UUID!
-  organizationId: String!
-  name: String!
-  description: String
-  sku: String
-  unitPrice: BigFloat
-  currentQuantity: Int
-  lowStockThreshold: Int
-  isActive: Boolean
-  createdAt: Datetime
-  updatedAt: Datetime
-  supplierId: UUID
-  fulfillmentType: String
-  supplierSku: String
-  upc: String
-  costPrice: BigFloat
-  retailPrice: BigFloat
-  weight: BigFloat
-  category1: String
-  category2: String
-  imageUrl: String
-  imageUrl2: String
-  imageUrl3: String
-  isRestricted: Boolean
-  channels: [String]
-  listingTemplateId: UUID
-  templateFields: JSON!
-  tags: JSON!
-
-  """Reads a single `ListingTemplate` that is related to this `Product`."""
-  listingTemplate: ListingTemplate
-
-  """Reads a single `Supplier` that is related to this `Product`."""
-  supplier: Supplier
-
-  """Reads and enables pagination through a set of `InventoryAdjustment`."""
-  inventoryAdjustments(
-    """Only read the first `n` values of the set."""
-    first: Int
-
-    """Only read the last `n` values of the set."""
-    last: Int
-
-    """
-    Skip the first `n` values from our `after` cursor, an alternative to cursor
-    based pagination. May not be used with `last`.
-    """
-    offset: Int
-
-    """Read all values in the set before (above) this cursor."""
-    before: Cursor
-
-    """Read all values in the set after (below) this cursor."""
-    after: Cursor
-
-    """
-    A condition to be used in determining which values should be returned by the collection.
-    """
-    condition: InventoryAdjustmentCondition
-
-    """
-    A filter to be used in determining which values should be returned by the collection.
-    """
-    filter: InventoryAdjustmentFilter
-
-    """The method to use when ordering `InventoryAdjustment`."""
-    orderBy: [InventoryAdjustmentOrderBy!] = [PRIMARY_KEY_ASC]
-  ): InventoryAdjustmentConnection!
-
-  """Reads and enables pagination through a set of `ProductExternalLink`."""
-  productExternalLinks(
-    """Only read the first `n` values of the set."""
-    first: Int
-
-    """Only read the last `n` values of the set."""
-    last: Int
-
-    """
-    Skip the first `n` values from our `after` cursor, an alternative to cursor
-    based pagination. May not be used with `last`.
-    """
-    offset: Int
-
-    """Read all values in the set before (above) this cursor."""
-    before: Cursor
-
-    """Read all values in the set after (below) this cursor."""
-    after: Cursor
-
-    """
-    A condition to be used in determining which values should be returned by the collection.
-    """
-    condition: ProductExternalLinkCondition
-
-    """
-    A filter to be used in determining which values should be returned by the collection.
-    """
-    filter: ProductExternalLinkFilter
-
-    """The method to use when ordering `ProductExternalLink`."""
-    orderBy: [ProductExternalLinkOrderBy!] = [PRIMARY_KEY_ASC]
-  ): ProductExternalLinkConnection!
-
-  """Reads and enables pagination through a set of `ProductVariant`."""
-  productVariants(
-    """Only read the first `n` values of the set."""
-    first: Int
-
-    """Only read the last `n` values of the set."""
-    last: Int
-
-    """
-    Skip the first `n` values from our `after` cursor, an alternative to cursor
-    based pagination. May not be used with `last`.
-    """
-    offset: Int
-
-    """Read all values in the set before (above) this cursor."""
-    before: Cursor
-
-    """Read all values in the set after (below) this cursor."""
-    after: Cursor
-
-    """
-    A condition to be used in determining which values should be returned by the collection.
-    """
-    condition: ProductVariantCondition
-
-    """
-    A filter to be used in determining which values should be returned by the collection.
-    """
-    filter: ProductVariantFilter
-
-    """The method to use when ordering `ProductVariant`."""
-    orderBy: [ProductVariantOrderBy!] = [PRIMARY_KEY_ASC]
-  ): ProductVariantConnection!
-
-  """
-  The product's channel listing description rendered from its listing
-  template. Null when the product has no template, or when the
-  template uses a placeholder the product does not fill.
-  """
-  renderedListingDescription: String
-}
-
-type ListingTemplate implements Node {
-  """
-  A globally unique identifier. Can be used in various places throughout the system to identify this single value.
-  """
-  id: ID!
-  rowId: UUID!
-  organizationId: String!
-  name: String!
-  description: String!
-  tags: JSON!
-  materials: JSON
-  channelDefaults: JSON!
-  createdAt: Datetime
-  updatedAt: Datetime
-
-  """Reads and enables pagination through a set of `Product`."""
-  products(
-    """Only read the first `n` values of the set."""
-    first: Int
-
-    """Only read the last `n` values of the set."""
-    last: Int
-
-    """
-    Skip the first `n` values from our `after` cursor, an alternative to cursor
-    based pagination. May not be used with `last`.
-    """
-    offset: Int
-
-    """Read all values in the set before (above) this cursor."""
-    before: Cursor
-
-    """Read all values in the set after (below) this cursor."""
-    after: Cursor
-
-    """
-    A condition to be used in determining which values should be returned by the collection.
-    """
-    condition: ProductCondition
-
-    """
-    A filter to be used in determining which values should be returned by the collection.
-    """
-    filter: ProductFilter
-
-    """The method to use when ordering `Product`."""
-    orderBy: [ProductOrderBy!] = [PRIMARY_KEY_ASC]
-  ): ProductConnection!
-}
-
-"""A connection to a list of `Product` values."""
-type ProductConnection {
-  """A list of `Product` objects."""
-  nodes: [Product]!
-
-  """
-  A list of edges which contains the `Product` and cursor to aid in pagination.
-  """
-  edges: [ProductEdge]!
-
-  """Information to aid in pagination."""
-  pageInfo: PageInfo!
-
-  """The count of *all* `Product` you could get from the connection."""
-  totalCount: Int!
-}
-
-"""A `Product` edge in the connection."""
-type ProductEdge {
-  """A cursor for use in pagination."""
-  cursor: Cursor
-
-  """The `Product` at the end of the edge."""
-  node: Product
-}
-
-"""
-A condition to be used against `Product` object types. All fields are tested for equality and combined with a logical ‘and.’
-"""
-input ProductCondition {
-  """Checks for equality with the object’s `rowId` field."""
-  rowId: UUID
-
-  """Checks for equality with the object’s `organizationId` field."""
-  organizationId: String
-
-  """Checks for equality with the object’s `sku` field."""
-  sku: String
-
-  """Checks for equality with the object’s `listingTemplateId` field."""
-  listingTemplateId: UUID
-}
-
-"""Methods to use when ordering `Product`."""
-enum ProductOrderBy {
-  NATURAL
-  PRIMARY_KEY_ASC
-  PRIMARY_KEY_DESC
-  ROW_ID_ASC
-  ROW_ID_DESC
-  ORGANIZATION_ID_ASC
-  ORGANIZATION_ID_DESC
-  SKU_ASC
-  SKU_DESC
-  LISTING_TEMPLATE_ID_ASC
-  LISTING_TEMPLATE_ID_DESC
-}
-
-type Supplier implements Node {
-  """
-  A globally unique identifier. Can be used in various places throughout the system to identify this single value.
-  """
-  id: ID!
-  rowId: UUID!
-  organizationId: String!
-  name: String!
-  code: String
-  contactEmail: String
-  contactPhone: String
-  website: String
-  notes: String
-  isActive: Boolean
-  createdAt: Datetime
-  updatedAt: Datetime
-}
-
-"""A connection to a list of `InventoryAdjustment` values."""
-type InventoryAdjustmentConnection {
-  """A list of `InventoryAdjustment` objects."""
-  nodes: [InventoryAdjustment]!
-
-  """
-  A list of edges which contains the `InventoryAdjustment` and cursor to aid in pagination.
-  """
-  edges: [InventoryAdjustmentEdge]!
-
-  """Information to aid in pagination."""
-  pageInfo: PageInfo!
-
-  """
-  The count of *all* `InventoryAdjustment` you could get from the connection.
-  """
-  totalCount: Int!
-}
-
-type InventoryAdjustment implements Node {
-  """
-  A globally unique identifier. Can be used in various places throughout the system to identify this single value.
-  """
-  id: ID!
-  rowId: UUID!
-  productId: UUID!
-  quantityChange: Int!
-  reason: String!
-  referenceId: UUID
-  createdAt: Datetime
-
-  """
-  Reads a single `Product` that is related to this `InventoryAdjustment`.
-  """
-  product: Product
-}
-
-"""A `InventoryAdjustment` edge in the connection."""
-type InventoryAdjustmentEdge {
-  """A cursor for use in pagination."""
-  cursor: Cursor
-
-  """The `InventoryAdjustment` at the end of the edge."""
-  node: InventoryAdjustment
-}
-
-"""
-A condition to be used against `InventoryAdjustment` object types. All fields
-are tested for equality and combined with a logical ‘and.’
-"""
-input InventoryAdjustmentCondition {
-  """Checks for equality with the object’s `rowId` field."""
-  rowId: UUID
-
-  """Checks for equality with the object’s `productId` field."""
-  productId: UUID
-}
-
-"""Methods to use when ordering `InventoryAdjustment`."""
-enum InventoryAdjustmentOrderBy {
-  NATURAL
-  PRIMARY_KEY_ASC
-  PRIMARY_KEY_DESC
-  ROW_ID_ASC
-  ROW_ID_DESC
-  PRODUCT_ID_ASC
-  PRODUCT_ID_DESC
-}
-
-"""A connection to a list of `ProductExternalLink` values."""
-type ProductExternalLinkConnection {
-  """A list of `ProductExternalLink` objects."""
-  nodes: [ProductExternalLink]!
-
-  """
-  A list of edges which contains the `ProductExternalLink` and cursor to aid in pagination.
-  """
-  edges: [ProductExternalLinkEdge]!
-
-  """Information to aid in pagination."""
-  pageInfo: PageInfo!
-
-  """
-  The count of *all* `ProductExternalLink` you could get from the connection.
-  """
-  totalCount: Int!
-}
-
-type ProductExternalLink implements Node {
-  """
-  A globally unique identifier. Can be used in various places throughout the system to identify this single value.
-  """
-  id: ID!
-  rowId: UUID!
-  productId: UUID!
-  provider: String!
-  externalId: String!
-  metadata: JSON
-  createdAt: Datetime
-  updatedAt: Datetime
-
-  """
-  Reads a single `Product` that is related to this `ProductExternalLink`.
-  """
-  product: Product
-}
-
-"""A `ProductExternalLink` edge in the connection."""
-type ProductExternalLinkEdge {
-  """A cursor for use in pagination."""
-  cursor: Cursor
-
-  """The `ProductExternalLink` at the end of the edge."""
-  node: ProductExternalLink
-}
-
-"""
-A condition to be used against `ProductExternalLink` object types. All fields
-are tested for equality and combined with a logical ‘and.’
-"""
-input ProductExternalLinkCondition {
-  """Checks for equality with the object’s `rowId` field."""
-  rowId: UUID
-
-  """Checks for equality with the object’s `productId` field."""
-  productId: UUID
-
-  """Checks for equality with the object’s `provider` field."""
-  provider: String
-
-  """Checks for equality with the object’s `externalId` field."""
-  externalId: String
-}
-
-"""Methods to use when ordering `ProductExternalLink`."""
-enum ProductExternalLinkOrderBy {
-  NATURAL
-  PRIMARY_KEY_ASC
-  PRIMARY_KEY_DESC
-  ROW_ID_ASC
-  ROW_ID_DESC
-  PRODUCT_ID_ASC
-  PRODUCT_ID_DESC
-  PROVIDER_ASC
-  PROVIDER_DESC
-  EXTERNAL_ID_ASC
-  EXTERNAL_ID_DESC
-}
-
-"""A connection to a list of `ProductVariant` values."""
-type ProductVariantConnection {
-  """A list of `ProductVariant` objects."""
-  nodes: [ProductVariant]!
-
-  """
-  A list of edges which contains the `ProductVariant` and cursor to aid in pagination.
-  """
-  edges: [ProductVariantEdge]!
-
-  """Information to aid in pagination."""
-  pageInfo: PageInfo!
-
-  """The count of *all* `ProductVariant` you could get from the connection."""
-  totalCount: Int!
-}
-
-type ProductVariant implements Node {
-  """
-  A globally unique identifier. Can be used in various places throughout the system to identify this single value.
-  """
-  id: ID!
-  rowId: UUID!
-  organizationId: String!
-  productId: UUID!
-  sku: String
-  options: JSON!
-  price: BigFloat
-  costPrice: BigFloat
-  supplierSku: String
-  quantity: Int!
-  isActive: Boolean!
-  position: Int!
-  createdAt: Datetime
-  updatedAt: Datetime
-
-  """
-  Lowercase hex SHA-256 of the variant's print file (STL). Members download the file from GET /print-files/:variantId with their access token. Temporary until Foundry, which becomes the home for model files (plans/2026-12-10-matterforge-model-files-roadmap.md).
-  """
-  printFileSha256: String
-
-  """
-  Size of the variant's print file in bytes. Temporary until Foundry, which becomes the home for model files (plans/2026-12-10-matterforge-model-files-roadmap.md).
-  """
-  printFileSizeBytes: Int
-
-  """
-  Original filename of the variant's print file. Temporary until Foundry, which becomes the home for model files (plans/2026-12-10-matterforge-model-files-roadmap.md).
-  """
-  printFileName: String
-
-  """
-  When the variant's current print file was uploaded. Temporary until Foundry, which becomes the home for model files (plans/2026-12-10-matterforge-model-files-roadmap.md).
-  """
-  printFileUploadedAt: Datetime
-
-  """
-  The manufacturing supplier's id for the current print file (the Slant 3D file id). Cleared when the print file changes. Not the supplier SKU, which names the variant itself. Temporary until Foundry, which becomes the home for model files (plans/2026-12-10-matterforge-model-files-roadmap.md).
-  """
-  supplierFileId: String
-
-  """Reads a single `Product` that is related to this `ProductVariant`."""
-  product: Product
-}
-
-"""A `ProductVariant` edge in the connection."""
-type ProductVariantEdge {
-  """A cursor for use in pagination."""
-  cursor: Cursor
-
-  """The `ProductVariant` at the end of the edge."""
-  node: ProductVariant
-}
-
-"""
-A condition to be used against `ProductVariant` object types. All fields are
-tested for equality and combined with a logical ‘and.’
-"""
-input ProductVariantCondition {
-  """Checks for equality with the object’s `rowId` field."""
-  rowId: UUID
-
-  """Checks for equality with the object’s `organizationId` field."""
-  organizationId: String
-
-  """Checks for equality with the object’s `productId` field."""
-  productId: UUID
-
-  """Checks for equality with the object’s `sku` field."""
-  sku: String
-}
-
-"""Methods to use when ordering `ProductVariant`."""
-enum ProductVariantOrderBy {
-  NATURAL
-  PRIMARY_KEY_ASC
-  PRIMARY_KEY_DESC
-  ROW_ID_ASC
-  ROW_ID_DESC
-  ORGANIZATION_ID_ASC
-  ORGANIZATION_ID_DESC
-  PRODUCT_ID_ASC
-  PRODUCT_ID_DESC
-  SKU_ASC
-  SKU_DESC
 }
 
 """A `InvoiceLineItem` edge in the connection."""
@@ -3425,6 +3768,85 @@ enum ChannelConnectionOrderBy {
   ORGANIZATION_ID_DESC
   PROVIDER_ASC
   PROVIDER_DESC
+}
+
+"""A connection to a list of `ChannelOrder` values."""
+type ChannelOrderConnection {
+  """A list of `ChannelOrder` objects."""
+  nodes: [ChannelOrder]!
+
+  """
+  A list of edges which contains the `ChannelOrder` and cursor to aid in pagination.
+  """
+  edges: [ChannelOrderEdge]!
+
+  """Information to aid in pagination."""
+  pageInfo: PageInfo!
+
+  """The count of *all* `ChannelOrder` you could get from the connection."""
+  totalCount: Int!
+}
+
+"""A `ChannelOrder` edge in the connection."""
+type ChannelOrderEdge {
+  """A cursor for use in pagination."""
+  cursor: Cursor
+
+  """The `ChannelOrder` at the end of the edge."""
+  node: ChannelOrder
+}
+
+"""
+A condition to be used against `ChannelOrder` object types. All fields are
+tested for equality and combined with a logical ‘and.’
+"""
+input ChannelOrderCondition {
+  """Checks for equality with the object’s `rowId` field."""
+  rowId: UUID
+
+  """Checks for equality with the object’s `organizationId` field."""
+  organizationId: String
+
+  """Checks for equality with the object’s `connectionId` field."""
+  connectionId: UUID
+
+  """Checks for equality with the object’s `provider` field."""
+  provider: String
+
+  """Checks for equality with the object’s `externalId` field."""
+  externalId: String
+
+  """Checks for equality with the object’s `status` field."""
+  status: String
+
+  """Checks for equality with the object’s `placedAt` field."""
+  placedAt: Datetime
+
+  """Checks for equality with the object’s `updatedAt` field."""
+  updatedAt: Datetime
+}
+
+"""Methods to use when ordering `ChannelOrder`."""
+enum ChannelOrderOrderBy {
+  NATURAL
+  PRIMARY_KEY_ASC
+  PRIMARY_KEY_DESC
+  ROW_ID_ASC
+  ROW_ID_DESC
+  ORGANIZATION_ID_ASC
+  ORGANIZATION_ID_DESC
+  CONNECTION_ID_ASC
+  CONNECTION_ID_DESC
+  PROVIDER_ASC
+  PROVIDER_DESC
+  EXTERNAL_ID_ASC
+  EXTERNAL_ID_DESC
+  STATUS_ASC
+  STATUS_DESC
+  PLACED_AT_ASC
+  PLACED_AT_DESC
+  UPDATED_AT_ASC
+  UPDATED_AT_DESC
 }
 
 """A connection to a list of `Company` values."""
@@ -7174,6 +7596,19 @@ type ConvertQuoteToInvoicePayload {
   skippedLineItems: [ConvertQuoteSkippedLineItem!]!
 }
 
+input MarkOrderShippedInput {
+  channelOrderId: UUID!
+
+  """Carrier name as the sales channel knows it, e.g. usps"""
+  carrier: String!
+  trackingNumber: String!
+}
+
+type MarkOrderShippedPayload {
+  """The order, now shipped"""
+  channelOrder: ChannelOrder
+}
+
 """The root query type which gives access points into the data universe."""
 type Query implements Node {
   """
@@ -7192,6 +7627,12 @@ type Query implements Node {
 
   """Get a single `ChannelConnection`."""
   channelConnection(rowId: UUID!): ChannelConnection
+
+  """Get a single `ChannelOrder`."""
+  channelOrder(rowId: UUID!): ChannelOrder
+
+  """Get a single `ChannelOrderLine`."""
+  channelOrderLine(rowId: UUID!): ChannelOrderLine
 
   """Get a single `Company`."""
   company(rowId: UUID!): Company
@@ -7275,6 +7716,22 @@ type Query implements Node {
     """
     id: ID!
   ): ChannelConnection
+
+  """Reads a single `ChannelOrder` using its globally unique `ID`."""
+  channelOrderById(
+    """
+    The globally unique `ID` to be used in selecting a single `ChannelOrder`.
+    """
+    id: ID!
+  ): ChannelOrder
+
+  """Reads a single `ChannelOrderLine` using its globally unique `ID`."""
+  channelOrderLineById(
+    """
+    The globally unique `ID` to be used in selecting a single `ChannelOrderLine`.
+    """
+    id: ID!
+  ): ChannelOrderLine
 
   """Reads a single `Company` using its globally unique `ID`."""
   companyById(
@@ -7505,6 +7962,74 @@ type Query implements Node {
     """The method to use when ordering `ChannelConnection`."""
     orderBy: [ChannelConnectionOrderBy!] = [PRIMARY_KEY_ASC]
   ): ChannelConnectionConnection
+
+  """Reads and enables pagination through a set of `ChannelOrder`."""
+  channelOrders(
+    """Only read the first `n` values of the set."""
+    first: Int
+
+    """Only read the last `n` values of the set."""
+    last: Int
+
+    """
+    Skip the first `n` values from our `after` cursor, an alternative to cursor
+    based pagination. May not be used with `last`.
+    """
+    offset: Int
+
+    """Read all values in the set before (above) this cursor."""
+    before: Cursor
+
+    """Read all values in the set after (below) this cursor."""
+    after: Cursor
+
+    """
+    A condition to be used in determining which values should be returned by the collection.
+    """
+    condition: ChannelOrderCondition
+
+    """
+    A filter to be used in determining which values should be returned by the collection.
+    """
+    filter: ChannelOrderFilter
+
+    """The method to use when ordering `ChannelOrder`."""
+    orderBy: [ChannelOrderOrderBy!] = [PRIMARY_KEY_ASC]
+  ): ChannelOrderConnection
+
+  """Reads and enables pagination through a set of `ChannelOrderLine`."""
+  channelOrderLines(
+    """Only read the first `n` values of the set."""
+    first: Int
+
+    """Only read the last `n` values of the set."""
+    last: Int
+
+    """
+    Skip the first `n` values from our `after` cursor, an alternative to cursor
+    based pagination. May not be used with `last`.
+    """
+    offset: Int
+
+    """Read all values in the set before (above) this cursor."""
+    before: Cursor
+
+    """Read all values in the set after (below) this cursor."""
+    after: Cursor
+
+    """
+    A condition to be used in determining which values should be returned by the collection.
+    """
+    condition: ChannelOrderLineCondition
+
+    """
+    A filter to be used in determining which values should be returned by the collection.
+    """
+    filter: ChannelOrderLineFilter
+
+    """The method to use when ordering `ChannelOrderLine`."""
+    orderBy: [ChannelOrderLineOrderBy!] = [PRIMARY_KEY_ASC]
+  ): ChannelOrderLineConnection
 
   """Reads and enables pagination through a set of `Company`."""
   companies(
@@ -8857,6 +9382,18 @@ type Mutation {
     """
     input: ConvertQuoteToInvoiceInput!
   ): ConvertQuoteToInvoicePayload
+
+  """
+  Record a channel order's shipment on its sales channel, which
+  notifies the buyer, and mark it shipped. Repeating it with the same
+  tracking number changes nothing.
+  """
+  markOrderShipped(
+    """
+    The exclusive input argument for this mutation. An object type, make sure to see documentation for this object’s fields.
+    """
+    input: MarkOrderShippedInput!
+  ): MarkOrderShippedPayload
 }
 
 type WorkspacePlanLimit {
