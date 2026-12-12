@@ -7088,6 +7088,35 @@ type SendEmailCampaignPayload {
   scheduledAt: Datetime
 }
 
+"""One email Herald sent a contact"""
+type HeraldEmailCopy {
+  messageId: String!
+  personId: String!
+  email: String!
+  broadcastId: String
+
+  """The Herald broadcast's name, null once it is deleted"""
+  broadcastName: String
+  subject: String!
+
+  """sent, delivered, opened, replied, bounced, complained, or failed"""
+  state: String!
+  sentAt: Datetime!
+  openedAt: Datetime
+  openCount: Int!
+  clickedAt: Datetime
+  repliedAt: Datetime
+}
+
+type HeraldEmailActivity {
+  """Whether the workspace has connected Herald"""
+  connected: Boolean!
+
+  """Newest first"""
+  copies: [HeraldEmailCopy!]!
+  hasMore: Boolean!
+}
+
 input CreateApiKeyInput {
   organizationId: String!
 
@@ -8256,6 +8285,12 @@ type Query implements Node {
     orderBy: [SupplierOrderBy!] = [PRIMARY_KEY_ASC]
   ): SupplierConnection
   emailSending(organizationId: String!): EmailSendingStatus!
+
+  """
+  Email Herald sent this workspace's contacts, newest first, for one
+  contact or all of them, since a time. At most 500 per page
+  """
+  heraldEmailActivity(organizationId: String!, personId: UUID, since: Datetime, first: Int = 100, offset: Int = 0): HeraldEmailActivity!
 
   """
   Render an invoice as a self-contained HTML document suitable for

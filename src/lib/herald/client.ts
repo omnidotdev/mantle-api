@@ -142,3 +142,50 @@ export const linkMantle = async (
     throw new HeraldError("Herald did not accept the Mantle connection");
   }
 };
+
+/** One broadcast copy Herald sent to a Mantle person */
+export interface HeraldEmailCopy {
+  messageId: string;
+  mantlePersonId: string;
+  address: string;
+  broadcastId: string | null;
+  broadcastName: string | null;
+  subject: string;
+  state: string;
+  sentAt: string;
+  openedAt: string | null;
+  openCount: number;
+  clickedAt: string | null;
+  repliedAt: string | null;
+}
+
+/**
+ * One page of the email Herald sent the workspace's Mantle people, newest
+ * first. Herald owns the email, so Mantle reads it here and keeps no copy
+ */
+export const emailActivity = async (
+  apiKey: string,
+  variables: {
+    personId?: string | null;
+    since?: string | null;
+    first?: number;
+    offset?: number;
+  },
+): Promise<{ copies: HeraldEmailCopy[]; hasMore: boolean }> =>
+  (
+    await graphql<{
+      mantleEmailActivity: { copies: HeraldEmailCopy[]; hasMore: boolean };
+    }>(
+      apiKey,
+      `query ($personId: String, $since: Datetime, $first: Int, $offset: Int) {
+        mantleEmailActivity(personId: $personId, since: $since, first: $first, offset: $offset) {
+          hasMore
+          copies {
+            messageId mantlePersonId address broadcastId broadcastName subject
+            state sentAt openedAt openCount clickedAt repliedAt
+          }
+        }
+      }`,
+      variables,
+    )
+  ).mantleEmailActivity;
