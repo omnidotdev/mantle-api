@@ -142,6 +142,82 @@ describe("plan limits", () => {
     expect(await count("person")).toBe(2);
   });
 
+  /** A trusted service (service key), e.g. Omni Channel adding contacts */
+  const asService = () =>
+    ctx.graphqlAs(
+      { id: "service:internal", name: "Internal Service" },
+      ["*"],
+    );
+
+  const createPersonAsService = (org = ORG) =>
+    asService().execute<{ createPerson: { person: { rowId: string } } }>(
+      CREATE_PERSON,
+      {
+        input: {
+          person: { organizationId: org, firstName: "S", lastName: String(++seq) },
+        },
+      },
+    );
+
+  test("a trusted service is held to the target workspace's contact limit", async () => {
+    useAether();
+    answer(ORG, { tier: "free", max_contacts: "2" });
+
+    expect((await createPerson()).errors).toBeUndefined();
+    expect((await createPersonAsService()).errors).toBeUndefined();
+
+    const third = await createPersonAsService();
+    expect(limitCode(third)).toEqual({
+      code: "PLAN_LIMIT_REACHED",
+      limit: "max_contacts",
+    });
+    expect(third.errors?.[0]?.message).toContain("up to 2 contacts");
+    expect(await count("person")).toBe(2);
+  });
+
+  test("a trusted service's contact limit is per workspace", async () => {
+    useAether();
+    answer(ORG, { tier: "free", max_contacts: "1" });
+    answer(OTHER_ORG, { tier: "pro" });
+
+    expect((await createPersonAsService()).errors).toBeUndefined();
+    expect(limitCode(await createPersonAsService())?.code).toBe(
+      "PLAN_LIMIT_REACHED",
+    );
+
+    for (let i = 0; i < 3; i++)
+      expect((await createPersonAsService(OTHER_ORG)).errors).toBeUndefined();
+    expect(await count("person", OTHER_ORG)).toBe(3);
+  });
+
+  test("a trusted service is not limited for a bypass workspace", async () => {
+    useAether();
+    answer(ORG, { tier: "free", max_contacts: "0" });
+    process.env.BILLING_BYPASS_ORG_IDS = ORG;
+
+    expect((await createPersonAsService()).errors).toBeUndefined();
+  });
+
+  test("a trusted service is held to the monthly invoice limit", async () => {
+    useAether();
+    answer(ORG, { tier: "free", max_invoices_per_month: "1" });
+
+    const create = () =>
+      asService().execute(CREATE_INVOICE, {
+        input: {
+          invoice: {
+            organizationId: ORG,
+            invoiceNumber: `INV-${++seq}`,
+            issueDate: "2026-11-01",
+          },
+        },
+      });
+
+    expect((await create()).errors).toBeUndefined();
+    expect(limitCode(await create())?.limit).toBe("max_invoices_per_month");
+    expect(await count("invoice")).toBe(1);
+  });
+
   test("a person cannot be moved into another workspace (so not past its contact limit)", async () => {
     useAether();
     answer(ORG, { tier: "free", max_contacts: "1" });

@@ -277,6 +277,17 @@ describe("convertQuoteToInvoice", () => {
         ?.extensions,
     ).toEqual({ code: "PLAN_LIMIT_REACHED", limit: "max_invoices_per_month" });
 
+    // A trusted service converting on the workspace's behalf is limited too
+    const asService = ctx.graphqlAs(
+      { id: "service:internal", name: "Internal Service" },
+      ["*"],
+    );
+    const viaService = await convert(second.quoteId, asService);
+    expect(
+      (viaService.errors?.[0] as { extensions?: Record<string, unknown> })
+        ?.extensions?.code,
+    ).toBe("PLAN_LIMIT_REACHED");
+
     const quote = await one<Record<string, unknown>>(
       "select status, converted_invoice_id from quote where id = $1",
       [second.quoteId],
