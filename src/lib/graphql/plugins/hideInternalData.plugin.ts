@@ -55,10 +55,14 @@ const UNSEARCHABLE = {
 } as const;
 
 /**
- * Columns of a campaign recipient only the send flow and Herald's webhooks
- * write. Recipients are added by addEmailCampaignRecipients (no generated
- * create); a member may remove one, or mark that they replied
+ * Email campaigns are history: Herald now writes and sends email, so a
+ * campaign is never created or edited here (`-insert -update`; an unsent one
+ * may still be deleted). Its recipients are neither added nor removed
+ * (`-insert -delete`), and only Herald's webhooks and the reply check write
+ * these columns; a member may only mark that someone replied
  */
+const CAMPAIGN_HISTORY = { behavior: "-insert -update" } as const;
+const RECIPIENT_HISTORY = { behavior: "-insert -delete" } as const;
 const RECIPIENT_SERVER_COLUMNS = [
   "campaign_id",
   "person_id",
@@ -105,7 +109,8 @@ const HideInternalDataPlugin = jsonPgSmartTags(
         api_key: { tags: READ_ONLY },
         channel_order: { tags: READ_ONLY },
         channel_order_line: { tags: READ_ONLY },
-        email_recipient: { tags: { behavior: "-insert" } },
+        email_campaign: { tags: CAMPAIGN_HISTORY },
+        email_recipient: { tags: RECIPIENT_HISTORY },
       },
       attribute: {
         ...Object.fromEntries(
@@ -121,9 +126,6 @@ const HideInternalDataPlugin = jsonPgSmartTags(
         "custom_field.type": { tags: CREATE_ONLY },
         "inventory_adjustment.product_id": { tags: CREATE_ONLY },
         "inventory_adjustment.quantity_change": { tags: CREATE_ONLY },
-        "email_campaign.status": { tags: SERVER_ONLY },
-        "email_campaign.sent_at": { tags: SERVER_ONLY },
-        "email_campaign.scheduled_at": { tags: SERVER_ONLY },
         ...Object.fromEntries(
           RECIPIENT_SERVER_COLUMNS.map((column) => [
             `email_recipient.${column}`,

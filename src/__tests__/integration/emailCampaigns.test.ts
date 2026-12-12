@@ -7,7 +7,6 @@ import { hashApiKey, verifyApiKey } from "lib/apiKeys";
 import { API_PUBLIC_URL } from "lib/config/env.config";
 import { linkHeraldContacts } from "lib/emailCampaigns/heraldContacts";
 import { createHeraldWebhook } from "lib/emailCampaigns/heraldWebhook";
-import { sendDueCampaigns } from "lib/emailCampaigns/scheduler";
 import { mswServer } from "test/setup/mswServer";
 import { setupTestContext } from "test/setup/testContext";
 
@@ -25,14 +24,6 @@ interface Link {
   body: { apiUrl: string; apiKey: string };
 }
 
-interface Sent {
-  to: string;
-  from: string;
-  variables: Record<string, string>;
-  metadata?: Record<string, string>;
-  idempotencyKey?: string;
-}
-
 /** Herald's Mantle link answers with this status from now on */
 const failHeraldLink = (status = 500) =>
   mswServer.use(
@@ -42,15 +33,10 @@ const failHeraldLink = (status = 500) =>
   );
 
 /**
- * Mock Herald: verified domains, webhook creation, batch sends, and the
- * Mantle link (recorded in `links`)
+ * Mock Herald: verified domains, webhook creation, and the Mantle link
+ * (recorded in `links`)
  */
-const mockHerald = (
-  sent: Sent[] = [],
-  domains = ["topcrush.app"],
-  links: Link[] = [],
-) => {
-  let next = 0;
+const mockHerald = (domains = ["topcrush.app"], links: Link[] = []) =>
   mswServer.use(
     http.put(`${HERALD}/integrations/mantle`, async ({ request }) => {
       links.push({
@@ -86,20 +72,8 @@ const mockHerald = (
         data: { createWebhook: { webhookId: "wh-1", secret: SECRET } },
       });
     }),
-    http.post(`${HERALD}/messages/batch`, async ({ request }) => {
-      const { messages } = (await request.json()) as { messages: Sent[] };
-      sent.push(...messages);
-      return HttpResponse.json({
-        results: messages.map((message, index) =>
-          message.to.startsWith("bad")
-            ? { index, ok: false, code: "invalid_recipient", error: "Bad address" }
-            : { index, ok: true, id: `msg-${++next}`, status: "queued" },
-        ),
-      });
-    }),
   );
-  return sent;
-};
+
 
 describe("email campaigns", () => {
   const ctx = setupTestContext();
@@ -117,67 +91,24 @@ describe("email campaigns", () => {
       { input: { organizationId: ORG, apiKey: "hk_test" } },
     );
 
-  /** A draft campaign with three contacts: one at a company, one without email */
-  const seed = async (org = ORG) => {
-    const company = await one(
-      "insert into company (organization_id, name) values ($1, 'The Washington Post') returning id",
-      [org],
-    );
+  /** A campaign sent from Mantle before the move to Herald, with one recipient */
+  const seedSent = async (org = ORG) => {
     const ada = await one(
       "insert into person (organization_id, first_name, last_name, emails) values ($1, 'Ada', 'Lovelace', '{ada@wapo.test}') returning id",
       [org],
     );
-    await one(
-      "insert into company_member (company_id, person_id, is_primary) values ($1, $2, true) returning id",
-      [company, ada],
-    );
-    const bad = await one(
-      "insert into person (organization_id, first_name, last_name, emails) values ($1, 'Bad', 'Address', '{bad@x.test}') returning id",
-      [org],
-    );
-    const noEmail = await one(
-      "insert into person (organization_id, first_name, last_name) values ($1, 'No', 'Email') returning id",
-      [org],
-    );
     const campaign = await one(
-      `insert into email_campaign (organization_id, name, from_address, subject, html)
-       values ($1, 'Launch', 'TopCrush Press <press@topcrush.app>', 'Pitch', '<p>Hi {{firstName}}, {{agency}}</p>') returning id`,
+      `insert into email_campaign (organization_id, name, from_address, subject, html, status, sent_at)
+       values ($1, 'Launch', 'Press <press@topcrush.app>', 'Pitch', '<p>Hi</p>', 'sent', now()) returning id`,
       [org],
     );
-    return { campaign, people: [ada, bad, noEmail] };
+    const recipient = await one(
+      `insert into email_recipient (campaign_id, person_id, email, status, herald_message_id, sent_at)
+       values ($1, $2, 'ada@wapo.test', 'queued', 'msg-1', now()) returning id`,
+      [campaign, ada],
+    );
+    return { campaign, recipient };
   };
-
-  const addRecipients = (campaignId: string, personIds: string[]) =>
-    asMember().execute<{
-      addEmailCampaignRecipients: { added: number; skipped: number };
-    }>(
-      `mutation ($input: AddEmailCampaignRecipientsInput!) {
-        addEmailCampaignRecipients(input: $input) { added skipped }
-      }`,
-      { input: { campaignId, personIds } },
-    );
-
-  const send = (campaignId: string, testEmail?: string, sendAt?: string) =>
-    asMember().execute<{
-      sendEmailCampaign: {
-        sent: number;
-        failed: number;
-        scheduledAt: string | null;
-      };
-    }>(
-      `mutation ($input: SendEmailCampaignInput!) {
-        sendEmailCampaign(input: $input) { sent failed scheduledAt }
-      }`,
-      { input: { campaignId, testEmail, sendAt } },
-    );
-
-  const status = async (campaignId: string) =>
-    (
-      await ctx.pool.query(
-        "select status, scheduled_at from email_campaign where id = $1",
-        [campaignId],
-      )
-    ).rows[0];
 
   test("only owners and admins connect Herald", async () => {
     mockHerald();
@@ -204,208 +135,56 @@ describe("email campaigns", () => {
     });
   });
 
-  test("adds contacts with their first name and company, skipping those without email", async () => {
-    mockHerald();
-    const { campaign, people } = await seed();
+  test("campaigns are history: none is created, edited, sent, or added to", async () => {
+    const { campaign, recipient } = await seedSent();
 
-    const result = await addRecipients(campaign, people);
-    expect(result.errors).toBeUndefined();
-    expect(result.data?.addEmailCampaignRecipients).toEqual({
-      added: 2,
-      skipped: 1,
-    });
-
-    const rows = await ctx.pool.query(
-      "select email, variables from email_recipient where campaign_id = $1 order by email",
-      [campaign],
-    );
-    expect(rows.rows[0]).toMatchObject({
-      email: "ada@wapo.test",
-      variables: { firstName: "Ada", agency: "The Washington Post" },
-    });
-
-    // Adding the same people again adds nobody
+    for (const mutation of [
+      `mutation { createEmailCampaign(input: { emailCampaign: { organizationId: "${ORG}", name: "New", fromAddress: "a@topcrush.app", subject: "Hi" } }) { clientMutationId } }`,
+      `mutation { updateEmailCampaign(input: { rowId: "${campaign}", patch: { subject: "Changed" } }) { clientMutationId } }`,
+      `mutation { sendEmailCampaign(input: { campaignId: "${campaign}" }) { sent } }`,
+      `mutation { addEmailCampaignRecipients(input: { campaignId: "${campaign}", personIds: [] }) { added } }`,
+      `mutation { deleteEmailRecipient(input: { rowId: "${recipient}" }) { clientMutationId } }`,
+    ]) {
+      expect((await asMember().execute(mutation)).errors).toBeDefined();
+    }
     expect(
-      (await addRecipients(campaign, people)).data?.addEmailCampaignRecipients
-        .added,
-    ).toBe(0);
+      (
+        await ctx.pool.query(
+          "select count(*)::int as n from email_campaign where organization_id = $1",
+          [ORG],
+        )
+      ).rows[0].n,
+    ).toBe(1);
   });
 
-  test("a test send goes only to the test address and records nothing", async () => {
-    const sent = mockHerald();
-    await connect();
-    const { campaign, people } = await seed();
-    await addRecipients(campaign, people);
+  test("a member marks a reply by hand, and nothing else on the recipient", async () => {
+    const { recipient } = await seedSent();
+    const repliedAt = "2026-12-02T09:00:00.000Z";
 
-    expect((await send(campaign, "brian@topcrush.app")).errors).toBeUndefined();
-    expect(sent.map((m) => m.to)).toEqual(["brian@topcrush.app"]);
-    // Tests are previews, never deduplicated against the real send
-    expect(sent[0]?.idempotencyKey).toBeUndefined();
-    expect(sent[0]?.variables.firstName).toBe("Ada");
-
-    const statuses = await ctx.pool.query(
-      "select status from email_recipient where campaign_id = $1",
-      [campaign],
+    const marked = await asMember().execute(
+      `mutation ($input: UpdateEmailRecipientInput!) {
+        updateEmailRecipient(input: $input) { emailRecipient { repliedAt } }
+      }`,
+      { input: { rowId: recipient, patch: { repliedAt } } },
     );
-    expect(statuses.rows.every((r) => r.status === "pending")).toBe(true);
-  });
+    expect(marked.errors).toBeUndefined();
 
-  test("sends once, recording each message or its refusal", async () => {
-    const sent = mockHerald();
-    await connect();
-    const { campaign, people } = await seed();
-    await addRecipients(campaign, people);
-
-    const result = await send(campaign);
-    expect(result.errors).toBeUndefined();
-    expect(result.data?.sendEmailCampaign).toEqual({
-      sent: 1,
-      failed: 1,
-      scheduledAt: null,
-    });
-    expect(sent).toHaveLength(2);
-
-    const rows = await ctx.pool.query(
-      "select email, status, herald_message_id, error from email_recipient where campaign_id = $1 order by email",
-      [campaign],
+    const status = await asMember().execute(
+      `mutation ($input: UpdateEmailRecipientInput!) {
+        updateEmailRecipient(input: $input) { clientMutationId }
+      }`,
+      { input: { rowId: recipient, patch: { status: "delivered" } } },
     );
-    expect(rows.rows[0]).toMatchObject({
-      email: "ada@wapo.test",
-      status: "queued",
-      herald_message_id: "msg-1",
-    });
-    expect(rows.rows[1]).toMatchObject({ status: "failed" });
+    expect(status.errors).toBeDefined();
 
-    // Each real send carries a per-recipient key, so a retry can never email
-    // the same person twice
-    const keys = sent.map((m) => m.idempotencyKey);
-    expect(keys.every((k) => k?.startsWith("mantle-campaign-recipient-"))).toBe(true);
-    expect(new Set(keys).size).toBe(keys.length);
-
-    const status = await ctx.pool.query(
-      "select status, sent_at from email_campaign where id = $1",
-      [campaign],
-    );
-    expect(status.rows[0].status).toBe("sent");
-
-    // A second send is refused
-    expect((await send(campaign)).errors?.[0]?.message).toContain(
-      "already sent",
-    );
-    expect(sent).toHaveLength(2);
-  });
-
-  test("schedules a campaign and sends it once its time comes", async () => {
-    const sent = mockHerald();
-    await connect();
-    const { campaign, people } = await seed();
-    await addRecipients(campaign, people);
-
-    const later = new Date(Date.now() + 3_600_000).toISOString();
-    const result = await send(campaign, undefined, later);
-    expect(result.errors).toBeUndefined();
-    expect(result.data?.sendEmailCampaign.scheduledAt).toBe(later);
-    expect((await status(campaign)).status).toBe("scheduled");
-    expect(sent).toHaveLength(0);
-
-    // Not due yet: the scheduler leaves it alone
-    // biome-ignore lint/suspicious/noExplicitAny: test database client stands in for the pool
-    await sendDueCampaigns(ctx.db as any);
-    expect(sent).toHaveLength(0);
-
-    // Due: the scheduler sends it once
-    await ctx.pool.query(
-      "update email_campaign set scheduled_at = now() - interval '1 minute' where id = $1",
-      [campaign],
-    );
-    // biome-ignore lint/suspicious/noExplicitAny: test database client stands in for the pool
-    await sendDueCampaigns(ctx.db as any);
-    // biome-ignore lint/suspicious/noExplicitAny: test database client stands in for the pool
-    await sendDueCampaigns(ctx.db as any);
-    expect(sent).toHaveLength(2);
-    expect((await status(campaign)).status).toBe("sent");
-  });
-
-  test("finishes a scheduled send that stopped midway, without resending", async () => {
-    const sent = mockHerald();
-    await connect();
-    const { campaign, people } = await seed();
-    await addRecipients(campaign, people);
-    await send(campaign, undefined, new Date(Date.now() + 3_600_000).toISOString());
-
-    // The server stopped mid-send: claimed, one recipient already handed off
-    await ctx.pool.query(
-      "update email_campaign set status = 'sending', scheduled_at = now() - interval '20 minutes', updated_at = now() - interval '15 minutes' where id = $1",
-      [campaign],
-    );
-    await ctx.pool.query(
-      "update email_recipient set status = 'queued', herald_message_id = 'msg-earlier', sent_at = now() where campaign_id = $1 and email = 'ada@wapo.test'",
-      [campaign],
-    );
-
-    // biome-ignore lint/suspicious/noExplicitAny: test database client stands in for the pool
-    await sendDueCampaigns(ctx.db as any);
-    expect(sent.map((m) => m.to)).toEqual(["bad@x.test"]);
-    expect((await status(campaign)).status).toBe("sent");
-  });
-
-  test("leaves a send in progress alone", async () => {
-    const sent = mockHerald();
-    await connect();
-    const { campaign, people } = await seed();
-    await addRecipients(campaign, people);
-    await ctx.pool.query(
-      "update email_campaign set status = 'sending', scheduled_at = now() - interval '1 minute', updated_at = now() where id = $1",
-      [campaign],
-    );
-    // biome-ignore lint/suspicious/noExplicitAny: test database client stands in for the pool
-    await sendDueCampaigns(ctx.db as any);
-    expect(sent).toHaveLength(0);
-  });
-
-  test("cancels a scheduled campaign back to draft", async () => {
-    const sent = mockHerald();
-    await connect();
-    const { campaign, people } = await seed();
-    await addRecipients(campaign, people);
-    await send(campaign, undefined, new Date(Date.now() + 3_600_000).toISOString());
-
-    const cancel = await asMember().execute<{ cancelScheduledEmailCampaign: boolean }>(
-      `mutation ($id: UUID!) { cancelScheduledEmailCampaign(campaignId: $id) }`,
-      { id: campaign },
-    );
-    expect(cancel.errors).toBeUndefined();
-    expect(await status(campaign)).toMatchObject({ status: "draft", scheduled_at: null });
-
-    await ctx.pool.query(
-      "update email_campaign set scheduled_at = now() - interval '1 minute' where id = $1",
-      [campaign],
-    );
-    // biome-ignore lint/suspicious/noExplicitAny: test database client stands in for the pool
-    await sendDueCampaigns(ctx.db as any);
-    expect(sent).toHaveLength(0);
-  });
-
-  test("a time in the past sends right away", async () => {
-    const sent = mockHerald();
-    await connect();
-    const { campaign, people } = await seed();
-    await addRecipients(campaign, people);
-
-    const result = await send(campaign, undefined, new Date(Date.now() - 60_000).toISOString());
-    expect(result.data?.sendEmailCampaign).toMatchObject({ sent: 1, scheduledAt: null });
-    expect(sent).toHaveLength(2);
-  });
-
-  test("refuses a from address outside the verified domains", async () => {
-    mockHerald([], ["send.topcrush.app"]);
-    await connect();
-    const { campaign, people } = await seed();
-    await addRecipients(campaign, people);
-
-    expect((await send(campaign)).errors?.[0]?.message).toContain(
-      "verified domain",
-    );
+    const row = (
+      await ctx.pool.query(
+        "select status, replied_at from email_recipient where id = $1",
+        [recipient],
+      )
+    ).rows[0];
+    expect(row.status).toBe("queued");
+    expect(new Date(row.replied_at).toISOString()).toBe(repliedAt);
   });
 
   describe("Mantle contacts in Herald", () => {
@@ -463,7 +242,7 @@ describe("email campaigns", () => {
 
     test("connecting gives Herald a people:read key for the workspace", async () => {
       const links: Link[] = [];
-      mockHerald([], undefined, links);
+      mockHerald(undefined, links);
 
       const result = await connectAs();
       expect(result.errors).toBeUndefined();
@@ -498,7 +277,7 @@ describe("email campaigns", () => {
 
     test("reconnecting rotates the key, revoking the one Herald held", async () => {
       const links: Link[] = [];
-      mockHerald([], undefined, links);
+      mockHerald(undefined, links);
       await connectAs();
       await connectAs();
 
@@ -565,14 +344,14 @@ describe("email campaigns", () => {
 
     test("owners and admins retry linking with the stored connection", async () => {
       const links: Link[] = [];
-      mockHerald([], undefined, links);
+      mockHerald(undefined, links);
       failHeraldLink();
       await connectAs();
       expect(await sendingStatus()).toMatchObject({ contactsLinked: false });
 
       // Herald is back
       mswServer.resetHandlers();
-      mockHerald([], undefined, links);
+      mockHerald(undefined, links);
 
       expect((await relink(asMember)).errors?.[0]?.message).toContain(
         "owners and admins",
@@ -668,10 +447,7 @@ describe("email campaigns", () => {
     const sentCampaign = async () => {
       mockHerald();
       await connect();
-      const { campaign, people } = await seed();
-      await addRecipients(campaign, people);
-      await send(campaign);
-      return campaign;
+      return (await seedSent()).campaign;
     };
 
     const recipient = async (messageId: string) =>

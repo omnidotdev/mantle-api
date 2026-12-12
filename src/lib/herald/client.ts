@@ -2,36 +2,9 @@ import { HERALD_API_URL } from "lib/config/env.config";
 
 /**
  * Minimal Herald client for email campaigns: check a workspace's API key,
- * register the webhook Herald reports delivery and engagement to, send
- * personalized messages in batches, and hand Herald the key it reads the
- * workspace's Mantle people with
+ * register the webhook Herald reports delivery and engagement to, and hand
+ * Herald the key it reads the workspace's Mantle people with
  */
-
-/** One personalized message; Herald merges `variables` into the templates */
-export interface HeraldMessage {
-  to: string;
-  from: string;
-  replyTo?: string;
-  subject: string;
-  html: string;
-  text?: string;
-  variables: Record<string, string>;
-  trackOpens: boolean;
-  trackClicks: boolean;
-  metadata?: Record<string, string>;
-  /**
-   * Herald sends a key at most once; a retry with the same key returns the
-   * message already sent instead of sending a second copy
-   */
-  idempotencyKey?: string;
-}
-
-export type HeraldBatchResult =
-  | { index: number; ok: true; id: string | null; status: string }
-  | { index: number; ok: false; code: string; error: string };
-
-/** Herald accepts at most this many messages per batch request */
-export const HERALD_BATCH_SIZE = 100;
 
 export class HeraldError extends Error {}
 
@@ -110,17 +83,6 @@ export const createWebhook = (apiKey: string, url: string) =>
     }`,
     { url },
   ).then((data) => data.createWebhook);
-
-/** Send up to HERALD_BATCH_SIZE messages; each succeeds or fails on its own */
-export const sendBatch = async (
-  apiKey: string,
-  messages: HeraldMessage[],
-): Promise<HeraldBatchResult[]> =>
-  (
-    await request<{ results: HeraldBatchResult[] }>(apiKey, "/messages/batch", {
-      messages,
-    })
-  ).results;
 
 /**
  * Give Herald the Mantle API base and a `people:read` key, so the workspace's
