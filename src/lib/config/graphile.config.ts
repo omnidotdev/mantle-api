@@ -20,6 +20,7 @@ import EmailCampaignsPlugin from "lib/graphql/plugins/emailCampaigns.plugin";
 import { EventEmissionPlugin } from "lib/graphql/plugins/events";
 import GenerateDocumentNumberPlugin from "lib/graphql/plugins/generateDocumentNumber.plugin";
 import HeraldEmailActivityPlugin from "lib/graphql/plugins/heraldEmailActivity.plugin";
+import HeraldOutreachPlugin from "lib/graphql/plugins/heraldOutreach.plugin";
 import HideInternalDataPlugin from "lib/graphql/plugins/hideInternalData.plugin";
 import InventoryAdjustmentPlugin from "lib/graphql/plugins/inventoryAdjustment.plugin";
 import InvoicePdfPlugin from "lib/graphql/plugins/invoicePdf.plugin";
@@ -58,6 +59,7 @@ const graphilePreset: GraphileConfig.Preset = {
     CustomFieldsPlugin,
     EmailCampaignsPlugin,
     HeraldEmailActivityPlugin,
+    HeraldOutreachPlugin,
     ApiKeysPlugin,
     GenerateDocumentNumberPlugin,
     InvoicePdfPlugin,

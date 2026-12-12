@@ -189,3 +189,61 @@ export const emailActivity = async (
       variables,
     )
   ).mantleEmailActivity;
+
+/** The longest audience name Herald is sent (names are unique per workspace) */
+const MAX_AUDIENCE_NAME = 120;
+
+/**
+ * The Herald audience that reads one Mantle saved view (or every contact when
+ * `viewId` is null), creating it the first time. Herald owns composing and
+ * sending, so Mantle starts an email by handing Herald this audience
+ */
+export const outreachAudience = async (
+  apiKey: string,
+  { viewId, name }: { viewId: string | null; name: string },
+): Promise<{ id: string; created: boolean }> => {
+  const found = await graphql<{
+    audiences: { nodes: { rowId: string }[] };
+  }>(
+    apiKey,
+    `query ($filter: AudienceFilter!) {
+      audiences(filter: $filter, first: 1, orderBy: CREATED_AT_ASC) { nodes { rowId } }
+    }`,
+    {
+      filter: {
+        source: { equalTo: "mantle" },
+        sourceRef: viewId ? { equalTo: viewId } : { isNull: true },
+      },
+    },
+  );
+  const existing = found.audiences.nodes[0];
+  if (existing) return { id: existing.rowId, created: false };
+
+  // a name another audience already has gets a number, as people do by hand
+  const taken = new Set(
+    (
+      await graphql<{ audiences: { nodes: { name: string }[] } }>(
+        apiKey,
+        "{ audiences { nodes { name } } }",
+      )
+    ).audiences.nodes.map((audience) => audience.name),
+  );
+  const base = name.trim().slice(0, MAX_AUDIENCE_NAME) || "Mantle contacts";
+  let candidate = base;
+  for (let n = 2; taken.has(candidate); n++) candidate = `${base} ${n}`;
+
+  const data = await graphql<{ createAudience: { audienceId: string } }>(
+    apiKey,
+    `mutation ($input: CreateAudienceInput!) {
+      createAudience(input: $input) { audienceId }
+    }`,
+    {
+      input: {
+        name: candidate,
+        source: "mantle",
+        ...(viewId ? { sourceRef: viewId } : {}),
+      },
+    },
+  );
+  return { id: data.createAudience.audienceId, created: true };
+};
