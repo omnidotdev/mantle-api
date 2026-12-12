@@ -1,5 +1,19 @@
 # @omnidotdev/mantle-api
 
+## 0.4.0
+
+### Minor Changes
+
+- [#79](https://github.com/omnidotdev/mantle-api/pull/79) [`928f347`](https://github.com/omnidotdev/mantle-api/commit/928f3473a2b686a8620913b9f49410f73a37809a) Thanks [@coopbri](https://github.com/coopbri)! - Pull orders from connected sales channels. Mantle checks a connected Etsy shop for new paid orders every 5 minutes and stores each one with its lines, matched to your product variants by SKU, so fulfillment can work from Mantle instead of the channel. Orders are readable through `channelOrders` (read-only), a new order emits `mantle.order.created`, and `markOrderShipped` sends the carrier and tracking number to the channel, which notifies the buyer. Shipping addresses are visible only to workspace owners and admins and to trusted services. Reconnect Etsy (`bun channel:connect`) to grant the new `transactions_w` scope that marking orders shipped needs; run `bun sync:orders` to pull orders by hand.
+
+- [#82](https://github.com/omnidotdev/mantle-api/pull/82) [`6781df9`](https://github.com/omnidotdev/mantle-api/commit/6781df9f022cce37721afc077379e73622519d89) Thanks [@coopbri](https://github.com/coopbri)! - Start an email to your contacts in Herald. The new `startHeraldEmail` mutation returns the Herald audience that reads a saved contact view (or every contact), making it in Herald the first time, so the app can open Herald's editor on it.
+
+- [#80](https://github.com/omnidotdev/mantle-api/pull/80) [`c8f498a`](https://github.com/omnidotdev/mantle-api/commit/c8f498a3b67a33bd9ad7795dd384927904aa4c44) Thanks [@coopbri](https://github.com/coopbri)! - Read contacts' email activity from Herald. The new `heraldEmailActivity` query returns the email Herald sent the workspace's contacts (from a Mantle audience), newest first, with each email's state, opens, and reply, for one contact or all of them. Mantle keeps no copy; it reads Herald with the workspace's connected Herald key.
+
+- [#83](https://github.com/omnidotdev/mantle-api/pull/83) [`2ac879d`](https://github.com/omnidotdev/mantle-api/commit/2ac879d10881c2db465fe68a2a5f9dfe4758a406) Thanks [@coopbri](https://github.com/coopbri)! - Email campaigns are now read-only history: email is written and sent in Herald. Removed `sendEmailCampaign`, `addEmailCampaignRecipients`, `cancelScheduledEmailCampaign`, the generated create and update mutations for campaigns, the delete for recipients, and the scheduled-send worker. Reply marking (`updateEmailRecipient` on `repliedAt`), `checkCampaignReplies`, deleting a campaign, the Herald connection, and Herald's delivery webhook keep working.
+
+- [#84](https://github.com/omnidotdev/mantle-api/pull/84) [`44ca74c`](https://github.com/omnidotdev/mantle-api/commit/44ca74c38365cd7a2d0244c4004f578c4e7ea081) Thanks [@coopbri](https://github.com/coopbri)! - Removed Mantle's own reply and delivery tracking now that Herald owns message events: the reply mailbox poller, `connectReplyMailbox`, `checkCampaignReplies`, `emailSending.replyTracking`, and the per-workspace Herald delivery webhook. Connecting Herald no longer registers a webhook. Past campaign results are unchanged and replies can still be marked by hand.
+
 ## 0.3.1
 
 ### Patch Changes
