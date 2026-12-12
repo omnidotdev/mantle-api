@@ -1,5 +1,11 @@
 # @omnidotdev/mantle-api
 
+## 0.3.1
+
+### Patch Changes
+
+- [#77](https://github.com/omnidotdev/mantle-api/pull/77) [`3b276bc`](https://github.com/omnidotdev/mantle-api/commit/3b276bcb9c661b690985abf64ff63f057bfc2376) Thanks [@coopbri](https://github.com/coopbri)! - Hold other Omni products to a workspace's plan limits. Contacts and invoices created on a workspace's behalf by a trusted service (for example, contacts added from Omni Channel) now count against that workspace's `max_contacts` and monthly invoice limits, and are refused with `PLAN_LIMIT_REACHED` once the limit is reached, the same as a member creating them directly.
+
 ## 0.3.0
 
 ### Minor Changes
