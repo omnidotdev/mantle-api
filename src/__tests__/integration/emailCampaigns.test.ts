@@ -1,21 +1,16 @@
-import { createHmac } from "node:crypto";
-
 import { describe, expect, test } from "bun:test";
 import { HttpResponse, http } from "msw";
 
 import { hashApiKey, verifyApiKey } from "lib/apiKeys";
 import { API_PUBLIC_URL } from "lib/config/env.config";
 import { linkHeraldContacts } from "lib/emailCampaigns/heraldContacts";
-import { createHeraldWebhook } from "lib/emailCampaigns/heraldWebhook";
 import { mswServer } from "test/setup/mswServer";
 import { setupTestContext } from "test/setup/testContext";
 
 const HERALD = "https://api.herald.omni.dev";
 const ORG = "org-campaigns";
-const OTHER_ORG = "org-campaigns-other";
 const owner = { id: "user-ec-owner", name: "Owner" };
 const member = { id: "user-ec-member", name: "Member" };
-const SECRET = "whsec-test";
 const PEPPER = process.env.API_KEY_PEPPER ?? "";
 
 /** What Herald was sent to read Mantle people with */
@@ -33,7 +28,7 @@ const failHeraldLink = (status = 500) =>
   );
 
 /**
- * Mock Herald: verified domains, webhook creation, and the Mantle link
+ * Mock Herald: verified domains and the Mantle link
  * (recorded in `links`)
  */
 const mockHerald = (domains = ["topcrush.app"], links: Link[] = []) =>
@@ -46,10 +41,7 @@ const mockHerald = (domains = ["topcrush.app"], links: Link[] = []) =>
       return HttpResponse.json({ connected: true });
     }),
     http.post(`${HERALD}/graphql`, async ({ request }) => {
-      const { query, variables } = (await request.json()) as {
-        query: string;
-        variables?: { url?: string };
-      };
+      const { query } = (await request.json()) as { query: string };
       if (query.includes("sendingDomains")) {
         return HttpResponse.json({
           data: {
@@ -59,18 +51,7 @@ const mockHerald = (domains = ["topcrush.app"], links: Link[] = []) =>
           },
         });
       }
-      // Herald accepts only its own message event names
-      const allowed = ["delivered", "bounced", "complained", "opened", "clicked"];
-      const requested = /eventTypes: \[([^\]]*)\]/.exec(query)?.[1] ?? "";
-      const unknown = [...requested.matchAll(/"([^"]+)"/g)]
-        .map((m) => m[1])
-        .filter((type) => !allowed.includes(type ?? ""));
-      if (unknown.length > 0 || !variables?.url?.startsWith("https://")) {
-        return HttpResponse.json({ errors: [{ message: "bad input" }] });
-      }
-      return HttpResponse.json({
-        data: { createWebhook: { webhookId: "wh-1", secret: SECRET } },
-      });
+      return HttpResponse.json({ errors: [{ message: "unexpected query" }] });
     }),
   );
 
@@ -92,15 +73,15 @@ describe("email campaigns", () => {
     );
 
   /** A campaign sent from Mantle before the move to Herald, with one recipient */
-  const seedSent = async (org = ORG) => {
+  const seedSent = async () => {
     const ada = await one(
       "insert into person (organization_id, first_name, last_name, emails) values ($1, 'Ada', 'Lovelace', '{ada@wapo.test}') returning id",
-      [org],
+      [ORG],
     );
     const campaign = await one(
       `insert into email_campaign (organization_id, name, from_address, subject, html, status, sent_at)
        values ($1, 'Launch', 'Press <press@topcrush.app>', 'Pitch', '<p>Hi</p>', 'sent', now()) returning id`,
-      [org],
+      [ORG],
     );
     const recipient = await one(
       `insert into email_recipient (campaign_id, person_id, email, status, herald_message_id, sent_at)
@@ -129,8 +110,6 @@ describe("email campaigns", () => {
     );
     expect(stored.rows[0].credentials).toEqual({
       apiKey: "hk_test",
-      webhookId: "wh-1",
-      webhookSecret: SECRET,
       mantleKeyId: expect.any(String),
     });
   });
@@ -191,7 +170,7 @@ describe("email campaigns", () => {
     const admin = { id: "user-ec-admin", name: "Admin" };
     const asAdmin = () => ctx.graphqlAs(admin, [ORG], ["admin"]);
 
-    const STATUS = "connected domains replyTracking contactsLinked";
+    const STATUS = "connected domains contactsLinked";
 
     const connectAs = (apiKey = "hk_test") =>
       asOwner().execute<{ connectHerald: { contactsLinked: boolean } }>(
@@ -424,73 +403,6 @@ describe("email campaigns", () => {
       expect(JSON.parse(String(calls[0]?.init.body)).apiUrl).toBe(
         "https://mantle.example",
       );
-    });
-  });
-
-  describe("herald webhook", () => {
-    const post = (org: string, body: unknown, secret = SECRET) => {
-      const raw = JSON.stringify(body);
-      const signature = createHmac("sha256", secret).update(raw).digest("hex");
-      // biome-ignore lint/suspicious/noExplicitAny: test database client stands in for the pool
-      return createHeraldWebhook({ db: ctx.db as any }).handle(
-        new Request(`http://localhost/webhooks/herald/${org}`, {
-          method: "POST",
-          headers: {
-            "content-type": "application/json",
-            "x-herald-signature": signature,
-          },
-          body: raw,
-        }),
-      );
-    };
-
-    const sentCampaign = async () => {
-      mockHerald();
-      await connect();
-      return (await seedSent()).campaign;
-    };
-
-    const recipient = async (messageId: string) =>
-      (
-        await ctx.pool.query(
-          "select status, opened_at, open_count, delivered_at from email_recipient where herald_message_id = $1",
-          [messageId],
-        )
-      ).rows[0];
-
-    test("records delivery and opens", async () => {
-      await sentCampaign();
-      const at = "2026-12-01T10:00:00.000Z";
-
-      const first = await post(ORG, {
-        event: "opened",
-        messageId: "msg-1",
-        timestamp: at,
-      });
-      expect(first.status).toBe(200);
-      await post(ORG, { event: "opened", messageId: "msg-1", timestamp: at });
-
-      const row = await recipient("msg-1");
-      expect(row.status).toBe("delivered");
-      expect(row.open_count).toBe(2);
-      expect(new Date(row.opened_at).toISOString()).toBe(at);
-
-      await post(ORG, { event: "bounced", messageId: "msg-1", timestamp: at });
-      expect((await recipient("msg-1")).status).toBe("bounced");
-    });
-
-    test("rejects a bad signature and another workspace's events", async () => {
-      await sentCampaign();
-
-      expect(
-        (await post(ORG, { event: "opened", messageId: "msg-1" }, "wrong"))
-          .status,
-      ).toBe(401);
-      // No Herald connection for the other workspace
-      expect(
-        (await post(OTHER_ORG, { event: "opened", messageId: "msg-1" })).status,
-      ).toBe(401);
-      expect((await recipient("msg-1")).open_count).toBe(0);
     });
   });
 });

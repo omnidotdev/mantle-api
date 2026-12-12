@@ -1,9 +1,8 @@
 import { HERALD_API_URL } from "lib/config/env.config";
 
 /**
- * Minimal Herald client for email campaigns: check a workspace's API key,
- * register the webhook Herald reports delivery and engagement to, and hand
- * Herald the key it reads the workspace's Mantle people with
+ * Minimal Herald client: check a workspace's API key, and hand Herald the key
+ * it reads the workspace's Mantle people with
  */
 
 export class HeraldError extends Error {}
@@ -70,19 +69,6 @@ export const verifiedDomains = async (apiKey: string): Promise<string[]> => {
     .filter((domain) => domain.verified)
     .map((domain) => domain.domain);
 };
-
-/** Register a webhook for message events; returns its id and signing secret */
-export const createWebhook = (apiKey: string, url: string) =>
-  graphql<{ createWebhook: { webhookId: string; secret: string } }>(
-    apiKey,
-    `mutation ($url: String!) {
-      createWebhook(input: { url: $url, eventTypes: ["delivered", "bounced", "complained", "opened", "clicked"] }) {
-        webhookId
-        secret
-      }
-    }`,
-    { url },
-  ).then((data) => data.createWebhook);
 
 /**
  * Give Herald the Mantle API base and a `people:read` key, so the workspace's
