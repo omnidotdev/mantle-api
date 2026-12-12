@@ -63,6 +63,8 @@ const POLICY: SchemaSurfacePolicy = {
     revokeApiKey: "owner or admin of the key's workspace (assertWorkspaceAdmin)",
     cancelScheduledEmailCampaign: "member of the campaign's workspace (assertWorkspaceAccess)",
     checkCampaignReplies: "member of the campaign's workspace (assertWorkspaceAccess)",
+    startHeraldEmail:
+      "member of the workspace (assertWorkspaceAccess); the view must be one of its contact views",
     applyInvoiceCredit: "member of the invoice's workspace",
     generateDocumentNumber: "member of the workspace",
     convertQuoteToInvoice:

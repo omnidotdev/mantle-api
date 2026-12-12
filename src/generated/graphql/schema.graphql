@@ -7539,6 +7539,14 @@ type HeraldEmailActivity {
   hasMore: Boolean!
 }
 
+type StartHeraldEmailPayload {
+  """The Herald audience that reads the view's contacts"""
+  audienceId: String!
+
+  """Whether the audience was made just now"""
+  created: Boolean!
+}
+
 input CreateApiKeyInput {
   organizationId: String!
 
@@ -9384,6 +9392,12 @@ type Mutation {
 
   """Mark recipients who replied; returns how many were newly marked"""
   checkCampaignReplies(campaignId: UUID!): Int!
+
+  """
+  Get (or make) the Herald audience for a saved contact view, or for every
+  contact without one, to write an email to it in Herald
+  """
+  startHeraldEmail(organizationId: String!, savedViewId: UUID): StartHeraldEmailPayload!
   createApiKey(
     """
     The exclusive input argument for this mutation. An object type, make sure to see documentation for this object’s fields.
