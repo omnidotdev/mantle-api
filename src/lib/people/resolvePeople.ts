@@ -79,7 +79,7 @@ export interface ResolvedPeoplePage {
  * A person's primary company name: the membership marked primary, else the
  * earliest. Reads the person as `p`; shared with campaign merge variables
  */
-export const primaryCompanyName = sql`(SELECT c.name FROM company_member m
+const primaryCompanyName = sql`(SELECT c.name FROM company_member m
     JOIN company c ON c.id = m.company_id
    WHERE m.person_id = p.id
    ORDER BY m.is_primary DESC NULLS LAST, m.created_at

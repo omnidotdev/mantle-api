@@ -4633,55 +4633,6 @@ input DocumentNumberingConfigInput {
   companyId: UUID
 }
 
-"""The output of our create `EmailCampaign` mutation."""
-type CreateEmailCampaignPayload {
-  """
-  The exact same `clientMutationId` that was provided in the mutation input,
-  unchanged and unused. May be used by a client to track mutations.
-  """
-  clientMutationId: String
-
-  """The `EmailCampaign` that was created by this mutation."""
-  emailCampaign: EmailCampaign
-
-  """
-  Our root query field type. Allows us to run any query from our mutation payload.
-  """
-  query: Query
-
-  """An edge for our `EmailCampaign`. May be used by Relay 1."""
-  emailCampaignEdge(
-    """The method to use when ordering `EmailCampaign`."""
-    orderBy: [EmailCampaignOrderBy!]! = [PRIMARY_KEY_ASC]
-  ): EmailCampaignEdge
-}
-
-"""All input for the create `EmailCampaign` mutation."""
-input CreateEmailCampaignInput {
-  """
-  An arbitrary string value with no semantic meaning. Will be included in the
-  payload verbatim. May be used to track mutations by the client.
-  """
-  clientMutationId: String
-
-  """The `EmailCampaign` to be created by this mutation."""
-  emailCampaign: EmailCampaignInput!
-}
-
-"""An input for mutations affecting `EmailCampaign`"""
-input EmailCampaignInput {
-  rowId: UUID
-  organizationId: String!
-  name: String!
-  fromAddress: String!
-  replyTo: String
-  subject: String!
-  html: String
-  text: String
-  createdAt: Datetime
-  updatedAt: Datetime
-}
-
 """The output of our create `InventoryAdjustment` mutation."""
 type CreateInventoryAdjustmentPayload {
   """
@@ -5745,59 +5696,6 @@ input DocumentNumberingConfigPatch {
   updatedAt: Datetime
   globalPrefix: String
   companyId: UUID
-}
-
-"""The output of our update `EmailCampaign` mutation."""
-type UpdateEmailCampaignPayload {
-  """
-  The exact same `clientMutationId` that was provided in the mutation input,
-  unchanged and unused. May be used by a client to track mutations.
-  """
-  clientMutationId: String
-
-  """The `EmailCampaign` that was updated by this mutation."""
-  emailCampaign: EmailCampaign
-
-  """
-  Our root query field type. Allows us to run any query from our mutation payload.
-  """
-  query: Query
-
-  """An edge for our `EmailCampaign`. May be used by Relay 1."""
-  emailCampaignEdge(
-    """The method to use when ordering `EmailCampaign`."""
-    orderBy: [EmailCampaignOrderBy!]! = [PRIMARY_KEY_ASC]
-  ): EmailCampaignEdge
-}
-
-"""All input for the `updateEmailCampaign` mutation."""
-input UpdateEmailCampaignInput {
-  """
-  An arbitrary string value with no semantic meaning. Will be included in the
-  payload verbatim. May be used to track mutations by the client.
-  """
-  clientMutationId: String
-  rowId: UUID!
-
-  """
-  An object where the defined keys will be set on the `EmailCampaign` being updated.
-  """
-  patch: EmailCampaignPatch!
-}
-
-"""
-Represents an update to a `EmailCampaign`. Fields that are set will be updated.
-"""
-input EmailCampaignPatch {
-  rowId: UUID
-  name: String
-  fromAddress: String
-  replyTo: String
-  subject: String
-  html: String
-  text: String
-  createdAt: Datetime
-  updatedAt: Datetime
 }
 
 """The output of our update `EmailRecipient` mutation."""
@@ -6910,40 +6808,6 @@ input DeleteEmailCampaignInput {
   rowId: UUID!
 }
 
-"""The output of our delete `EmailRecipient` mutation."""
-type DeleteEmailRecipientPayload {
-  """
-  The exact same `clientMutationId` that was provided in the mutation input,
-  unchanged and unused. May be used by a client to track mutations.
-  """
-  clientMutationId: String
-
-  """The `EmailRecipient` that was deleted by this mutation."""
-  emailRecipient: EmailRecipient
-  deletedEmailRecipientId: ID
-
-  """
-  Our root query field type. Allows us to run any query from our mutation payload.
-  """
-  query: Query
-
-  """An edge for our `EmailRecipient`. May be used by Relay 1."""
-  emailRecipientEdge(
-    """The method to use when ordering `EmailRecipient`."""
-    orderBy: [EmailRecipientOrderBy!]! = [PRIMARY_KEY_ASC]
-  ): EmailRecipientEdge
-}
-
-"""All input for the `deleteEmailRecipient` mutation."""
-input DeleteEmailRecipientInput {
-  """
-  An arbitrary string value with no semantic meaning. Will be included in the
-  payload verbatim. May be used to track mutations by the client.
-  """
-  clientMutationId: String
-  rowId: UUID!
-}
-
 """The output of our delete `InventoryAdjustment` mutation."""
 type DeleteInventoryAdjustmentPayload {
   """
@@ -7478,36 +7342,6 @@ input ConnectReplyMailboxInput {
   port: Int!
   username: String!
   password: String!
-}
-
-input AddEmailCampaignRecipientsInput {
-  campaignId: UUID!
-  personIds: [UUID!]!
-}
-
-type AddEmailCampaignRecipientsPayload {
-  added: Int!
-
-  """Contacts without an email, or already on the campaign"""
-  skipped: Int!
-}
-
-input SendEmailCampaignInput {
-  campaignId: UUID!
-
-  """Send one preview copy here instead of sending the campaign"""
-  testEmail: String
-
-  """Send at this time instead of now (the campaign waits as scheduled)"""
-  sendAt: Datetime
-}
-
-type SendEmailCampaignPayload {
-  sent: Int!
-  failed: Int!
-
-  """When the campaign will go out, when it was scheduled"""
-  scheduledAt: Datetime
 }
 
 """One email Herald sent a contact"""
@@ -8878,14 +8712,6 @@ type Mutation {
     input: CreateDocumentNumberingConfigInput!
   ): CreateDocumentNumberingConfigPayload
 
-  """Creates a single `EmailCampaign`."""
-  createEmailCampaign(
-    """
-    The exclusive input argument for this mutation. An object type, make sure to see documentation for this object’s fields.
-    """
-    input: CreateEmailCampaignInput!
-  ): CreateEmailCampaignPayload
-
   """Creates a single `InventoryAdjustment`."""
   createInventoryAdjustment(
     """
@@ -9047,14 +8873,6 @@ type Mutation {
     """
     input: UpdateDocumentNumberingConfigInput!
   ): UpdateDocumentNumberingConfigPayload
-
-  """Updates a single `EmailCampaign` using a unique key and a patch."""
-  updateEmailCampaign(
-    """
-    The exclusive input argument for this mutation. An object type, make sure to see documentation for this object’s fields.
-    """
-    input: UpdateEmailCampaignInput!
-  ): UpdateEmailCampaignPayload
 
   """Updates a single `EmailRecipient` using a unique key and a patch."""
   updateEmailRecipient(
@@ -9232,14 +9050,6 @@ type Mutation {
     input: DeleteEmailCampaignInput!
   ): DeleteEmailCampaignPayload
 
-  """Deletes a single `EmailRecipient` using a unique key."""
-  deleteEmailRecipient(
-    """
-    The exclusive input argument for this mutation. An object type, make sure to see documentation for this object’s fields.
-    """
-    input: DeleteEmailRecipientInput!
-  ): DeleteEmailRecipientPayload
-
   """Deletes a single `InventoryAdjustment` using a unique key."""
   deleteInventoryAdjustment(
     """
@@ -9368,21 +9178,6 @@ type Mutation {
 
   """Make the workspace's contacts available in Herald again"""
   linkHeraldContacts(organizationId: String!): EmailSendingStatus!
-  addEmailCampaignRecipients(
-    """
-    The exclusive input argument for this mutation. An object type, make sure to see documentation for this object’s fields.
-    """
-    input: AddEmailCampaignRecipientsInput!
-  ): AddEmailCampaignRecipientsPayload!
-  sendEmailCampaign(
-    """
-    The exclusive input argument for this mutation. An object type, make sure to see documentation for this object’s fields.
-    """
-    input: SendEmailCampaignInput!
-  ): SendEmailCampaignPayload!
-
-  """Return a scheduled campaign to draft, so it does not go out"""
-  cancelScheduledEmailCampaign(campaignId: UUID!): Boolean!
   connectReplyMailbox(
     """
     The exclusive input argument for this mutation. An object type, make sure to see documentation for this object’s fields.
