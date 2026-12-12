@@ -7329,19 +7329,8 @@ type EmailSendingStatus {
   """Domains Herald has verified for sending"""
   domains: [String!]!
 
-  """Whether a reply mailbox is connected, so replies are tracked"""
-  replyTracking: Boolean!
-
   """Whether Herald can read this workspace's contacts for its audiences"""
   contactsLinked: Boolean!
-}
-
-input ConnectReplyMailboxInput {
-  organizationId: String!
-  host: String!
-  port: Int!
-  username: String!
-  password: String!
 }
 
 """One email Herald sent a contact"""
@@ -9178,15 +9167,6 @@ type Mutation {
 
   """Make the workspace's contacts available in Herald again"""
   linkHeraldContacts(organizationId: String!): EmailSendingStatus!
-  connectReplyMailbox(
-    """
-    The exclusive input argument for this mutation. An object type, make sure to see documentation for this object’s fields.
-    """
-    input: ConnectReplyMailboxInput!
-  ): EmailSendingStatus!
-
-  """Mark recipients who replied; returns how many were newly marked"""
-  checkCampaignReplies(campaignId: UUID!): Int!
 
   """
   Get (or make) the Herald audience for a saved contact view, or for every
