@@ -162,11 +162,10 @@ const ConvertQuoteToInvoicePlugin = makeExtendSchemaPlugin({
               });
             }
 
-            // A trusted service is never plan limited, like a generated create
-            const limit = isService
-              ? -1
-              : (await resolveLimits(organizationId)).limits
-                  .max_invoices_per_month;
+            // A trusted service is plan limited too, like a generated create:
+            // it acts on behalf of the quote's workspace
+            const limit = (await resolveLimits(organizationId)).limits
+              .max_invoices_per_month;
 
             const outcome = await withTransaction(async (query) => {
               // The client and products are taken only from the quote's own

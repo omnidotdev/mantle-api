@@ -153,8 +153,12 @@ export const limitReached = (key: LimitKey, limit: number) => {
 /**
  * Before the write: resolve the target workspace's limit and refuse when it
  * is already reached. Returns the limit for the check after the write, or null
- * when none applies (a trusted service, a workspace the caller does not belong
- * to, which the mutation guard refuses anyway, or an unlimited plan)
+ * when none applies (a workspace the caller does not belong to, which the
+ * mutation guard refuses anyway, or an unlimited plan).
+ *
+ * A trusted service (service key, `*`) is limited too: it writes on behalf of
+ * the workspace it names (e.g. Omni Channel adding a contact), so that
+ * workspace's plan applies, the same as when its members write directly
  */
 const precheck = async (
   limited: LimitedCount,
@@ -162,10 +166,10 @@ const precheck = async (
   organizationIds: unknown,
   organizationId: unknown,
 ): Promise<number | null> => {
-  if (!Array.isArray(organizationIds) || organizationIds.includes("*"))
+  if (!Array.isArray(organizationIds) || typeof organizationId !== "string")
     return null;
   if (
-    typeof organizationId !== "string" ||
+    !organizationIds.includes("*") &&
     !organizationIds.includes(organizationId)
   )
     return null;
@@ -299,9 +303,11 @@ const withLimit = (limited: LimitedCount, inputPath: string[]): PlanWrapperFn =>
  * - `max_invoices_per_month`: creating an invoice (converting a quote into an
  *   invoice counts too; convertQuoteToInvoice checks it in its own transaction)
  *
- * Limits only ever gate new records: edits within a workspace, deletes and
- * reads are never blocked by a plan or a billing outage. Workspace seats are
- * unlimited on every tier (members are managed in the Omni account hub)
+ * Limits apply to every caller, a trusted service included, so another Omni
+ * product cannot add past a workspace's plan on its behalf. Limits only ever
+ * gate new records: edits within a workspace, deletes and reads are never
+ * blocked by a plan or a billing outage. Workspace seats are unlimited on
+ * every tier (members are managed in the Omni account hub)
  */
 const PlanLimitsPlugin = wrapPlans({
   Mutation: {
