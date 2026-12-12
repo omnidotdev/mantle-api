@@ -12,6 +12,7 @@ import { Elysia } from "elysia";
 import { useGrafast } from "grafast/envelop";
 import { makeSchema } from "postgraphile";
 
+import { startOrderPoller } from "lib/channels/orderPoller";
 import appConfig from "lib/config/app.config";
 import {
   CORS_ALLOWED_ORIGINS,
@@ -31,6 +32,7 @@ import { maintenanceMiddleware } from "lib/middleware/maintenance";
 import heraldOptOutWebhook from "lib/people/heraldOptOutWebhook";
 import peopleApi from "lib/people/peopleApi";
 import printFileDownloadRoute from "lib/printFiles/downloadRoute";
+import registerEventSchemas from "lib/providers/eventSchemas";
 
 const commit = (() => {
   try {
@@ -134,6 +136,9 @@ app.listen({
 startReplyPoller();
 // Send scheduled campaigns when their time comes
 startCampaignScheduler();
+// Pull new paid orders from connected sales channels
+startOrderPoller();
+registerEventSchemas();
 
 // biome-ignore lint/suspicious/noConsole: startup banner
 console.log(

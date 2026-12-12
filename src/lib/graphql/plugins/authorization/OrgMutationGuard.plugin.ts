@@ -19,6 +19,7 @@ type Ownership =
 export const TABLE_OWNERSHIP: Record<string, Ownership> = {
   api_key: { kind: "org" },
   channel_connection: { kind: "org" },
+  channel_order: { kind: "org" },
   company: { kind: "org" },
   credit_transaction: { kind: "org" },
   custom_field: { kind: "org" },
@@ -33,6 +34,11 @@ export const TABLE_OWNERSHIP: Record<string, Ownership> = {
   quote: { kind: "org" },
   saved_view: { kind: "org" },
   supplier: { kind: "org" },
+  channel_order_line: {
+    kind: "child",
+    parentTable: "channel_order",
+    parentKey: "channelOrderId",
+  },
   email_recipient: {
     kind: "child",
     parentTable: "email_campaign",

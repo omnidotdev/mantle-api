@@ -11,7 +11,9 @@ import {
   OrganizationScopePlugin,
   PlanLimitsPlugin,
   RemoveQueryNodePlugin,
+  ShippingAddressGuardPlugin,
 } from "lib/graphql/plugins/authorization";
+import ChannelOrdersPlugin from "lib/graphql/plugins/channelOrders.plugin";
 import ConvertQuoteToInvoicePlugin from "lib/graphql/plugins/convertQuoteToInvoice.plugin";
 import CustomFieldsPlugin from "lib/graphql/plugins/customFields.plugin";
 import EmailCampaignsPlugin from "lib/graphql/plugins/emailCampaigns.plugin";
@@ -49,6 +51,7 @@ const graphilePreset: GraphileConfig.Preset = {
     OrganizationScopePlugin,
     OrganizationScopeNestedPlugin,
     RemoveQueryNodePlugin,
+    ShippingAddressGuardPlugin,
     OrgMutationGuardPlugin,
     PlanLimitsPlugin,
     ValidatePaymentLinkPlugin,
@@ -66,6 +69,7 @@ const graphilePreset: GraphileConfig.Preset = {
     ApplyInvoiceCreditPlugin,
     IssueCreditPlugin,
     ConvertQuoteToInvoicePlugin,
+    ChannelOrdersPlugin,
     WorkspacePlanPlugin,
     // Last, so it wraps every other mutation plugin: events are emitted only
     // after all of their side effects succeed, with the final row state

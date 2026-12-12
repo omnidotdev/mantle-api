@@ -1,5 +1,7 @@
 export * from "./apiKey.table";
 export * from "./channelConnection.table";
+export * from "./channelOrder.table";
+export * from "./channelOrderLine.table";
 export * from "./company.table";
 export * from "./companyMember.table";
 export * from "./creditTransaction.table";

@@ -18,7 +18,7 @@ Product documentation lives at [docs.omni.dev](https://docs.omni.dev/products/ma
    cp .env.local.template .env.local
    ```
 
-   `DATABASE_URL` is required. `AUTH_JWKS_URL` points at the identity provider's JWKS endpoint; without it, every request is anonymous. Set `AUTH_AUDIENCE` to the resource the provider mints this API's tokens for, so a token minted for another API is refused. Optional integrations (billing, events, feature flags, workspace deletion, API keys, variant print files) log a warning on boot and stay disabled when their variables are unset.
+   `DATABASE_URL` is required. `AUTH_JWKS_URL` points at the identity provider's JWKS endpoint; without it, every request is anonymous. Set `AUTH_AUDIENCE` to the resource the provider mints this API's tokens for, so a token minted for another API is refused. Optional integrations (billing, events, feature flags, workspace deletion, API keys, variant print files, Etsy order sync) log a warning on boot and stay disabled when their variables are unset.
 
 2. Generate the local TLS certificate (`key.pem` and `cert.pem` in the repository root):
 
@@ -67,6 +67,7 @@ Mantle is the source of truth for a workspace's Etsy catalog. With `ETSY_API_KEY
 
 - `bun channel:connect <organizationId> etsy` runs the OAuth flow and saves the shop connection
 - `bun import:etsy <organizationId>` reconciles the shop's active listings and their inventory into products, variants and listing links
+- `bun sync:orders <organizationId>` pulls the shop's paid orders (see Channel Orders)
 - `bun sync:channels <organizationId>` pushes products to their listings (price, SKU and quantity per variant; title, description, tags, materials and shop section per listing) and creates drafts, never published, for active products flagged for a channel with no listing yet
 
 `import:etsy` and `sync:channels` print the planned changes and write nothing until run with `--apply`. Providers live in `src/lib/channels`; a new channel implements `ChannelProvider` and registers in `src/lib/channels/index.ts`.
@@ -83,6 +84,17 @@ A listing template (`listing_template`) holds the copy a group of similar produc
 A product uses a template through `listingTemplateId` (a template in its own workspace) and fills its placeholders through `templateFields`; `renderedListingDescription` on `Product` returns the full copy. A placeholder the product does not fill fails that product's sync (the rest of the run goes on), so a listing never ships with a hole. For a templated product, `sync:channels` ignores the tags and materials stored on its listing link, and `import:etsy` never overwrites its description with the channel's (rendered) copy. Products without a template sync exactly as before.
 
 A shop section the shop does not have yet is created on `--apply` when the connection was granted `shops_w`; otherwise, and on every dry run, the plan shows a warning and the listing's other fields still sync. Connections made before `shops_w` was requested need `bun channel:connect` again to create sections.
+
+### Channel Orders
+
+Mantle pulls paid orders from connected channels that have them (Etsy) and stores each as a `channel_order` with its `channel_order_line`s. With `ETSY_API_KEY` set, the server does this every 5 minutes for every workspace with an active Etsy connection (`CHANNEL_ORDER_SYNC_DISABLED=true` turns it off); `bun sync:orders <organizationId>` does one pass by hand, printing what it would store and writing nothing until run with `--apply`.
+
+- A pull reads receipts changed since a day before the newest stored order (30 days back on the first run), so a later cancellation, refund or shipment of an older order is picked up too. Storing is idempotent: an order is keyed by its channel id and a line by its order and channel line id, so a repeated pull inserts nothing, and every replica may poll
+- Each line's `productVariant` is the one variant in the workspace with exactly its SKU; a SKU no variant (or several) holds leaves it null, and the pull logs the SKU, never the address. A later pull fills it in once the SKU resolves
+- An order moves from `paid` to `shipped` or `cancelled` and never back; one first seen cancelled is not stored. `updatedAt` moves on every change, so consumers poll `channelOrders(filter: { updatedAt: { greaterThan: ... }, status: { equalTo: "paid" } }, orderBy: UPDATED_AT_ASC)`
+- A newly stored order emits `mantle.order.created` (`id`, `organizationId`, `connectionId`, `provider`, `externalId`, `placedAt`; never the address)
+- Orders are read-only over GraphQL for workspace members. `shippingAddress` resolves only for the service key and workspace owners and admins (null for other members), and cannot be filtered or sorted on
+- `markOrderShipped(input: { channelOrderId, carrier, trackingNumber })` (service key, or a workspace owner or admin) sends the tracking to the channel, which notifies the buyer, then marks the order `shipped`. The same tracking number again is a no-op. It needs the `transactions_w` scope: connections made before it was requested must run `bun channel:connect` again
 
 ## Variant Print Files (temporary)
 

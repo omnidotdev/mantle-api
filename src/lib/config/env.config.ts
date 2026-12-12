@@ -67,6 +67,13 @@ export const {
 export const personalWorkspaceFallback =
   process.env.PERSONAL_WORKSPACE_FALLBACK === "true";
 
+/**
+ * Stop the in-process channel order sync ("true" to disable), e.g. while
+ * another deployment pulls the same shop's orders
+ */
+export const CHANNEL_ORDER_SYNC_DISABLED =
+  process.env.CHANNEL_ORDER_SYNC_DISABLED === "true";
+
 export const isDevEnv = NODE_ENV === "development",
   isProdEnv = NODE_ENV === "production";
 
@@ -133,6 +140,10 @@ else if (
   console.warn(
     "PRINT_FILES_S3_BUCKET, PRINT_FILES_S3_ACCESS_KEY_ID or PRINT_FILES_S3_SECRET_ACCESS_KEY not set, variant print files disabled",
   );
+if (!process.env.ETSY_API_KEY)
+  console.warn("ETSY_API_KEY not set, Etsy channel order sync disabled");
+else if (CHANNEL_ORDER_SYNC_DISABLED)
+  console.warn("CHANNEL_ORDER_SYNC_DISABLED=true, channel order sync disabled");
 if (!UNLEASH_SERVER_API_URL)
   console.warn("UNLEASH_SERVER_API_URL not set, feature flags disabled");
 if (personalWorkspaceFallback)

@@ -30,6 +30,8 @@ const SCOPES = [
   // Creates the shop sections listing templates name
   "shops_w",
   "transactions_r",
+  // Adds tracking to orders (markOrderShipped)
+  "transactions_w",
 ];
 const CALLBACK_PORT = 3456;
 const REDIRECT_URI = `http://localhost:${CALLBACK_PORT}/callback`;

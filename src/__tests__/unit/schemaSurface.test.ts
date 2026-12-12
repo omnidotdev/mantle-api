@@ -67,6 +67,8 @@ const POLICY: SchemaSurfacePolicy = {
     generateDocumentNumber: "member of the workspace",
     convertQuoteToInvoice:
       "member of the quote's workspace (assertWorkspaceAccess), monthly invoice limit",
+    markOrderShipped:
+      "trusted service, or owner or admin of the order's workspace (assertWorkspaceAdmin)",
   },
 };
 
