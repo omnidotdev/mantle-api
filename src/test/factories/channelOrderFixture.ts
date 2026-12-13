@@ -79,6 +79,8 @@ type TrackingOptions = {
 	appliesOnError?: boolean;
 	/** Tracking numbers already on the receipt */
 	onChannel?: string[];
+	/** Answer getShopReceipt with this status and `error` instead */
+	receiptStatus?: number;
 };
 
 /**
@@ -93,6 +95,7 @@ export const mockTracking = (
 		delayMs = 0,
 		appliesOnError = false,
 		onChannel = [],
+		receiptStatus = 200,
 	}: TrackingOptions = {},
 ) => {
 	const bodies: Array<Record<string, string>> = [];
@@ -113,7 +116,9 @@ export const mockTracking = (
 			},
 		),
 		http.get(`${ETSY_API}/shops/:shop/receipts/:receipt`, ({ params }) =>
-			HttpResponse.json({
+			receiptStatus !== 200
+				? HttpResponse.json({ error }, { status: receiptStatus })
+				: HttpResponse.json({
 				...fixtureReceipts()[0],
 				receipt_id: Number(params.receipt),
 				shipments: applied.map((code, index) => ({

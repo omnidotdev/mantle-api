@@ -1,13 +1,17 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
+import { HttpResponse, http } from "msw";
+
 import { syncOrders } from "lib/channels/orders";
 import { SHIP_CLAIM_TTL_MS, ShipOrderError, loadOrder, shipOrder } from "lib/channels/shipOrder";
 import {
+  ETSY_API,
   fixtureReceipts,
   mockReceipts,
   mockTracking,
   seedEtsyConnection,
 } from "test/factories/channelOrderFixture";
+import { mswServer } from "test/setup/mswServer";
 import { setupTestContext } from "test/setup/testContext";
 
 const ORG = "org-ship";
@@ -363,6 +367,43 @@ describe("markOrderShipped", () => {
     const result = await ctx.graphqlAs(service).execute(MARK_SHIPPED, input(id));
 
     expect(result.errors?.[0]?.message).toContain("rejected the shipment: Receipt not found");
+  });
+
+  test("an unknown receipt refused when the channel's order is read is a refusal, and nothing is sent", async () => {
+    const id = await seedOrder();
+    const bodies = mockTracking(200, { receiptStatus: 404, error: "Receipt not found" });
+
+    const result = await ctx.graphqlAs(service).execute(MARK_SHIPPED, input(id));
+
+    expect(result.errors?.[0]?.message).toBe("The etsy channel rejected the shipment: Receipt not found");
+    expect(bodies).toEqual([]);
+    const { rows } = await ctx.pool.query("select status, ship_claimed_at from channel_order where id = $1", [id]);
+    expect(rows[0]).toEqual({ status: "paid", ship_claimed_at: null });
+  });
+
+  test("an order the sync cancels while the shipment is sent stays cancelled, with the number recorded", async () => {
+    const id = await seedOrder();
+    mockTracking();
+    mswServer.use(
+      http.post(`${ETSY_API}/shops/:shop/receipts/:receipt/tracking`, async () => {
+        await ctx.pool.query("update channel_order set status = 'cancelled' where id = $1", [id]);
+        return HttpResponse.json({ receipt_id: 1 });
+      }),
+    );
+
+    const result = await ctx.graphqlAs(service).execute(MARK_SHIPPED, input(id));
+
+    expect(result.errors).toBeUndefined();
+    const { rows } = await ctx.pool.query(
+      "select status, tracking_number, shipped_tracking_numbers, ship_claimed_at from channel_order where id = $1",
+      [id],
+    );
+    expect(rows[0]).toEqual({
+      status: "cancelled",
+      tracking_number: "9400100000000000000001",
+      shipped_tracking_numbers: ["9400100000000000000001"],
+      ship_claimed_at: null,
+    });
   });
 
   test("a channel outage or an expired token stays a generic, retryable error", async () => {

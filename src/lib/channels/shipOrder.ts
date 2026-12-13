@@ -113,7 +113,9 @@ const recordShipment = async (
       await db
         .update(channelOrderTable)
         .set({
-          status: "shipped",
+          // An order the sync cancelled meanwhile stays cancelled; the number
+          // is still recorded, as the channel has the shipment
+          status: sql`case when ${channelOrderTable.status} = 'cancelled' then ${channelOrderTable.status} else 'shipped' end`,
           carrier: shipment.carrier,
           trackingNumber: shipment.trackingNumber,
           shippedTrackingNumbers: sql`array_append(array_remove(${channelOrderTable.shippedTrackingNumbers}, ${shipment.trackingNumber}::text), ${shipment.trackingNumber}::text)`,

@@ -35,6 +35,18 @@ const isRejection = (status: number): boolean =>
   status !== 403 &&
   status !== 429;
 
+/**
+ * Rethrow a failed shipping call: a permanent refusal (an unknown carrier or
+ * receipt) as `ChannelRejectedError` with Etsy's reason, a missing scope as
+ * `ChannelScopeError`, anything else as is (retryable)
+ */
+const rethrowShippingError = (err: unknown, scope: string): never => {
+  if (err instanceof EtsyApiError && isRejection(err.status)) {
+    throw new ChannelRejectedError("etsy", err.status, err.detail);
+  }
+  return rethrowScope(err, scope);
+};
+
 const fromEpochSeconds = (seconds: number): Date => new Date(seconds * 1000);
 
 /** Rethrow a scope refusal (403) as a typed error naming the scope */
@@ -184,10 +196,7 @@ export const markShipped = async (
       },
     );
   } catch (err) {
-    if (err instanceof EtsyApiError && isRejection(err.status)) {
-      throw new ChannelRejectedError("etsy", err.status, err.detail);
-    }
-    rethrowScope(err, "transactions_w");
+    rethrowShippingError(err, "transactions_w");
   }
 };
 
@@ -209,6 +218,6 @@ export const shipmentTrackingNumbers = async (
     );
     return trackingNumbersOf(receipt.shipments);
   } catch (err) {
-    return rethrowScope(err, "transactions_r");
+    return rethrowShippingError(err, "transactions_r");
   }
 };
