@@ -74,7 +74,7 @@ const syncSince = async (
  * Variant id for each SKU exactly one variant in the workspace holds. A SKU
  * several variants share is left unresolved rather than guessed
  */
-const resolveVariants = async (
+export const resolveVariants = async (
   db: ChannelDb,
   organizationId: string,
   skus: string[],
@@ -191,10 +191,11 @@ const lineValues = (
   }));
 
 /** Publish `mantle.order.created`; emission never fails the sync */
-const emitOrderCreated = (data: {
+export const emitOrderCreated = (data: {
   id: string;
   organizationId: string;
-  connectionId: string;
+  /** Null for an order entered by hand (`manual`) */
+  connectionId: string | null;
   provider: string;
   externalId: string;
   placedAt: string;

@@ -4,6 +4,7 @@ import { getProvider } from "lib/channels";
 import { channelConnectionTable } from "lib/db/schema/channelConnection.table";
 import { channelOrderTable } from "lib/db/schema/channelOrder.table";
 import { ChannelRejectedError, describeError } from "./errors";
+import { MANUAL_PROVIDER } from "./manualOrder";
 import { refreshConnection } from "./store";
 
 import type { SelectChannelOrder } from "lib/db/schema/channelOrder.table";
@@ -232,6 +233,13 @@ export const shipOrder = async (
   shipment: ChannelShipment,
 ): Promise<void> => {
   if (isAlreadyShipped(order, shipment)) return;
+
+  // A hand-entered order has no channel to tell: record the tracking only.
+  // The write is idempotent, so no claim is needed
+  if (order.provider === MANUAL_PROVIDER) {
+    await recordShipment(db, order.id, shipment);
+    return;
+  }
 
   const provider = getProvider(order.provider);
   if (!provider?.markShipped) {
