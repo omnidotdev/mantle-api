@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import { syncOrders } from "lib/channels/orders";
+import { ShipOrderError, loadOrder, shipOrder } from "lib/channels/shipOrder";
 import {
   fixtureReceipts,
   mockReceipts,
@@ -151,5 +152,88 @@ describe("markOrderShipped", () => {
 
     expect(result.errors?.[0]?.message).toContain("cancelled");
     expect(bodies).toEqual([]);
+  });
+
+  test("concurrent calls with the same tracking number send one shipment", async () => {
+    const id = await seedOrder();
+    const bodies = mockTracking(200, { delayMs: 100 });
+    const client = ctx.graphqlAs(service);
+
+    const results = await Promise.all([
+      client.execute<Shipped>(MARK_SHIPPED, input(id)),
+      client.execute<Shipped>(MARK_SHIPPED, input(id)),
+      client.execute<Shipped>(MARK_SHIPPED, input(id)),
+    ]);
+
+    for (const result of results) {
+      expect(result.errors).toBeUndefined();
+      expect(result.data?.markOrderShipped?.channelOrder?.status).toBe("shipped");
+    }
+    expect(bodies).toHaveLength(1);
+  });
+
+  test("an order cancelled after it was read is re-checked under the lock", async () => {
+    const id = await seedOrder();
+    const stale = (await loadOrder(ctx.db, id))!;
+    await ctx.pool.query("update channel_order set status = 'cancelled' where id = $1", [id]);
+    const bodies = mockTracking();
+
+    const attempt = shipOrder(ctx.db, stale, { carrier: "usps", trackingNumber: "9400100000000000000001" });
+
+    await expect(attempt).rejects.toBeInstanceOf(ShipOrderError);
+    await expect(attempt).rejects.toThrow("cancelled");
+    expect(bodies).toEqual([]);
+  });
+
+  test("an order shipped after it was read is a no-op under the lock", async () => {
+    const id = await seedOrder();
+    const stale = (await loadOrder(ctx.db, id))!;
+    await ctx.pool.query(
+      "update channel_order set status = 'shipped', tracking_number = '9400100000000000000001' where id = $1",
+      [id],
+    );
+    const bodies = mockTracking();
+
+    await shipOrder(ctx.db, stale, { carrier: "usps", trackingNumber: "9400100000000000000001" });
+
+    expect(bodies).toEqual([]);
+  });
+
+  test("a permanent channel refusal passes on the channel's reason, and the order stays paid", async () => {
+    const id = await seedOrder();
+    mockTracking(400, { error: "carrier_name must be a supported carrier" });
+
+    const result = await ctx.graphqlAs(service).execute(MARK_SHIPPED, input(id));
+
+    expect(result.errors?.[0]?.message).toBe(
+      "The etsy channel rejected the shipment: carrier_name must be a supported carrier",
+    );
+    const { rows } = await ctx.pool.query("select status from channel_order where id = $1", [id]);
+    expect(rows[0]?.status).toBe("paid");
+  });
+
+  test("an unknown receipt is a refusal the caller sees", async () => {
+    const id = await seedOrder();
+    mockTracking(404, { error: "Receipt not found" });
+
+    const result = await ctx.graphqlAs(service).execute(MARK_SHIPPED, input(id));
+
+    expect(result.errors?.[0]?.message).toContain("rejected the shipment: Receipt not found");
+  });
+
+  test("a channel outage or an expired token stays a generic, retryable error", async () => {
+    const id = await seedOrder();
+
+    for (const status of [500, 503, 401]) {
+      mockTracking(status, { error: "internal detail" });
+
+      const result = await ctx.graphqlAs(service).execute(MARK_SHIPPED, input(id));
+
+      expect(result.errors?.[0]?.message).toBe(
+        "The sales channel did not accept the shipment; try again later",
+      );
+    }
+    const { rows } = await ctx.pool.query("select status from channel_order where id = $1", [id]);
+    expect(rows[0]?.status).toBe("paid");
   });
 });

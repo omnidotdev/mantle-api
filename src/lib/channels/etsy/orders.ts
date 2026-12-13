@@ -1,4 +1,4 @@
-import { ChannelScopeError } from "../errors";
+import { ChannelRejectedError, ChannelScopeError } from "../errors";
 import { EtsyApiError, etsyRequest, shopIdOf } from "./api";
 
 import type { ChannelOrderShippingAddress } from "lib/db/schema/channelOrder.table";
@@ -23,6 +23,17 @@ const CANCELLED_STATUSES: ReadonlySet<string> = new Set([
   "cancelled",
   "fully refunded",
 ]);
+
+/**
+ * Whether Etsy refused a call for good: a 4xx other than an expired token
+ * (401), a missing scope (403) or the rate limit (429)
+ */
+const isRejection = (status: number): boolean =>
+  status >= 400 &&
+  status < 500 &&
+  status !== 401 &&
+  status !== 403 &&
+  status !== 429;
 
 const fromEpochSeconds = (seconds: number): Date => new Date(seconds * 1000);
 
@@ -132,7 +143,10 @@ export const listOrders = async (
 
 /**
  * Add tracking to a receipt, which marks it shipped and notifies the buyer.
- * Needs the `transactions_w` scope
+ * Needs the `transactions_w` scope. The carrier is passed through lowercased
+ * (Etsy takes `other` for a carrier it does not list). A permanent refusal
+ * (an unknown carrier or receipt) throws `ChannelRejectedError` with Etsy's
+ * reason
  */
 export const markShipped = async (
   auth: ChannelAuth,
@@ -146,10 +160,18 @@ export const markShipped = async (
       `/shops/${shopIdOf(auth)}/receipts/${externalId}/tracking`,
       {
         method: "POST",
-        json: { tracking_code: trackingNumber, carrier_name: carrier },
+        // Etsy documents this call as form-encoded; a JSON body can mark the
+        // receipt shipped yet drop the tracking code and carrier
+        urlencoded: {
+          tracking_code: trackingNumber,
+          carrier_name: carrier.toLowerCase(),
+        },
       },
     );
   } catch (err) {
+    if (err instanceof EtsyApiError && isRejection(err.status)) {
+      throw new ChannelRejectedError("etsy", err.status, err.detail);
+    }
     rethrowScope(err, "transactions_w");
   }
 };

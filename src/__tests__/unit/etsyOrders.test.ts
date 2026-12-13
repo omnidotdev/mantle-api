@@ -3,8 +3,9 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { HttpResponse, http } from "msw";
 
 import etsyProvider from "lib/channels/etsy";
+import { EtsyApiError } from "lib/channels/etsy/api";
 import { toChannelOrder } from "lib/channels/etsy/orders";
-import { ChannelScopeError } from "lib/channels/errors";
+import { ChannelRejectedError, ChannelScopeError } from "lib/channels/errors";
 import { mswServer } from "test/setup/mswServer";
 
 import receipts from "../fixtures/etsy/receipts.json";
@@ -142,28 +143,44 @@ describe("Etsy order calls", () => {
     expect(seen.map((url) => url.searchParams.get("offset"))).toEqual(["0", "100"]);
   });
 
-  test("markShipped posts the tracking code and carrier name to the receipt", async () => {
-    const seen: Array<{ path: string; body: unknown; authorization: string | null }> = [];
+  test("markShipped posts the tracking code and lowercased carrier name, form-encoded, to the receipt", async () => {
+    const seen: Array<{ path: string; contentType: string | null; body: string; authorization: string | null }> = [];
     mswServer.use(
       http.post(`${API}/shops/:shop/receipts/:receipt/tracking`, async ({ request }) => {
         seen.push({
           path: new URL(request.url).pathname,
-          body: await request.json(),
+          contentType: request.headers.get("content-type"),
+          body: await request.text(),
           authorization: request.headers.get("authorization"),
         });
         return HttpResponse.json({ receipt_id: 3456789012 });
       }),
     );
 
-    await etsyProvider.markShipped!(auth, "3456789012", { carrier: "usps", trackingNumber: "9400100000000000000001" });
+    await etsyProvider.markShipped!(auth, "3456789012", { carrier: "USPS", trackingNumber: "9400100000000000000001" });
 
     expect(seen).toEqual([
       {
         path: `/v3/application/shops/${SHOP_ID}/receipts/3456789012/tracking`,
-        body: { tracking_code: "9400100000000000000001", carrier_name: "usps" },
+        contentType: "application/x-www-form-urlencoded",
+        body: "tracking_code=9400100000000000000001&carrier_name=usps",
         authorization: "Bearer access-token",
       },
     ]);
+  });
+
+  test("markShipped form-encodes a carrier name with spaces and symbols", async () => {
+    const bodies: string[] = [];
+    mswServer.use(
+      http.post(`${API}/shops/:shop/receipts/:receipt/tracking`, async ({ request }) => {
+        bodies.push(await request.text());
+        return HttpResponse.json({ receipt_id: 3456789012 });
+      }),
+    );
+
+    await etsyProvider.markShipped!(auth, "3456789012", { carrier: "Royal Mail & Co", trackingNumber: "AB 12" });
+
+    expect(bodies).toEqual(["tracking_code=AB+12&carrier_name=royal+mail+%26+co"]);
   });
 
   test("a missing transactions_w scope asks for the connection to be reconnected", async () => {
@@ -177,5 +194,32 @@ describe("Etsy order calls", () => {
 
     await expect(attempt).rejects.toBeInstanceOf(ChannelScopeError);
     await expect(attempt).rejects.toThrow("transactions_w");
+  });
+
+  test("a permanent 4xx refusal carries Etsy's reason", async () => {
+    mswServer.use(
+      http.post(`${API}/shops/:shop/receipts/:receipt/tracking`, () =>
+        HttpResponse.json({ error: "carrier_name is invalid" }, { status: 400 }),
+      ),
+    );
+
+    const attempt = etsyProvider.markShipped!(auth, "3456789012", { carrier: "nope", trackingNumber: "1" });
+
+    await expect(attempt).rejects.toBeInstanceOf(ChannelRejectedError);
+    await expect(attempt).rejects.toMatchObject({ provider: "etsy", status: 400, reason: "carrier_name is invalid" });
+  });
+
+  test("a server error or an expired token is not a refusal", async () => {
+    for (const status of [500, 401]) {
+      mswServer.use(
+        http.post(`${API}/shops/:shop/receipts/:receipt/tracking`, () =>
+          HttpResponse.json({ error: "try later" }, { status }),
+        ),
+      );
+
+      const attempt = etsyProvider.markShipped!(auth, "3456789012", { carrier: "usps", trackingNumber: "1" });
+
+      await expect(attempt).rejects.toBeInstanceOf(EtsyApiError);
+    }
   });
 });

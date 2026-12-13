@@ -31,3 +31,24 @@ export class ChannelScopeError extends Error {
     this.scope = scope;
   }
 }
+
+/**
+ * A channel refused a call outright: a 4xx that neither retrying nor a token
+ * refresh fixes, such as an unknown carrier or receipt. `reason` is the
+ * channel's own error text, when it gave one
+ */
+export class ChannelRejectedError extends Error {
+  readonly provider: string;
+  readonly status: number;
+  readonly reason: string | undefined;
+
+  constructor(provider: string, status: number, reason?: string) {
+    super(
+      `The ${provider} channel rejected the call (${status})${reason ? `: ${reason}` : ""}`,
+    );
+    this.name = "ChannelRejectedError";
+    this.provider = provider;
+    this.status = status;
+    this.reason = reason;
+  }
+}

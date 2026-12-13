@@ -1,4 +1,4 @@
-import { HttpResponse, http } from "msw";
+import { HttpResponse, delay, http } from "msw";
 
 import { mswServer } from "test/setup/mswServer";
 
@@ -70,17 +70,25 @@ export const mockReceipts = (receipts: () => EtsyReceipt[]) => {
 	return calls;
 };
 
-/** Accept createReceiptShipment (or answer `status`), recording each body */
-export const mockTracking = (status = 200) => {
+/**
+ * Accept createReceiptShipment (or answer `status` with Etsy's `error` text),
+ * recording each form-encoded body as an object. `delayMs` holds each answer back, so concurrent calls
+ * overlap
+ */
+export const mockTracking = (
+	status = 200,
+	{ error = "insufficient scope", delayMs = 0 } = {},
+) => {
 	const bodies: unknown[] = [];
 	mswServer.use(
 		http.post(
 			`${ETSY_API}/shops/:shop/receipts/:receipt/tracking`,
 			async ({ request }) => {
-				bodies.push(await request.json());
+				bodies.push(Object.fromEntries(new URLSearchParams(await request.text())));
+				if (delayMs > 0) await delay(delayMs);
 				return status === 200
 					? HttpResponse.json({ receipt_id: 1 })
-					: HttpResponse.json({ error: "insufficient scope" }, { status });
+					: HttpResponse.json({ error }, { status });
 			},
 		),
 	);

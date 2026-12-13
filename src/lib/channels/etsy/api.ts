@@ -6,11 +6,14 @@ export const ETSY_TOKEN_URL = "https://api.etsy.com/v3/public/oauth/token";
 /** An Etsy call that failed; the message never carries credentials */
 export class EtsyApiError extends Error {
   readonly status: number;
+  /** Etsy's own error text, when it gave one */
+  readonly detail: string | undefined;
 
   constructor(operation: string, status: number, detail?: string) {
     super(`Etsy ${operation} failed (${status})${detail ? `: ${detail}` : ""}`);
     this.name = "EtsyApiError";
     this.status = status;
+    this.detail = detail;
   }
 }
 
@@ -60,6 +63,8 @@ type RequestOptions = {
   method?: "GET" | "POST" | "PUT" | "PATCH";
   json?: unknown;
   form?: FormData;
+  /** Fields sent as `application/x-www-form-urlencoded` */
+  urlencoded?: Record<string, string>;
 };
 
 /** Retries of a rate-limited call before giving up */
@@ -83,16 +88,23 @@ export const etsyRequest = async <T>(
   auth: ChannelAuth,
   operation: string,
   path: string,
-  { method = "GET", json, form }: RequestOptions = {},
+  { method = "GET", json, form, urlencoded }: RequestOptions = {},
 ): Promise<T> => {
   const headers = etsyHeaders(auth.credentials);
-  if (json !== undefined) headers["Content-Type"] = "application/json";
+  let body: BodyInit | undefined = form;
+  if (json !== undefined) {
+    headers["Content-Type"] = "application/json";
+    body = JSON.stringify(json);
+  } else if (urlencoded) {
+    headers["Content-Type"] = "application/x-www-form-urlencoded";
+    body = new URLSearchParams(urlencoded).toString();
+  }
 
   for (let attempt = 0; ; attempt++) {
     const res = await fetch(`${ETSY_API_BASE}${path}`, {
       method,
       headers,
-      body: json !== undefined ? JSON.stringify(json) : form,
+      body,
     });
 
     if (res.status === 429 && attempt < MAX_RETRIES) {
