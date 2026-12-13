@@ -66,11 +66,47 @@ Connecting Herald (`connectHerald`) also mints a `people:read` key named "Herald
 Mantle is the source of truth for a workspace's Etsy catalog. With `ETSY_API_KEY` (`keystring:shared_secret`) in `.env.local`:
 
 - `bun channel:connect <organizationId> etsy` runs the OAuth flow and saves the shop connection
+- `bun import:products <organizationId> <manifest.json>` creates and updates products and their variants from a JSON manifest (see Product Manifests)
 - `bun import:etsy <organizationId>` reconciles the shop's active listings and their inventory into products, variants and listing links
 - `bun sync:orders <organizationId>` pulls the shop's paid orders (see Channel Orders)
 - `bun sync:channels <organizationId>` pushes products to their listings (price, SKU and quantity per variant; title, description, tags, materials and shop section per listing) and creates drafts, never published, for active products flagged for a channel with no listing yet
 
-`import:etsy` and `sync:channels` print the planned changes and write nothing until run with `--apply`. Providers live in `src/lib/channels`; a new channel implements `ChannelProvider` and registers in `src/lib/channels/index.ts`.
+`import:products`, `import:etsy` and `sync:channels` print the planned changes and write nothing until run with `--apply`. Providers live in `src/lib/channels`; a new channel implements `ChannelProvider` and registers in `src/lib/channels/index.ts`.
+
+### Product Manifests
+
+`bun import:products` keeps a catalog as code. A manifest is `{ "defaults": {...}, "skuCodes": {...}, "products": [...] }`:
+
+```json
+{
+  "defaults": {
+    "fulfillmentType": "made_to_order",
+    "channels": ["etsy"],
+    "unitPrice": 14,
+    "listingTemplate": "Zodiac Keychains",
+    "variants": [
+      { "options": { "color": "Black" }, "quantity": 10 },
+      { "options": { "color": "White" }, "quantity": 10 }
+    ]
+  },
+  "skuCodes": { "color": { "Black": "BLK", "White": "WHT" } },
+  "products": [
+    {
+      "sku": "3DP-KEY-ZOD-LEO",
+      "name": "Leo Keychain",
+      "description": "Bold and bright.",
+      "templateFields": { "sign": "Leo" }
+    }
+  ]
+}
+```
+
+- Keys are the product and variant column names (`unitPrice`, `costPrice`, `weight`, `fulfillmentType`, `channels`, `templateFields`, `tags`, `isActive`, ...; per variant `options`, `sku`, `price`, `costPrice`, `supplierSku`, `quantity`, `isActive`), plus `listingTemplate` (a template's name). An unknown key is an error, so a typo never passes silently
+- `defaults` merges into every product, the product's own keys winning
+- Products match by SKU and variants by options. Only the fields the manifest sets are compared and written, so edits made in the app to other fields stay. Nothing is deleted: a variant the manifest does not list is reported and kept. A variant's position is its order in the manifest
+- A variant without its own `sku` gets one from `skuCodes`: the product's SKU plus the code of each option it has, in `skuCodes` order (`size` before `color` gives `3DP-FIG-FOX-S-BLK`). An option value with no code is an error. Without codes, a variant uses the product's SKU
+- Every product must fill its listing template's placeholders. A channel product warns when a variant has no price, quantity 0, or a SKU over Etsy's 32 characters
+- Any error fails the run (exit 1) and nothing is written; `--apply` writes the whole manifest in one transaction. Push new products to their channels afterwards with `sync:channels`
 
 ### Listing Templates
 

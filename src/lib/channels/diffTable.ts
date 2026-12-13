@@ -1,5 +1,6 @@
 import { optionsLabel } from "./variants";
 
+import type { ProductImportPlan } from "lib/productImport/plan";
 import type { PushPlan } from "./push";
 import type { FieldChange, ReconcilePlan } from "./reconcile";
 
@@ -158,6 +159,83 @@ export const formatPushPlan = (label: string, plan: PushPlan): string => {
   }
 
   for (const warning of plan.warnings) lines.push(`    ! ${warning}`);
+
+  return lines.join("\n");
+};
+
+/** A product import plan as a readable block: product fields, variants, problems */
+export const formatProductImportPlan = (plan: ProductImportPlan): string => {
+  const lines = [`${plan.action.toUpperCase()}  ${plan.name} (${plan.sku})`];
+
+  if (plan.action === "create") {
+    const rows = Object.entries(plan.values)
+      .filter(
+        ([field]) =>
+          field !== "sku" && field !== "name" && field !== "listingTemplateId",
+      )
+      .map(([field, value]) => [field, formatCell(value)]);
+    if (plan.listingTemplate)
+      rows.push(["listingTemplate", plan.listingTemplate]);
+    if (rows.length > 0)
+      lines.push(indent(renderTable(["Field", "Value"], rows)));
+  } else if (plan.changes.length > 0) {
+    lines.push(
+      indent(
+        renderTable(
+          ["Field", "Mantle now", "From manifest"],
+          fieldRows(plan.changes),
+        ),
+      ),
+    );
+  }
+
+  const variantRows = plan.variants
+    .filter((variant) => variant.kind !== "unchanged")
+    .map((variant) => {
+      const label = optionsLabel(variant.options);
+      if (variant.kind === "create") {
+        const { sku, price, quantity } = variant.values;
+        return [
+          "create",
+          label,
+          formatCell(sku),
+          price === undefined || price === null
+            ? "(product)"
+            : formatCell(price),
+          String(quantity ?? 0),
+        ];
+      }
+      return [
+        "update",
+        label,
+        variant.kind === "update"
+          ? variant.changes
+              .map(
+                (c) =>
+                  `${c.field}: ${formatCell(c.from)} -> ${formatCell(c.to)}`,
+              )
+              .join("; ")
+          : "",
+        "",
+        "",
+      ];
+    });
+
+  if (variantRows.length > 0) {
+    lines.push(
+      indent(
+        renderTable(["Variant", "Options", "SKU", "Price", "Qty"], variantRows),
+      ),
+    );
+  }
+
+  if (plan.untouchedVariants.length > 0) {
+    lines.push(
+      `    Not in the manifest, left as is: ${plan.untouchedVariants.join(", ")}`,
+    );
+  }
+  for (const warning of plan.warnings) lines.push(`    ! ${warning}`);
+  for (const error of plan.errors) lines.push(`    x ${error}`);
 
   return lines.join("\n");
 };

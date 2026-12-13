@@ -32,6 +32,7 @@
     "sync:orders": "bun --env-file .env.local src/scripts/sync-orders.ts",
     "import:catalog": "bun --env-file .env.local src/scripts/import-catalog.ts",
     "import:etsy": "bun --env-file .env.local src/scripts/import-etsy.ts",
+    "import:products": "bun --env-file .env.local src/scripts/import-products.ts",
     "print-files:upload": "bun --env-file .env.local src/scripts/upload-print-files.ts",
     "prepare": "husky"
   },
