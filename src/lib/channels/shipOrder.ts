@@ -10,11 +10,24 @@ import type { SelectChannelOrder } from "lib/db/schema/channelOrder.table";
 import type { ChannelDb } from "./store";
 import type { ChannelShipment } from "./types";
 
+/**
+ * Why an order could not be marked shipped, for callers that retry:
+ * `SHIP_REJECTED` will not succeed on retry (cancelled order, channel refusal),
+ * `SHIP_IN_PROGRESS` and `CHANNEL_UNAVAILABLE` may
+ */
+export type ShipOrderErrorCode =
+  | "SHIP_REJECTED"
+  | "SHIP_IN_PROGRESS"
+  | "CHANNEL_UNAVAILABLE";
+
 /** An order that cannot be marked shipped, with a message safe to show */
 export class ShipOrderError extends Error {
-  constructor(message: string) {
+  readonly code: ShipOrderErrorCode;
+
+  constructor(message: string, code: ShipOrderErrorCode = "SHIP_REJECTED") {
     super(message);
     this.name = "ShipOrderError";
+    this.code = code;
   }
 }
 
@@ -162,6 +175,7 @@ const claimOrder = (
     ) {
       throw new ShipOrderError(
         "This order is already being marked shipped; try again in a few minutes",
+        "SHIP_IN_PROGRESS",
       );
     }
 
@@ -240,6 +254,7 @@ export const shipOrder = async (
   if (!stored) {
     throw new ShipOrderError(
       `The workspace has no active ${order.provider} connection`,
+      "CHANNEL_UNAVAILABLE",
     );
   }
 

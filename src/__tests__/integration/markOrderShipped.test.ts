@@ -175,6 +175,7 @@ describe("markOrderShipped", () => {
     expect(succeeded[0]?.data?.markOrderShipped?.channelOrder?.status).toBe("shipped");
     for (const result of heldOff) {
       expect(result.errors?.[0]?.message).toContain("already being marked shipped");
+      expect(result.errors?.[0]?.extensions?.code).toBe("SHIP_IN_PROGRESS");
     }
     expect(bodies).toHaveLength(1);
 
@@ -214,6 +215,7 @@ describe("markOrderShipped", () => {
 
     const failed = await client.execute(MARK_SHIPPED, input(id));
     expect(failed.errors?.[0]?.message).toContain("try again later");
+    expect(failed.errors?.[0]?.extensions?.code).toBe("CHANNEL_UNAVAILABLE");
     const { rows } = await ctx.pool.query("select ship_claimed_at, status from channel_order where id = $1", [id]);
     expect(rows[0]).toEqual({ ship_claimed_at: null, status: "paid" });
 
@@ -376,6 +378,7 @@ describe("markOrderShipped", () => {
     const result = await ctx.graphqlAs(service).execute(MARK_SHIPPED, input(id));
 
     expect(result.errors?.[0]?.message).toBe("The etsy channel rejected the shipment: Receipt not found");
+    expect(result.errors?.[0]?.extensions?.code).toBe("SHIP_REJECTED");
     expect(bodies).toEqual([]);
     const { rows } = await ctx.pool.query("select status, ship_claimed_at from channel_order where id = $1", [id]);
     expect(rows[0]).toEqual({ status: "paid", ship_claimed_at: null });
