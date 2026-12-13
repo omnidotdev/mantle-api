@@ -222,4 +222,23 @@ describe("Etsy order calls", () => {
       await expect(attempt).rejects.toBeInstanceOf(EtsyApiError);
     }
   });
+
+  test("markShipped gives up at its deadline, even mid rate-limit backoff", async () => {
+    mswServer.use(
+      http.post(`${API}/shops/:shop/receipts/:receipt/tracking`, () =>
+        HttpResponse.json({ error: "slow down" }, { status: 429, headers: { "retry-after": "30" } }),
+      ),
+    );
+    const started = Date.now();
+
+    const attempt = etsyProvider.markShipped!(
+      auth,
+      "3456789012",
+      { carrier: "usps", trackingNumber: "1" },
+      { signal: AbortSignal.timeout(200) },
+    );
+
+    await expect(attempt).rejects.toThrow();
+    expect(Date.now() - started).toBeLessThan(5_000);
+  });
 });

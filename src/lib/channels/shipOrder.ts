@@ -1,9 +1,9 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 
 import { getProvider } from "lib/channels";
 import { channelConnectionTable } from "lib/db/schema/channelConnection.table";
 import { channelOrderTable } from "lib/db/schema/channelOrder.table";
-import { ChannelRejectedError } from "./errors";
+import { ChannelRejectedError, describeError } from "./errors";
 import { refreshConnection } from "./store";
 
 import type { SelectChannelOrder } from "lib/db/schema/channelOrder.table";
@@ -34,20 +34,31 @@ export const loadOrder = async (
 const MAX_REASON_LENGTH = 200;
 
 /**
- * Whether marking the order shipped with `shipment` changes nothing (it is
- * already shipped with that tracking number); throws when it cannot be
- * shipped at all
+ * How long a claim on an order holds off other calls. Well over the channel
+ * deadline, so a claim never lapses while its call can still reach the channel
+ */
+export const SHIP_CLAIM_TTL_MS = 2 * 60 * 1000;
+
+/**
+ * Longest the channel call may take, rate-limit retries included. No
+ * transaction is open meanwhile, so the database's timeouts do not apply
+ */
+const CHANNEL_DEADLINE_MS = 30 * 1000;
+
+/** Whether `trackingNumber` was already sent to the channel for the order */
+const wasSent = (order: SelectChannelOrder, trackingNumber: string): boolean =>
+  order.trackingNumber === trackingNumber ||
+  order.shippedTrackingNumbers.includes(trackingNumber);
+
+/**
+ * Whether marking the order shipped with `shipment` changes nothing (its
+ * tracking number was already sent); throws when it cannot be shipped at all
  */
 const isAlreadyShipped = (
   order: SelectChannelOrder,
   shipment: ChannelShipment,
 ): boolean => {
-  if (
-    order.status === "shipped" &&
-    order.trackingNumber === shipment.trackingNumber
-  ) {
-    return true;
-  }
+  if (wasSent(order, shipment.trackingNumber)) return true;
   if (order.status === "cancelled") {
     throw new ShipOrderError("A cancelled order cannot be marked shipped");
   }
@@ -72,13 +83,76 @@ const rejectionError = (err: ChannelRejectedError): ShipOrderError => {
 };
 
 /**
+ * Claim the order for one shipment, returning the claim's timestamp, or null
+ * when there is nothing to send. Locks the row only for this short
+ * transaction; a fresh claim held by another call fails retryably
+ */
+const claimOrder = (
+  db: ChannelDb,
+  orderId: string,
+  shipment: ChannelShipment,
+): Promise<string | null> =>
+  db.transaction(async (tx) => {
+    const [locked] = await tx
+      .select()
+      .from(channelOrderTable)
+      .where(eq(channelOrderTable.id, orderId))
+      .for("update");
+    if (!locked) throw new ShipOrderError("Order not found");
+    if (isAlreadyShipped(locked, shipment)) return null;
+
+    if (
+      locked.shipClaimedAt &&
+      Date.now() - Date.parse(locked.shipClaimedAt) < SHIP_CLAIM_TTL_MS
+    ) {
+      throw new ShipOrderError(
+        "This order is already being marked shipped; try again in a few minutes",
+      );
+    }
+
+    const claimedAt = new Date().toISOString();
+    await tx
+      .update(channelOrderTable)
+      .set({ shipClaimedAt: claimedAt })
+      .where(eq(channelOrderTable.id, orderId));
+    return claimedAt;
+  });
+
+/** Drop the claim taken at `claimedAt`, if still held; never throws */
+const releaseClaim = async (
+  db: ChannelDb,
+  orderId: string,
+  claimedAt: string,
+): Promise<void> => {
+  try {
+    await db
+      .update(channelOrderTable)
+      .set({ shipClaimedAt: null })
+      .where(
+        and(
+          eq(channelOrderTable.id, orderId),
+          eq(channelOrderTable.shipClaimedAt, claimedAt),
+        ),
+      );
+  } catch (err) {
+    console.warn(
+      `[orders] releasing the shipping claim on order ${orderId} failed: ${describeError(err)}`,
+    );
+  }
+};
+
+/**
  * Record a shipment on the channel (which notifies the buyer), then mark the
- * order shipped with its carrier and tracking number. Marking it again with
- * the same tracking number is a no-op; a different one is sent to the channel
- * and replaces the stored tracking. The order is locked while the channel is
- * called, so concurrent or retried calls send each shipment once. A channel's
- * permanent refusal throws `ShipOrderError` with its reason. Authorization is
- * the caller's job
+ * order shipped with its carrier and tracking number. A tracking number
+ * already sent for the order is a no-op, so a retry (even of an earlier
+ * number of a split shipment) never notifies the buyer twice; a new one is
+ * sent to the channel and becomes the order's latest tracking.
+ *
+ * The order is claimed in a short transaction before the channel is called,
+ * and no transaction is held across the call: a concurrent call fails
+ * retryably until the claim is released or goes stale (`SHIP_CLAIM_TTL_MS`).
+ * A channel's permanent refusal throws `ShipOrderError` with its reason.
+ * Authorization is the caller's job
  */
 export const shipOrder = async (
   db: ChannelDb,
@@ -111,43 +185,37 @@ export const shipOrder = async (
     );
   }
 
-  // Refreshed tokens are saved outside the transaction, so a failed shipment
-  // never rolls back a refresh token the channel has already rotated
-  const connection = await refreshConnection(db, provider, stored);
+  const claimedAt = await claimOrder(db, order.id, shipment);
+  if (!claimedAt) return;
 
-  await db.transaction(async (tx) => {
-    // Re-read under a row lock: a concurrent call waits here, then sees the
-    // shipment this one recorded
-    const [locked] = await tx
-      .select()
-      .from(channelOrderTable)
-      .where(eq(channelOrderTable.id, order.id))
-      .for("update");
-    if (!locked) throw new ShipOrderError("Order not found");
-    if (isAlreadyShipped(locked, shipment)) return;
-
-    try {
-      await markShipped(connection, locked.externalId, shipment);
-    } catch (err) {
-      if (err instanceof ChannelRejectedError) {
-        console.warn(
-          `[orders] marking order ${locked.id} shipped was rejected: ${err.message}`,
-        );
-        throw rejectionError(err);
-      }
-      throw err;
+  try {
+    const connection = await refreshConnection(db, provider, stored);
+    await markShipped(connection, order.externalId, shipment, {
+      signal: AbortSignal.timeout(CHANNEL_DEADLINE_MS),
+    });
+  } catch (err) {
+    await releaseClaim(db, order.id, claimedAt);
+    if (err instanceof ChannelRejectedError) {
+      console.warn(
+        `[orders] marking order ${order.id} shipped was rejected: ${err.message}`,
+      );
+      throw rejectionError(err);
     }
+    throw err;
+  }
 
-    const now = new Date().toISOString();
-    await tx
-      .update(channelOrderTable)
-      .set({
-        status: "shipped",
-        carrier: shipment.carrier,
-        trackingNumber: shipment.trackingNumber,
-        shippedAt: now,
-        updatedAt: now,
-      })
-      .where(eq(channelOrderTable.id, locked.id));
-  });
+  // Record the shipment and release the claim in one statement
+  const now = new Date().toISOString();
+  await db
+    .update(channelOrderTable)
+    .set({
+      status: "shipped",
+      carrier: shipment.carrier,
+      trackingNumber: shipment.trackingNumber,
+      shippedTrackingNumbers: sql`array_append(array_remove(${channelOrderTable.shippedTrackingNumbers}, ${shipment.trackingNumber}::text), ${shipment.trackingNumber}::text)`,
+      shippedAt: now,
+      shipClaimedAt: null,
+      updatedAt: now,
+    })
+    .where(eq(channelOrderTable.id, order.id));
 };

@@ -1,6 +1,12 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 
+import { eq } from "drizzle-orm";
+import { HttpResponse, delay, http } from "msw";
+
+import etsyProvider from "lib/channels/etsy";
 import { syncOrders } from "lib/channels/orders";
+import { refreshConnection } from "lib/channels/store";
+import { channelConnectionTable } from "lib/db/schema/channelConnection.table";
 import { events } from "lib/providers";
 import {
   fixtureReceipts,
@@ -8,6 +14,7 @@ import {
   seedEtsyConnection,
   seedVariants,
 } from "test/factories/channelOrderFixture";
+import { mswServer } from "test/setup/mswServer";
 import { setupTestContext } from "test/setup/testContext";
 
 import type { Mock } from "bun:test";
@@ -261,5 +268,48 @@ describe("channel order sync", () => {
       .graphqlAs(owner, [ORG])
       .execute(`mutation { createChannelOrder(input: {}) { clientMutationId } }`);
     expect(result.errors?.[0]?.message).toContain("createChannelOrder");
+  });
+});
+
+describe("connection token refresh", () => {
+  const ctx = setupTestContext();
+  const previousKey = process.env.ETSY_API_KEY;
+
+  beforeEach(() => {
+    process.env.ETSY_API_KEY = "testkeystring:testsecret";
+  });
+
+  afterEach(() => {
+    process.env.ETSY_API_KEY = previousKey;
+  });
+
+  test("concurrent refreshes of an expiring connection make one token call", async () => {
+    const id = await seedEtsyConnection(ctx.pool, ORG);
+    await ctx.pool.query(
+      "update channel_connection set credentials = credentials || jsonb_build_object('expiresAt', $2::bigint) where id = $1",
+      [id, Date.now() - 1000],
+    );
+    let calls = 0;
+    mswServer.use(
+      http.post("https://api.etsy.com/v3/public/oauth/token", async () => {
+        calls++;
+        await delay(200);
+        return HttpResponse.json({ access_token: `access-${calls}`, refresh_token: `refresh-${calls}`, expires_in: 3600 });
+      }),
+    );
+    const [stale] = await ctx.db.select().from(channelConnectionTable).where(eq(channelConnectionTable.id, id));
+
+    const refreshed = await Promise.all([
+      refreshConnection(ctx.db, etsyProvider, stale!),
+      refreshConnection(ctx.db, etsyProvider, stale!),
+      refreshConnection(ctx.db, etsyProvider, stale!),
+    ]);
+
+    expect(calls).toBe(1);
+    for (const connection of refreshed) {
+      expect(connection.credentials).toMatchObject({ accessToken: "access-1", refreshToken: "refresh-1" });
+    }
+    const { rows } = await ctx.pool.query("select credentials from channel_connection where id = $1", [id]);
+    expect(rows[0]?.credentials).toMatchObject({ refreshToken: "refresh-1" });
   });
 });

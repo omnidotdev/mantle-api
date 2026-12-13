@@ -1,0 +1,2 @@
+ALTER TABLE "channel_order" ADD COLUMN "shipped_tracking_numbers" text[] DEFAULT '{}'::text[] NOT NULL;--> statement-breakpoint
+ALTER TABLE "channel_order" ADD COLUMN "ship_claimed_at" timestamp(6) with time zone;

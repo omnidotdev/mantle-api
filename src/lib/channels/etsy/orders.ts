@@ -152,6 +152,7 @@ export const markShipped = async (
   auth: ChannelAuth,
   externalId: string,
   { carrier, trackingNumber }: ChannelShipment,
+  { signal }: { signal?: AbortSignal } = {},
 ): Promise<void> => {
   try {
     await etsyRequest(
@@ -166,6 +167,7 @@ export const markShipped = async (
           tracking_code: trackingNumber,
           carrier_name: carrier.toLowerCase(),
         },
+        signal,
       },
     );
   } catch (err) {

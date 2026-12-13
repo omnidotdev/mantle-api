@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNull, max } from "drizzle-orm";
+import { and, eq, inArray, isNull, max, sql } from "drizzle-orm";
 
 import { getProvider, orderProviderNames } from "lib/channels";
 import { channelConnectionTable } from "lib/db/schema/channelConnection.table";
@@ -141,6 +141,21 @@ const orderChanges = (
   return changes;
 };
 
+/**
+ * The channel's tracking as column writes that never overwrite tracking a
+ * concurrent `markOrderShipped` recorded after `stored` was read, and that add
+ * the number to the ones already sent (so sending it again is a no-op). The
+ * shipping claim is left alone
+ */
+const channelTracking = (
+  trackingNumber: string,
+  carrier: string | null | undefined,
+) => ({
+  trackingNumber: sql`coalesce(${channelOrderTable.trackingNumber}, ${trackingNumber}::text)`,
+  carrier: sql`case when ${channelOrderTable.trackingNumber} is null then ${carrier ?? null}::text else ${channelOrderTable.carrier} end`,
+  shippedTrackingNumbers: sql`case when ${trackingNumber}::text = any(${channelOrderTable.shippedTrackingNumbers}) then ${channelOrderTable.shippedTrackingNumbers} else array_append(${channelOrderTable.shippedTrackingNumbers}, ${trackingNumber}::text) end`,
+});
+
 const lineValues = (
   channelOrderId: string,
   order: ChannelOrder,
@@ -196,6 +211,9 @@ const insertOrder = (
         shippedAt: order.shippedAt?.toISOString() ?? null,
         carrier: order.carrier,
         trackingNumber: order.trackingNumber,
+        shippedTrackingNumbers: order.trackingNumber
+          ? [order.trackingNumber]
+          : [],
         metadata: order.metadata,
       })
       .onConflictDoNothing({
@@ -257,9 +275,14 @@ const updateOrder = (
     }
 
     if (isChanged) {
+      const { trackingNumber, carrier, ...rest } = changes;
       await tx
         .update(channelOrderTable)
-        .set({ ...changes, updatedAt: now() })
+        .set({
+          ...rest,
+          ...(trackingNumber ? channelTracking(trackingNumber, carrier) : {}),
+          updatedAt: now(),
+        })
         .where(eq(channelOrderTable.id, stored.id));
     }
 

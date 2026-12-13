@@ -79,23 +79,34 @@ export const loadConnections = (
 /**
  * Refresh the connection's OAuth tokens when they are close to expiry and
  * save the new ones. Saved even on a dry run: the old refresh token may stop
- * working once a new one is issued
+ * working once a new one is issued. The connection row is locked and re-read
+ * first, so concurrent callers (a shipment and the order sync) refresh once
+ * and the rest use the tokens it saved
  */
-export const refreshConnection = async (
+export const refreshConnection = (
   db: ChannelDb,
   provider: ChannelProvider,
   connection: SelectChannelConnection,
-): Promise<SelectChannelConnection> => {
-  const refreshed = await provider.refreshTokenIfNeeded(connection);
-  if (refreshed === connection) return connection;
+): Promise<SelectChannelConnection> =>
+  db.transaction(async (tx) => {
+    const [locked] = await tx
+      .select()
+      .from(channelConnectionTable)
+      .where(eq(channelConnectionTable.id, connection.id))
+      .for("update");
+    // A connection removed meanwhile keeps the caller's copy
+    const current = locked ?? connection;
 
-  await db
-    .update(channelConnectionTable)
-    .set({ credentials: refreshed.credentials, updatedAt: now() })
-    .where(eq(channelConnectionTable.id, connection.id));
+    const refreshed = await provider.refreshTokenIfNeeded(current);
+    if (refreshed === current) return current;
 
-  return refreshed;
-};
+    await tx
+      .update(channelConnectionTable)
+      .set({ credentials: refreshed.credentials, updatedAt: now() })
+      .where(eq(channelConnectionTable.id, connection.id));
+
+    return refreshed;
+  });
 
 /** Mark a connection synced */
 export const markSynced = (db: ChannelDb, connectionId: string) =>

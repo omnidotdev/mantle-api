@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import { syncOrders } from "lib/channels/orders";
-import { ShipOrderError, loadOrder, shipOrder } from "lib/channels/shipOrder";
+import { SHIP_CLAIM_TTL_MS, ShipOrderError, loadOrder, shipOrder } from "lib/channels/shipOrder";
 import {
   fixtureReceipts,
   mockReceipts,
@@ -154,9 +154,9 @@ describe("markOrderShipped", () => {
     expect(bodies).toEqual([]);
   });
 
-  test("concurrent calls with the same tracking number send one shipment", async () => {
+  test("a concurrent second call is held off by the claim and sends nothing", async () => {
     const id = await seedOrder();
-    const bodies = mockTracking(200, { delayMs: 100 });
+    const bodies = mockTracking(200, { delayMs: 200 });
     const client = ctx.graphqlAs(service);
 
     const results = await Promise.all([
@@ -165,11 +165,107 @@ describe("markOrderShipped", () => {
       client.execute<Shipped>(MARK_SHIPPED, input(id)),
     ]);
 
-    for (const result of results) {
-      expect(result.errors).toBeUndefined();
-      expect(result.data?.markOrderShipped?.channelOrder?.status).toBe("shipped");
+    const succeeded = results.filter((result) => !result.errors);
+    const heldOff = results.filter((result) => result.errors);
+    expect(succeeded).toHaveLength(1);
+    expect(succeeded[0]?.data?.markOrderShipped?.channelOrder?.status).toBe("shipped");
+    for (const result of heldOff) {
+      expect(result.errors?.[0]?.message).toContain("already being marked shipped");
     }
     expect(bodies).toHaveLength(1);
+
+    // Once the shipment is recorded the claim is gone and a retry is a no-op
+    const retry = await client.execute<Shipped>(MARK_SHIPPED, input(id));
+    expect(retry.errors).toBeUndefined();
+    expect(bodies).toHaveLength(1);
+    const { rows } = await ctx.pool.query("select ship_claimed_at from channel_order where id = $1", [id]);
+    expect(rows[0]?.ship_claimed_at).toBeNull();
+  });
+
+  test("a fresh claim blocks the post, and a claim older than the TTL is taken over", async () => {
+    const id = await seedOrder();
+    const bodies = mockTracking();
+    const client = ctx.graphqlAs(service);
+
+    await ctx.pool.query("update channel_order set ship_claimed_at = now() where id = $1", [id]);
+    const blocked = await client.execute(MARK_SHIPPED, input(id));
+    expect(blocked.errors?.[0]?.message).toContain("already being marked shipped");
+    expect(bodies).toEqual([]);
+
+    await ctx.pool.query(
+      `update channel_order set ship_claimed_at = now() - interval '${SHIP_CLAIM_TTL_MS + 1000} milliseconds' where id = $1`,
+      [id],
+    );
+    const taken = await client.execute<Shipped>(MARK_SHIPPED, input(id));
+    expect(taken.errors).toBeUndefined();
+    expect(taken.data?.markOrderShipped?.channelOrder?.status).toBe("shipped");
+    expect(bodies).toHaveLength(1);
+  });
+
+  test("a failed channel call releases the claim so a retry can send", async () => {
+    const id = await seedOrder();
+    mockTracking(503, { error: "unavailable" });
+    const client = ctx.graphqlAs(service);
+
+    const failed = await client.execute(MARK_SHIPPED, input(id));
+    expect(failed.errors?.[0]?.message).toContain("try again later");
+    const { rows } = await ctx.pool.query("select ship_claimed_at, status from channel_order where id = $1", [id]);
+    expect(rows[0]).toEqual({ ship_claimed_at: null, status: "paid" });
+
+    const bodies = mockTracking();
+    const retried = await client.execute<Shipped>(MARK_SHIPPED, input(id));
+    expect(retried.errors).toBeUndefined();
+    expect(bodies).toHaveLength(1);
+  });
+
+  test("a retried earlier number of a split shipment is a no-op and keeps the latest tracking", async () => {
+    const id = await seedOrder();
+    const bodies = mockTracking();
+    const client = ctx.graphqlAs(service);
+
+    await client.execute(MARK_SHIPPED, input(id, "T1"));
+    await client.execute(MARK_SHIPPED, input(id, "T2"));
+    const retried = await client.execute<Shipped>(MARK_SHIPPED, input(id, "T1"));
+
+    expect(retried.errors).toBeUndefined();
+    expect(retried.data?.markOrderShipped?.channelOrder?.trackingNumber).toBe("T2");
+    expect(bodies).toEqual([
+      { tracking_code: "T1", carrier_name: "usps" },
+      { tracking_code: "T2", carrier_name: "usps" },
+    ]);
+    const { rows } = await ctx.pool.query(
+      "select tracking_number, shipped_tracking_numbers from channel_order where id = $1",
+      [id],
+    );
+    expect(rows[0]).toEqual({ tracking_number: "T2", shipped_tracking_numbers: ["T1", "T2"] });
+  });
+
+  test("the order sync leaves a shipping claim alone and records the channel's tracking as sent", async () => {
+    const id = await seedOrder();
+    await ctx.pool.query("update channel_order set ship_claimed_at = now() where id = $1", [id]);
+    mockReceipts(() =>
+      fixtureReceipts().map((receipt) => ({
+        ...receipt,
+        is_shipped: true,
+        shipments: [{ carrier_name: "usps", tracking_code: "CH1", shipment_notification_timestamp: 1_700_000_000 }],
+      })),
+    );
+
+    await syncOrders(ctx.db, ORG);
+
+    const { rows } = await ctx.pool.query(
+      "select status, tracking_number, shipped_tracking_numbers, ship_claimed_at from channel_order where id = $1",
+      [id],
+    );
+    expect(rows[0]).toMatchObject({ status: "shipped", tracking_number: "CH1", shipped_tracking_numbers: ["CH1"] });
+    expect(rows[0]?.ship_claimed_at).not.toBeNull();
+
+    // The channel's own number is never sent back to it
+    await ctx.pool.query("update channel_order set ship_claimed_at = null where id = $1", [id]);
+    const bodies = mockTracking();
+    const result = await ctx.graphqlAs(service).execute(MARK_SHIPPED, input(id, "CH1"));
+    expect(result.errors).toBeUndefined();
+    expect(bodies).toEqual([]);
   });
 
   test("an order cancelled after it was read is re-checked under the lock", async () => {

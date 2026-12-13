@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 import {
   index,
   jsonb,
@@ -68,7 +69,26 @@ export const channelOrderTable = pgTable(
       withTimezone: true,
     }),
     carrier: text(),
+    /** The latest tracking number recorded for the order */
     trackingNumber: text("tracking_number"),
+    /**
+     * Every tracking number already sent to the channel, so sending one again
+     * (a retried earlier number of a split shipment) changes nothing
+     */
+    shippedTrackingNumbers: text("shipped_tracking_numbers")
+      .array()
+      .notNull()
+      .default(sql`'{}'::text[]`),
+    /**
+     * When a `markOrderShipped` call claimed the order to send a shipment to
+     * the channel; null when none is in flight. A claim older than the claim
+     * TTL (lib/channels/shipOrder) is stale and may be taken over
+     */
+    shipClaimedAt: timestamp("ship_claimed_at", {
+      precision: 6,
+      mode: "string",
+      withTimezone: true,
+    }),
     /** Channel-specific order facts (e.g. currency), never personal data */
     metadata: jsonb().$type<Record<string, unknown>>().notNull().default({}),
     createdAt: generateDefaultDate(),
