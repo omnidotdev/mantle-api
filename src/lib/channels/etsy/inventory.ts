@@ -139,6 +139,27 @@ const optionsDeciding = <T>(
   return keys;
 };
 
+/**
+ * Etsy accepts `*_on_property` rules on some of a listing's properties only
+ * while no rule uses them all: once one does (say SKUs that differ by size and
+ * color), every other rule must name no property or all of them. Widening a
+ * rule is always valid, since every option together decides any value
+ */
+const allOrNone = <K extends string>(
+  rules: Record<K, string[]>,
+  keys: string[],
+): Record<K, string[]> => {
+  const entries = Object.entries(rules) as [K, string[]][];
+  const anyAll =
+    keys.length > 1 &&
+    entries.some(([, names]) => names.length === keys.length);
+  if (!anyAll) return rules;
+
+  return Object.fromEntries(
+    entries.map(([rule, names]) => [rule, names.length === 0 ? names : keys]),
+  ) as Record<K, string[]>;
+};
+
 /** Option names across the variants, in first-seen order */
 const optionNames = (variants: ChannelVariant[]): string[] => {
   const names: string[] = [];
@@ -266,6 +287,30 @@ export const toEtsyInventoryUpdate = (
         properties.find((property) => property.propertyId === id)?.key ?? "",
     );
 
+  const rules = allOrNone(
+    {
+      price: optionsDeciding(
+        variants,
+        keys,
+        (v) => Math.round(v.price * 100),
+        optionNamesOf(current?.price_on_property),
+      ),
+      quantity: optionsDeciding(
+        variants,
+        keys,
+        (v) => v.quantity,
+        optionNamesOf(current?.quantity_on_property),
+      ),
+      sku: optionsDeciding(
+        variants,
+        keys,
+        (v) => v.sku ?? "",
+        optionNamesOf(current?.sku_on_property),
+      ),
+    },
+    keys,
+  );
+
   return {
     products: variants.map((variant) => ({
       sku: variant.sku ?? "",
@@ -291,30 +336,9 @@ export const toEtsyInventoryUpdate = (
         },
       ],
     })),
-    price_on_property: propertyIds(
-      optionsDeciding(
-        variants,
-        keys,
-        (v) => Math.round(v.price * 100),
-        optionNamesOf(current?.price_on_property),
-      ),
-    ),
-    quantity_on_property: propertyIds(
-      optionsDeciding(
-        variants,
-        keys,
-        (v) => v.quantity,
-        optionNamesOf(current?.quantity_on_property),
-      ),
-    ),
-    sku_on_property: propertyIds(
-      optionsDeciding(
-        variants,
-        keys,
-        (v) => v.sku ?? "",
-        optionNamesOf(current?.sku_on_property),
-      ),
-    ),
+    price_on_property: propertyIds(rules.price),
+    quantity_on_property: propertyIds(rules.quantity),
+    sku_on_property: propertyIds(rules.sku),
     readiness_state_on_property: [],
   };
 };

@@ -167,6 +167,33 @@ describe("toEtsyInventoryUpdate", () => {
     expect(body.sku_on_property).toEqual([TYPE]);
   });
 
+  test("widens a one-property rule when another rule needs every property", () => {
+    // Per-color SKUs vary by height and color, so Etsy needs every other rule
+    // on no property or on both; price varies by height alone and widens
+    const variants = fromEtsyInventory(FOX).map((v) => ({
+      ...v,
+      sku: `${v.sku}-${v.options.color!.slice(0, 3).toUpperCase()}`,
+    }));
+
+    const body = toEtsyInventoryUpdate(variants, etsyPropertiesOf(FOX), undefined, FOX);
+
+    expect(body.sku_on_property).toEqual([HEIGHT, COLOR]);
+    expect(body.price_on_property).toEqual([HEIGHT, COLOR]);
+    expect(body.quantity_on_property).toEqual([]);
+  });
+
+  test("leaves rules on no property alone when another needs every property", () => {
+    const variants = fromEtsyInventory(DNA).map((v) => ({
+      ...v,
+      sku: `${v.sku}-${v.options.color!.slice(0, 3).toUpperCase()}`,
+    }));
+
+    const body = toEtsyInventoryUpdate(variants, etsyPropertiesOf(DNA));
+
+    expect(body.sku_on_property).toEqual([COLOR, TYPE]);
+    expect(body.price_on_property).toEqual([]);
+  });
+
   test("puts price on the property it varies with", () => {
     const variants = fromEtsyInventory(HUMMINGBIRD).map((v) =>
       v.options.color === "Black" ? { ...v, price: 15.99 } : v,

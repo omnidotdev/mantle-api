@@ -90,10 +90,25 @@ const same = (a: unknown, b: unknown): boolean => canonical(a) === canonical(b);
 export const shortName = (title: string): string =>
   title.split("|")[0]!.trim() || title.trim();
 
-/** The SKU every variant shares, else null */
-const sharedSku = (skus: Array<string | null>): string | null => {
-  const unique = new Set(skus);
-  return unique.size === 1 ? ([...unique][0] ?? null) : null;
+/**
+ * The product's parent SKU: the SKU every variant shares, else the leading
+ * dash-separated segments they all share, so per-color or per-size SKUs
+ * (`3DP-WALL-HUMBRD-BLK`, `3DP-WALL-HUMBRD-WHT`) keep the design's own code.
+ * Null when they share fewer than two segments, which names no one design
+ */
+const parentSku = (skus: Array<string | null>): string | null => {
+  const unique = [...new Set(skus)];
+  if (unique.length === 1) return unique[0] ?? null;
+  if (unique.some((sku) => !sku)) return null;
+
+  const [first, ...rest] = unique.map((sku) => sku!.split("-"));
+  const shared: string[] = [];
+  for (const [i, segment] of first!.entries()) {
+    if (!rest.every((parts) => parts[i] === segment)) break;
+    shared.push(segment);
+  }
+
+  return shared.length >= 2 ? shared.join("-") : null;
 };
 
 const planVariants = (
@@ -206,7 +221,7 @@ export const planReconcile = ({
   const warnings: string[] = [];
   const basePrice = listing.price;
 
-  let sku = sharedSku(inventory.variants.map((v) => v.sku));
+  let sku = parentSku(inventory.variants.map((v) => v.sku));
   const owner = sku ? skuOwners.get(sku) : undefined;
   if (sku && owner && owner !== existing?.product.id) {
     warnings.push(`SKU ${sku} already belongs to another product; left unset`);

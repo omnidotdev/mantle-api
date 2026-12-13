@@ -8,8 +8,9 @@
  * lib/printFiles.
  *
  * Each directory is searched (recursively) for files named `<SKU>.stl`, and
- * every variant of the workspace with that SKU gets the file: variants that
- * share a SKU share the file. A later directory overrides an earlier one for
+ * every variant of the workspace whose SKU is that SKU, or starts with it and
+ * a `-`, gets the file (the most specific file wins): `3DP-FIG-FOX-S.stl` goes
+ * to `3DP-FIG-FOX-S-RED` and every other color of that size. A later directory overrides an earlier one for
  * the same SKU, so pass originals first and a folder of revised files (e.g.
  * `resized/`) after them.
  *

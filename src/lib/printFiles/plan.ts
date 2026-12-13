@@ -124,6 +124,23 @@ export const parseSupplierFileIds = (
  * variant keeps its own, and a new or replaced file clears it (the supplier
  * holds the old file under that id, not this one)
  */
+/**
+ * The file for a variant SKU: one named for the SKU itself, else the one for
+ * its longest dash-separated prefix, so per-color SKUs (`3DP-FIG-FOX-S-RED`)
+ * use their design's file (`3DP-FIG-FOX-S.stl`)
+ */
+const fileFor = (
+  sku: string,
+  files: Map<string, LocalPrintFile>,
+): LocalPrintFile | undefined => {
+  const parts = sku.split("-");
+  for (let end = parts.length; end > 1; end--) {
+    const file = files.get(parts.slice(0, end).join("-"));
+    if (file) return file;
+  }
+  return undefined;
+};
+
 export const planPrintFileUploads = ({
   files,
   variants,
@@ -137,7 +154,7 @@ export const planPrintFileUploads = ({
   const matchedSkus = new Set<string>();
 
   for (const variant of variants) {
-    const file = variant.sku ? files.get(variant.sku) : undefined;
+    const file = variant.sku ? fileFor(variant.sku, files) : undefined;
     if (!file) continue;
     matchedSkus.add(file.sku);
 
