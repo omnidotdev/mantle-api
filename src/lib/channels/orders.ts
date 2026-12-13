@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNull, max } from "drizzle-orm";
+import { and, eq, inArray, isNull, max, sql } from "drizzle-orm";
 
 import { getProvider, orderProviderNames } from "lib/channels";
 import { channelConnectionTable } from "lib/db/schema/channelConnection.table";
@@ -134,12 +134,46 @@ const orderChanges = (
     changes.trackingNumber = order.trackingNumber;
     changes.carrier = order.carrier;
   }
+  // Every number on the channel counts as sent, a split shipment's too
+  const unsent = order.trackingNumbers.filter(
+    (number) => !stored.shippedTrackingNumbers.includes(number),
+  );
+  if (unsent.length > 0) {
+    changes.shippedTrackingNumbers = [
+      ...stored.shippedTrackingNumbers,
+      ...unsent,
+    ];
+  }
   if (!stored.shippedAt && order.shippedAt && status === "shipped") {
     changes.shippedAt = order.shippedAt.toISOString();
   }
 
   return changes;
 };
+
+/**
+ * The channel's tracking as column writes. Every shipment's number joins the
+ * ones already sent (so sending one again is a no-op), keeping their order and
+ * any added meanwhile. The displayed tracking is filled only when there is
+ * none, so it never regresses to an older number or overwrites tracking a
+ * concurrent `markOrderShipped` recorded. The shipping claim is left alone
+ */
+const channelTracking = (order: ChannelOrder) => ({
+  ...(order.trackingNumber
+    ? {
+        trackingNumber: sql`coalesce(${channelOrderTable.trackingNumber}, ${order.trackingNumber}::text)`,
+        carrier: sql`case when ${channelOrderTable.trackingNumber} is null then ${order.carrier}::text else ${channelOrderTable.carrier} end`,
+      }
+    : {}),
+  ...(order.trackingNumbers.length > 0
+    ? {
+        shippedTrackingNumbers: sql`${channelOrderTable.shippedTrackingNumbers} || array(select number from unnest(array[${sql.join(
+          order.trackingNumbers.map((number) => sql`${number}::text`),
+          sql`, `,
+        )}]) with ordinality as channel(number, position) where number <> all(${channelOrderTable.shippedTrackingNumbers}) order by position)`,
+      }
+    : {}),
+});
 
 const lineValues = (
   channelOrderId: string,
@@ -196,6 +230,7 @@ const insertOrder = (
         shippedAt: order.shippedAt?.toISOString() ?? null,
         carrier: order.carrier,
         trackingNumber: order.trackingNumber,
+        shippedTrackingNumbers: order.trackingNumbers,
         metadata: order.metadata,
       })
       .onConflictDoNothing({
@@ -257,9 +292,17 @@ const updateOrder = (
     }
 
     if (isChanged) {
+      // Tracking is written from the channel's copy by expressions that
+      // respect concurrent writes, not from `changes`
+      const {
+        trackingNumber: _trackingNumber,
+        carrier: _carrier,
+        shippedTrackingNumbers: _shippedTrackingNumbers,
+        ...rest
+      } = changes;
       await tx
         .update(channelOrderTable)
-        .set({ ...changes, updatedAt: now() })
+        .set({ ...rest, ...channelTracking(order), updatedAt: now() })
         .where(eq(channelOrderTable.id, stored.id));
     }
 

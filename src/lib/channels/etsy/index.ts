@@ -12,7 +12,7 @@ import {
   readinessStateOf,
   toEtsyInventoryUpdate,
 } from "./inventory";
-import { listOrders, markShipped } from "./orders";
+import { listOrders, markShipped, shipmentTrackingNumbers } from "./orders";
 
 import type {
   ChannelAuth,
@@ -32,6 +32,13 @@ import type {
 
 // Refresh 5 minutes before expiry
 const TOKEN_REFRESH_BUFFER_MS = 5 * 60 * 1000;
+
+/**
+ * Longest a token refresh may take. It runs while the connection row is
+ * locked, so it must end well inside the database's 10s idle-in-transaction
+ * and statement timeouts
+ */
+const TOKEN_REFRESH_TIMEOUT_MS = 5_000;
 
 const PAGE_LIMIT = 100;
 
@@ -295,6 +302,7 @@ const etsyProvider: ChannelProvider = {
         client_id: etsyKeystring(),
         refresh_token: credentials.refreshToken,
       }),
+      signal: AbortSignal.timeout(TOKEN_REFRESH_TIMEOUT_MS),
     });
 
     if (!res.ok) throw new EtsyApiError("token refresh", res.status);
@@ -418,6 +426,7 @@ const etsyProvider: ChannelProvider = {
 
   listOrders,
   markShipped,
+  shipmentTrackingNumbers,
 };
 
 export default etsyProvider;

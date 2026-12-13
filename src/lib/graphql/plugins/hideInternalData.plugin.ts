@@ -122,6 +122,7 @@ const HideInternalDataPlugin = jsonPgSmartTags(
         "channel_connection.credentials": { tags: HIDDEN },
         "api_key.key_hash": { tags: HIDDEN },
         "channel_order.shipping_address": { tags: UNSEARCHABLE },
+        "channel_order.ship_claimed_at": { tags: HIDDEN },
         "custom_field.entity": { tags: CREATE_ONLY },
         "custom_field.type": { tags: CREATE_ONLY },
         "inventory_adjustment.product_id": { tags: CREATE_ONLY },

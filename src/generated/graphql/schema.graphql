@@ -76,6 +76,7 @@ type ChannelOrder implements Node {
   metadata: JSON!
   createdAt: Datetime
   updatedAt: Datetime
+  shippedTrackingNumbers: [String]!
 
   """Reads and enables pagination through a set of `ChannelOrderLine`."""
   channelOrderLines(

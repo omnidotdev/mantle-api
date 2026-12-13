@@ -1,4 +1,4 @@
-import { HttpResponse, http } from "msw";
+import { HttpResponse, delay, http } from "msw";
 
 import { mswServer } from "test/setup/mswServer";
 
@@ -70,18 +70,63 @@ export const mockReceipts = (receipts: () => EtsyReceipt[]) => {
 	return calls;
 };
 
-/** Accept createReceiptShipment (or answer `status`), recording each body */
-export const mockTracking = (status = 200) => {
-	const bodies: unknown[] = [];
+type TrackingOptions = {
+	/** Etsy's error text when answering `status` */
+	error?: string;
+	/** Hold each answer back, so concurrent calls overlap */
+	delayMs?: number;
+	/** Apply the shipment on Etsy even when answering an error (a late failure) */
+	appliesOnError?: boolean;
+	/** Tracking numbers already on the receipt */
+	onChannel?: string[];
+	/** Answer getShopReceipt with this status and `error` instead */
+	receiptStatus?: number;
+};
+
+/**
+ * Act as Etsy's receipt shipments: createReceiptShipment accepts (or answers
+ * `status`), recording each form-encoded body as an object, and getShopReceipt
+ * serves the receipt with every shipment applied so far
+ */
+export const mockTracking = (
+	status = 200,
+	{
+		error = "insufficient scope",
+		delayMs = 0,
+		appliesOnError = false,
+		onChannel = [],
+		receiptStatus = 200,
+	}: TrackingOptions = {},
+) => {
+	const bodies: Array<Record<string, string>> = [];
+	const applied = [...onChannel];
 	mswServer.use(
 		http.post(
 			`${ETSY_API}/shops/:shop/receipts/:receipt/tracking`,
 			async ({ request }) => {
-				bodies.push(await request.json());
+				const body = Object.fromEntries(new URLSearchParams(await request.text()));
+				bodies.push(body);
+				if (delayMs > 0) await delay(delayMs);
+				if (status === 200 || appliesOnError) {
+					applied.push(body.tracking_code ?? "");
+				}
 				return status === 200
 					? HttpResponse.json({ receipt_id: 1 })
-					: HttpResponse.json({ error: "insufficient scope" }, { status });
+					: HttpResponse.json({ error }, { status });
 			},
+		),
+		http.get(`${ETSY_API}/shops/:shop/receipts/:receipt`, ({ params }) =>
+			receiptStatus !== 200
+				? HttpResponse.json({ error }, { status: receiptStatus })
+				: HttpResponse.json({
+				...fixtureReceipts()[0],
+				receipt_id: Number(params.receipt),
+				shipments: applied.map((code, index) => ({
+					carrier_name: "usps",
+					tracking_code: code,
+					shipment_notification_timestamp: 1_765_500_000 + index,
+				})),
+			}),
 		),
 	);
 	return bodies;

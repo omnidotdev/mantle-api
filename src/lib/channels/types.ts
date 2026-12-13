@@ -107,7 +107,10 @@ export type ChannelOrder = {
   shippingAddress: ChannelOrderShippingAddress | null;
   shippedAt: Date | null;
   carrier: string | null;
+  /** The latest shipment's tracking number */
   trackingNumber: string | null;
+  /** Every shipment's tracking number on the channel, oldest first */
+  trackingNumbers: string[];
   lines: ChannelOrderLine[];
   /** Channel-specific order facts (e.g. currency), never personal data */
   metadata: Record<string, unknown>;
@@ -124,7 +127,11 @@ export type ChannelProvider = {
   name: string;
   /** Most tags a listing can carry, when the channel caps them */
   maxTags?: number;
-  /** Return the auth with fresh tokens, or the same object when still valid */
+  /**
+   * Return the auth with fresh tokens, or the same object when still valid.
+   * Called with the connection row locked, so it must finish within a few
+   * seconds
+   */
   refreshTokenIfNeeded<T extends ChannelAuth>(auth: T): Promise<T>;
   listListings(auth: ChannelAuth): Promise<ChannelListing[]>;
   getListing(auth: ChannelAuth, externalId: string): Promise<ChannelListing>;
@@ -159,10 +166,24 @@ export type ChannelProvider = {
   sectionCreateScope?: string;
   /** Paid orders placed since `since`, when the channel has orders */
   listOrders?(auth: ChannelAuth, since: Date): Promise<ChannelOrder[]>;
-  /** Mark an order shipped with its tracking, notifying the buyer */
+  /**
+   * Mark an order shipped with its tracking, notifying the buyer. `signal`
+   * aborts the call, retries included
+   */
   markShipped?(
     auth: ChannelAuth,
     externalId: string,
     shipment: ChannelShipment,
+    options?: { signal?: AbortSignal },
   ): Promise<void>;
+  /**
+   * Tracking numbers of the shipments already on the channel's order, so a
+   * shipment the channel applied (though the call that sent it failed) is
+   * never sent twice. `signal` aborts the call
+   */
+  shipmentTrackingNumbers?(
+    auth: ChannelAuth,
+    externalId: string,
+    options?: { signal?: AbortSignal },
+  ): Promise<string[]>;
 };
