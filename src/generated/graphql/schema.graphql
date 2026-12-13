@@ -7470,6 +7470,52 @@ type MarkOrderShippedPayload {
   channelOrder: ChannelOrder
 }
 
+input ManualOrderLineInput {
+  """SKU of exactly one product variant in the workspace"""
+  sku: String!
+  quantity: Int!
+
+  """Price the buyer paid per unit; 0 or omitted for a gift"""
+  unitPrice: Float
+}
+
+input ManualOrderAddressInput {
+  name: String!
+
+  """Street lines, in order (1 to 3)"""
+  lines: [String!]!
+  city: String!
+  state: String
+  zip: String!
+
+  """ISO 3166-1 alpha-2 country code, e.g. US"""
+  country: String!
+  phone: String
+}
+
+input CreateManualOrderInput {
+  organizationId: String!
+  lines: [ManualOrderLineInput!]!
+  shippingAddress: ManualOrderAddressInput!
+
+  """Why the order exists, for the people fulfilling it"""
+  note: String
+}
+
+type CreateManualOrderPayload {
+  """The new order, paid and ready to fulfill"""
+  channelOrder: ChannelOrder
+}
+
+input CancelManualOrderInput {
+  channelOrderId: UUID!
+}
+
+type CancelManualOrderPayload {
+  """The order, now cancelled"""
+  channelOrder: ChannelOrder
+}
+
 """The root query type which gives access points into the data universe."""
 type Query implements Node {
   """
@@ -9207,6 +9253,29 @@ type Mutation {
     """
     input: ConvertQuoteToInvoiceInput!
   ): ConvertQuoteToInvoicePayload
+
+  """
+  Create a paid order entered by hand (provider manual), with no
+  sales channel behind it. Every SKU must belong to exactly one
+  product variant of the workspace.
+  """
+  createManualOrder(
+    """
+    The exclusive input argument for this mutation. An object type, make sure to see documentation for this object’s fields.
+    """
+    input: CreateManualOrderInput!
+  ): CreateManualOrderPayload
+
+  """
+  Cancel a hand-entered order that has not shipped. Repeating it
+  changes nothing.
+  """
+  cancelManualOrder(
+    """
+    The exclusive input argument for this mutation. An object type, make sure to see documentation for this object’s fields.
+    """
+    input: CancelManualOrderInput!
+  ): CancelManualOrderPayload
 
   """
   Record a channel order's shipment on its sales channel, which

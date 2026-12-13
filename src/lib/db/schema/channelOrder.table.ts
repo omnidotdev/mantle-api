@@ -37,8 +37,10 @@ export type ChannelOrderStatus = (typeof CHANNEL_ORDER_STATUSES)[number];
 
 /**
  * An order placed on a sales channel (an Etsy receipt), pulled by the order
- * sync (lib/channels/orders). Written only by the sync and `markOrderShipped`:
- * read-only over the generated CRUD. `status` is validated in the app
+ * sync (lib/channels/orders), or entered by hand (provider `manual`, no
+ * connection; lib/channels/manualOrder). Written only by the sync,
+ * `markOrderShipped` and the manual order mutations: read-only over the
+ * generated CRUD. `status` is validated in the app
  * (CHANNEL_ORDER_STATUSES). `updated_at` is set by every write, so consumers
  * can poll for changes since their last read
  */
