@@ -20,32 +20,8 @@ permissions:
 
 jobs:
   release:
-    name: Handle release 🦋
-    runs-on: ubuntu-latest
-    outputs:
-      published: ${{ steps.changesets.outputs.published }}
-      version: ${{ steps.version.outputs.version }}
-    steps:
-      - uses: actions/checkout@v6
-      - uses: oven-sh/setup-bun@v2
-        with:
-          # follow the packageManager pin so the toolchain does not drift
-          bun-version-file: package.json
-      - name: Install dependencies
-        run: bun install --frozen-lockfile
-      - name: Create release PR or tag release
-        id: changesets
-        uses: changesets/action@v2
-        with:
-          publish-script: bun release
-          pr-title: "feature(release): version packages"
-          commit-message: "ci(changesets): version packages"
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      - name: Read released version
-        id: version
-        if: steps.changesets.outputs.published == 'true'
-        run: echo "version=v$(jq -r .version package.json)" >> "$GITHUB_OUTPUT"
+    uses: omnidotdev/.github/.github/workflows/release.yml@master
+    secrets: inherit
 
   image:
     name: Publish image 🐳
@@ -53,4 +29,4 @@ jobs:
     if: needs.release.outputs.published == 'true'
     uses: ./.github/workflows/image.yml
     with:
-      version: ${{ needs.release.outputs.version }}
+      version: v${{ needs.release.outputs.version }}
