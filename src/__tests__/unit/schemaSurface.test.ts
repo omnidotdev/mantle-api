@@ -65,6 +65,10 @@ const POLICY: SchemaSurfacePolicy = {
       "member of the quote's workspace (assertWorkspaceAccess), monthly invoice limit",
     markOrderShipped:
       "trusted service, or owner or admin of the order's workspace (assertWorkspaceAdmin)",
+    createManualOrder:
+      "trusted service, or owner or admin of the target workspace (assertWorkspaceAdmin); SKUs resolve only within it",
+    cancelManualOrder:
+      "trusted service, or owner or admin of the order's workspace (assertWorkspaceAdmin)",
   },
 };
 
