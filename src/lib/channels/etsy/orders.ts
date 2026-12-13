@@ -68,17 +68,29 @@ const toShippingAddress = (
   phone: null,
 });
 
-/** The receipt's latest shipment with a tracking code, if any */
-const latestShipment = (
+/** The receipt's shipments with a tracking code, oldest first */
+const trackedShipments = (
   shipments: EtsyReceiptShipment[] | null | undefined,
-): EtsyReceiptShipment | null =>
+): Array<EtsyReceiptShipment & { tracking_code: string }> =>
   (shipments ?? [])
-    .filter((shipment) => !!shipment.tracking_code)
+    .filter(
+      (shipment): shipment is EtsyReceiptShipment & { tracking_code: string } =>
+        !!shipment.tracking_code,
+    )
     .sort(
       (a, b) =>
-        (b.shipment_notification_timestamp ?? 0) -
-        (a.shipment_notification_timestamp ?? 0),
-    )[0] ?? null;
+        (a.shipment_notification_timestamp ?? 0) -
+        (b.shipment_notification_timestamp ?? 0),
+    );
+
+/** Tracking numbers of the receipt's shipments, oldest first, each once */
+const trackingNumbersOf = (
+  shipments: EtsyReceiptShipment[] | null | undefined,
+): string[] => [
+  ...new Set(
+    trackedShipments(shipments).map((shipment) => shipment.tracking_code),
+  ),
+];
 
 /**
  * Map a receipt to a channel order. Null for an unpaid receipt, which is not
@@ -89,7 +101,7 @@ export const toChannelOrder = (receipt: EtsyReceipt): ChannelOrder | null => {
   if (!receipt.is_paid) return null;
 
   const isCancelled = CANCELLED_STATUSES.has(receipt.status.toLowerCase());
-  const shipment = latestShipment(receipt.shipments);
+  const shipment = trackedShipments(receipt.shipments).at(-1);
 
   return {
     externalId: String(receipt.receipt_id),
@@ -101,6 +113,7 @@ export const toChannelOrder = (receipt: EtsyReceipt): ChannelOrder | null => {
       : null,
     carrier: shipment?.carrier_name ?? null,
     trackingNumber: shipment?.tracking_code ?? null,
+    trackingNumbers: trackingNumbersOf(receipt.shipments),
     lines: receipt.transactions.map(toLine),
     metadata: {
       ...(receipt.grandtotal
@@ -175,5 +188,27 @@ export const markShipped = async (
       throw new ChannelRejectedError("etsy", err.status, err.detail);
     }
     rethrowScope(err, "transactions_w");
+  }
+};
+
+/**
+ * Tracking numbers of the shipments already on a receipt (getShopReceipt).
+ * Needs the `transactions_r` scope
+ */
+export const shipmentTrackingNumbers = async (
+  auth: ChannelAuth,
+  externalId: string,
+  { signal }: { signal?: AbortSignal } = {},
+): Promise<string[]> => {
+  try {
+    const receipt = await etsyRequest<EtsyReceipt>(
+      auth,
+      "getShopReceipt",
+      `/shops/${shopIdOf(auth)}/receipts/${externalId}`,
+      { signal },
+    );
+    return trackingNumbersOf(receipt.shipments);
+  } catch (err) {
+    return rethrowScope(err, "transactions_r");
   }
 };

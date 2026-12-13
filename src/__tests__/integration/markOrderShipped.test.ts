@@ -202,9 +202,10 @@ describe("markOrderShipped", () => {
     expect(bodies).toHaveLength(1);
   });
 
-  test("a failed channel call releases the claim so a retry can send", async () => {
+  test("a retry after a late failure finds the shipment on the channel and does not send it again", async () => {
     const id = await seedOrder();
-    mockTracking(503, { error: "unavailable" });
+    // Etsy applies the shipment, then answers 503
+    const bodies = mockTracking(503, { error: "unavailable", appliesOnError: true });
     const client = ctx.graphqlAs(service);
 
     const failed = await client.execute(MARK_SHIPPED, input(id));
@@ -212,9 +213,56 @@ describe("markOrderShipped", () => {
     const { rows } = await ctx.pool.query("select ship_claimed_at, status from channel_order where id = $1", [id]);
     expect(rows[0]).toEqual({ ship_claimed_at: null, status: "paid" });
 
+    const retried = await client.execute<Shipped>(MARK_SHIPPED, input(id));
+    expect(retried.errors).toBeUndefined();
+    expect(retried.data?.markOrderShipped?.channelOrder).toMatchObject({
+      status: "shipped",
+      trackingNumber: "9400100000000000000001",
+    });
+    expect(bodies).toHaveLength(1);
+  });
+
+  test("a failed call the channel did not apply is sent again by a retry", async () => {
+    const id = await seedOrder();
+    mockTracking(503, { error: "unavailable" });
+    const client = ctx.graphqlAs(service);
+
+    const failed = await client.execute(MARK_SHIPPED, input(id));
+    expect(failed.errors?.[0]?.message).toContain("try again later");
+
     const bodies = mockTracking();
     const retried = await client.execute<Shipped>(MARK_SHIPPED, input(id));
     expect(retried.errors).toBeUndefined();
+    expect(bodies).toHaveLength(1);
+  });
+
+  test("a failed record write after the channel accepted is repaired by a retry without a second send", async () => {
+    const id = await seedOrder();
+    const bodies = mockTracking();
+    const client = ctx.graphqlAs(service);
+
+    await ctx.pool.query(`
+      create or replace function test_fail_record_shipment() returns trigger language plpgsql as $$
+      begin raise exception 'record write failed'; end $$;
+      create trigger test_fail_record_shipment before update on channel_order
+        for each row when (new.status = 'shipped') execute function test_fail_record_shipment();
+    `);
+    try {
+      const failed = await client.execute(MARK_SHIPPED, input(id));
+      expect(failed.errors?.[0]?.message).toContain("try again later");
+    } finally {
+      await ctx.pool.query(`
+        drop trigger if exists test_fail_record_shipment on channel_order;
+        drop function if exists test_fail_record_shipment();
+      `);
+    }
+    expect(bodies).toHaveLength(1);
+    const before = await ctx.pool.query("select status, ship_claimed_at from channel_order where id = $1", [id]);
+    expect(before.rows[0]).toEqual({ status: "paid", ship_claimed_at: null });
+
+    const retried = await client.execute<Shipped>(MARK_SHIPPED, input(id));
+    expect(retried.errors).toBeUndefined();
+    expect(retried.data?.markOrderShipped?.channelOrder?.status).toBe("shipped");
     expect(bodies).toHaveLength(1);
   });
 
@@ -331,5 +379,34 @@ describe("markOrderShipped", () => {
     }
     const { rows } = await ctx.pool.query("select status from channel_order where id = $1", [id]);
     expect(rows[0]?.status).toBe("paid");
+  });
+
+  test("the sync records a split shipment's other number without regressing the latest tracking", async () => {
+    const id = await seedOrder();
+    const bodies = mockTracking();
+    await ctx.graphqlAs(service).execute(MARK_SHIPPED, input(id, "T2"));
+    mockReceipts(() =>
+      fixtureReceipts().map((receipt) => ({
+        ...receipt,
+        is_shipped: true,
+        shipments: [
+          { carrier_name: "ups", tracking_code: "T1", shipment_notification_timestamp: 1_700_000_000 },
+          { carrier_name: "usps", tracking_code: "T2", shipment_notification_timestamp: 1_700_000_100 },
+        ],
+      })),
+    );
+
+    await syncOrders(ctx.db, ORG);
+
+    const { rows } = await ctx.pool.query(
+      "select tracking_number, carrier, shipped_tracking_numbers from channel_order where id = $1",
+      [id],
+    );
+    expect(rows[0]).toEqual({ tracking_number: "T2", carrier: "usps", shipped_tracking_numbers: ["T2", "T1"] });
+
+    // T1 is already on the channel, so marking it shipped sends nothing
+    const result = await ctx.graphqlAs(service).execute(MARK_SHIPPED, input(id, "T1"));
+    expect(result.errors).toBeUndefined();
+    expect(bodies).toEqual([{ tracking_code: "T2", carrier_name: "usps" }]);
   });
 });

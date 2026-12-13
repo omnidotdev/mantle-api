@@ -107,7 +107,10 @@ export type ChannelOrder = {
   shippingAddress: ChannelOrderShippingAddress | null;
   shippedAt: Date | null;
   carrier: string | null;
+  /** The latest shipment's tracking number */
   trackingNumber: string | null;
+  /** Every shipment's tracking number on the channel, oldest first */
+  trackingNumbers: string[];
   lines: ChannelOrderLine[];
   /** Channel-specific order facts (e.g. currency), never personal data */
   metadata: Record<string, unknown>;
@@ -173,4 +176,14 @@ export type ChannelProvider = {
     shipment: ChannelShipment,
     options?: { signal?: AbortSignal },
   ): Promise<void>;
+  /**
+   * Tracking numbers of the shipments already on the channel's order, so a
+   * shipment the channel applied (though the call that sent it failed) is
+   * never sent twice. `signal` aborts the call
+   */
+  shipmentTrackingNumbers?(
+    auth: ChannelAuth,
+    externalId: string,
+    options?: { signal?: AbortSignal },
+  ): Promise<string[]>;
 };

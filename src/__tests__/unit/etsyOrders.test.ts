@@ -48,6 +48,7 @@ describe("Etsy receipts to channel orders", () => {
       shippedAt: null,
       carrier: null,
       trackingNumber: null,
+      trackingNumbers: [],
       lines: [
         {
           externalId: "4100000001",
@@ -82,7 +83,7 @@ describe("Etsy receipts to channel orders", () => {
     expect(toChannelOrder({ ...SINGLE, status: "Partially Refunded" })?.status).toBe("paid");
   });
 
-  test("maps a shipped receipt with its latest tracking", () => {
+  test("maps a shipped receipt with its latest tracking and every shipment's number", () => {
     const order = toChannelOrder({
       ...SINGLE,
       status: "Completed",
@@ -97,6 +98,7 @@ describe("Etsy receipts to channel orders", () => {
       status: "shipped",
       carrier: "ups",
       trackingNumber: "1Z999",
+      trackingNumbers: ["9400100000000000000001", "1Z999"],
       shippedAt: new Date(1765600000 * 1000),
     });
   });
@@ -240,5 +242,25 @@ describe("Etsy order calls", () => {
 
     await expect(attempt).rejects.toThrow();
     expect(Date.now() - started).toBeLessThan(5_000);
+  });
+
+  test("shipmentTrackingNumbers reads the tracking codes already on the receipt", async () => {
+    const seen: string[] = [];
+    mswServer.use(
+      http.get(`${API}/shops/:shop/receipts/:receipt`, ({ request }) => {
+        seen.push(new URL(request.url).pathname);
+        return HttpResponse.json({
+          ...SINGLE,
+          shipments: [
+            { carrier_name: "ups", tracking_code: "1Z999", shipment_notification_timestamp: 1765600000 },
+            { carrier_name: "usps", tracking_code: null, shipment_notification_timestamp: 1765550000 },
+            { carrier_name: "usps", tracking_code: "9400100000000000000001", shipment_notification_timestamp: 1765500000 },
+          ],
+        });
+      }),
+    );
+
+    expect(await etsyProvider.shipmentTrackingNumbers!(auth, "3456789012")).toEqual(["9400100000000000000001", "1Z999"]);
+    expect(seen).toEqual([`/v3/application/shops/${SHOP_ID}/receipts/3456789012`]);
   });
 });

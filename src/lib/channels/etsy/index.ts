@@ -12,7 +12,7 @@ import {
   readinessStateOf,
   toEtsyInventoryUpdate,
 } from "./inventory";
-import { listOrders, markShipped } from "./orders";
+import { listOrders, markShipped, shipmentTrackingNumbers } from "./orders";
 
 import type {
   ChannelAuth,
@@ -426,6 +426,7 @@ const etsyProvider: ChannelProvider = {
 
   listOrders,
   markShipped,
+  shipmentTrackingNumbers,
 };
 
 export default etsyProvider;

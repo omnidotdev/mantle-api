@@ -82,6 +82,59 @@ const rejectionError = (err: ChannelRejectedError): ShipOrderError => {
   );
 };
 
+/** Attempts at recording a shipment the channel accepted */
+const RECORD_ATTEMPTS = 3;
+
+/** Pause before re-attempting the record write, multiplied by the attempt */
+const RECORD_RETRY_DELAY_MS = 250;
+
+/**
+ * Whether two tracking numbers are the same, ignoring case and whitespace
+ * (the channel may normalize what it was sent)
+ */
+const isSameTracking = (a: string, b: string): boolean => {
+  const normalize = (value: string) => value.replace(/\s+/g, "").toUpperCase();
+  return normalize(a) === normalize(b);
+};
+
+/**
+ * Mark the order shipped with `shipment` as its latest tracking, add the
+ * number to the ones sent and release the claim, in one statement. Retried,
+ * as the channel already has the shipment
+ */
+const recordShipment = async (
+  db: ChannelDb,
+  orderId: string,
+  shipment: ChannelShipment,
+): Promise<void> => {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      const now = new Date().toISOString();
+      await db
+        .update(channelOrderTable)
+        .set({
+          status: "shipped",
+          carrier: shipment.carrier,
+          trackingNumber: shipment.trackingNumber,
+          shippedTrackingNumbers: sql`array_append(array_remove(${channelOrderTable.shippedTrackingNumbers}, ${shipment.trackingNumber}::text), ${shipment.trackingNumber}::text)`,
+          shippedAt: now,
+          shipClaimedAt: null,
+          updatedAt: now,
+        })
+        .where(eq(channelOrderTable.id, orderId));
+      return;
+    } catch (err) {
+      console.warn(
+        `[orders] recording the shipment of order ${orderId} failed (attempt ${attempt} of ${RECORD_ATTEMPTS}): ${describeError(err)}`,
+      );
+      if (attempt >= RECORD_ATTEMPTS) throw err;
+      await new Promise((resolve) =>
+        setTimeout(resolve, RECORD_RETRY_DELAY_MS * attempt),
+      );
+    }
+  }
+};
+
 /**
  * Claim the order for one shipment, returning the claim's timestamp, or null
  * when there is nothing to send. Locks the row only for this short
@@ -151,6 +204,9 @@ const releaseClaim = async (
  * The order is claimed in a short transaction before the channel is called,
  * and no transaction is held across the call: a concurrent call fails
  * retryably until the claim is released or goes stale (`SHIP_CLAIM_TTL_MS`).
+ * Under the claim the channel's order is read first, and a number already on
+ * it is recorded without being sent again, so a retry after a call that
+ * failed late (or after a failed record write) never ships twice.
  * A channel's permanent refusal throws `ShipOrderError` with its reason.
  * Authorization is the caller's job
  */
@@ -189,10 +245,20 @@ export const shipOrder = async (
   if (!claimedAt) return;
 
   try {
+    const signal = AbortSignal.timeout(CHANNEL_DEADLINE_MS);
     const connection = await refreshConnection(db, provider, stored);
-    await markShipped(connection, order.externalId, shipment, {
-      signal: AbortSignal.timeout(CHANNEL_DEADLINE_MS),
-    });
+    // A shipment an earlier call sent may have been applied though that call
+    // failed (a timeout or 5xx after the fact): adopt it instead of sending it
+    // again, which would notify the buyer twice
+    const onChannel =
+      (await provider.shipmentTrackingNumbers?.(connection, order.externalId, {
+        signal,
+      })) ?? [];
+    if (
+      !onChannel.some((sent) => isSameTracking(sent, shipment.trackingNumber))
+    ) {
+      await markShipped(connection, order.externalId, shipment, { signal });
+    }
   } catch (err) {
     await releaseClaim(db, order.id, claimedAt);
     if (err instanceof ChannelRejectedError) {
@@ -204,18 +270,11 @@ export const shipOrder = async (
     throw err;
   }
 
-  // Record the shipment and release the claim in one statement
-  const now = new Date().toISOString();
-  await db
-    .update(channelOrderTable)
-    .set({
-      status: "shipped",
-      carrier: shipment.carrier,
-      trackingNumber: shipment.trackingNumber,
-      shippedTrackingNumbers: sql`array_append(array_remove(${channelOrderTable.shippedTrackingNumbers}, ${shipment.trackingNumber}::text), ${shipment.trackingNumber}::text)`,
-      shippedAt: now,
-      shipClaimedAt: null,
-      updatedAt: now,
-    })
-    .where(eq(channelOrderTable.id, order.id));
+  try {
+    await recordShipment(db, order.id, shipment);
+  } catch (err) {
+    // The channel has the shipment; a retry finds it there and only records it
+    await releaseClaim(db, order.id, claimedAt);
+    throw err;
+  }
 };
