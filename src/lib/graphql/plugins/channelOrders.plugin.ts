@@ -70,14 +70,24 @@ const markOrderShipped = EXPORTABLE(
       try {
         await shipOrder(dbPool, order, { carrier, trackingNumber });
       } catch (err) {
-        if (err instanceof ShipOrderError || err instanceof ChannelScopeError) {
-          throw new GraphQLError(err.message);
+        // `extensions.code` tells a retrying caller whether to try again
+        if (err instanceof ShipOrderError) {
+          throw new GraphQLError(err.message, {
+            extensions: { code: err.code },
+          });
+        }
+        if (err instanceof ChannelScopeError) {
+          // Fixed by reconnecting the channel, after which a retry succeeds
+          throw new GraphQLError(err.message, {
+            extensions: { code: "CHANNEL_UNAVAILABLE" },
+          });
         }
         console.warn(
           `[orders] marking order ${order.id} shipped failed: ${describeError(err)}`,
         );
         throw new GraphQLError(
           "The sales channel did not accept the shipment; try again later",
+          { extensions: { code: "CHANNEL_UNAVAILABLE" } },
         );
       }
 
