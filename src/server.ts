@@ -23,8 +23,13 @@ import {
 import graphilePreset from "lib/config/graphile.config";
 import { dbPool, pgPool } from "lib/db/db";
 import createGraphqlContext from "lib/graphql/createGraphqlContext";
-import { armorPlugin, authenticationPlugin } from "lib/graphql/plugins";
+import {
+  armorPlugin,
+  authenticationPlugin,
+  useSafeQueryErrors,
+} from "lib/graphql/plugins";
 import idpWebhook from "lib/idp/idpWebhook";
+import { safeYogaLogger } from "lib/logging/logSafeError";
 import { maintenanceMiddleware } from "lib/middleware/maintenance";
 import heraldOptOutWebhook from "lib/people/heraldOptOutWebhook";
 import peopleApi from "lib/people/peopleApi";
@@ -97,10 +102,16 @@ app.use(
     schema,
     context: createGraphqlContext,
     graphiql: isDevEnv,
+    // Yoga logs the original of every error it masks, and a failed query's
+    // carries its parameters (an API key's hash, customer records)
+    logging: safeYogaLogger,
     plugins: [
       ...armorPlugin,
       authenticationPlugin,
       isProdEnv && useDisableIntrospection(),
+      // Before the trace records errors: a failed query's message carries the
+      // query's parameters (an API key's hash, a Herald API key)
+      useSafeQueryErrors(),
       // Variables and results carry customer records (contacts, invoices,
       // the workspace profile), so they stay out of traces
       // Record operation names and timing only: variables, results, the
