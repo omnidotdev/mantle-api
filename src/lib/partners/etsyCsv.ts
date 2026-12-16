@@ -21,12 +21,19 @@ export interface EtsyOrder {
   facts: EtsyOrderFacts;
 }
 
-/** Dollar amounts as Etsy reports them */
+/**
+ * Dollar amounts as Etsy reports them. Shipping, shipping discount and sales
+ * tax are null when the export has no such column, so a missing column is
+ * never read as zero
+ */
 interface EtsyOrderFacts {
   orderValue: number;
   discount: number;
   orderTotal: number;
   adjustedTotal: number | null;
+  shipping: number | null;
+  shippingDiscount: number | null;
+  salesTax: number | null;
 }
 
 /** Minimal RFC 4180 CSV parser (quoted fields, escaped quotes, newlines in quotes) */
@@ -76,6 +83,10 @@ const money = (value: string | undefined) =>
   Number((value ?? "").replace(/[^0-9.-]/g, "")) || 0;
 
 const toCents = (dollars: number) => Math.round(dollars * 100);
+
+/** An amount from a column the export may not have, null when it has none */
+const optionalMoney = (row: Record<string, string>, column: string) =>
+  column in row ? money(row[column]) : null;
 
 /** Etsy writes dates as MM/DD/YY or MM/DD/YYYY */
 export const toIsoDate = (value: string): string => {
@@ -128,7 +139,15 @@ export const readEtsyOrders = (rows: Record<string, string>[]): EtsyOrder[] => {
           Math.abs(adjustedTotal - orderTotal) > 0.005,
         currency: (r.Currency || "USD").toUpperCase(),
         buyerUserId: r["Buyer User ID"] || null,
-        facts: { orderValue, discount, orderTotal, adjustedTotal },
+        facts: {
+          orderValue,
+          discount,
+          orderTotal,
+          adjustedTotal,
+          shipping: optionalMoney(r, "Shipping"),
+          shippingDiscount: optionalMoney(r, "Shipping Discount"),
+          salesTax: optionalMoney(r, "Sales Tax"),
+        },
       };
     });
 };

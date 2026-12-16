@@ -416,14 +416,14 @@ const PartnersPlugin = makeExtendSchemaPlugin((build) => {
 				externalOrderId: String!
 				partnerId: UUID!
 				partnerName: String!
-				"""adjusted, cancelled, refunded, self_referral or currency"""
+				"""adjusted, refunded, self_referral, currency or partner_paused"""
 				reason: String!
 			}
 
 			type PartnerImportPartnerTotal {
 				partnerId: UUID!
 				partnerName: String!
-				"""New conversions, counted or held for review"""
+				"""New conversions, counted, held for review, or refunded"""
 				newCount: Int!
 				"""Base of the new counted conversions"""
 				newBase: BigFloat!
@@ -442,6 +442,12 @@ const PartnersPlugin = makeExtendSchemaPlugin((build) => {
 				unchangedConversions: Int!
 				"""Orders with a partner's code from outside the partner's dates"""
 				beforeStart: Int!
+				"""Orders already attributed in another program, left alone"""
+				otherProgramOrders: Int!
+				"""Orders Etsy shows fully refunded or cancelled: recorded, never counted"""
+				refundedConversions: Int!
+				"""Partly refunded orders counted on their reduced item total"""
+				reducedConversions: Int!
 				"""Codes that belong to no partner, such as shop-wide promotions"""
 				unmatchedCodes: [PartnerImportUnmatchedCode!]!
 				"""Orders this import holds for review"""
@@ -501,8 +507,19 @@ const PartnersPlugin = makeExtendSchemaPlugin((build) => {
 				earned: BigFloat!
 				"""Payouts, not counting voided ones"""
 				paid: BigFloat!
-				"""Earned less paid; negative when a paid commission was reversed"""
+				"""
+				Earned less paid; negative when a paid commission was reversed, which
+				the next payout nets. Never negative for a removed partner (see
+				writtenOff)
+				"""
 				owed: BigFloat!
+				"""
+				Paid commissions reversed later (refunds, fraud), already taken out
+				of earned; each nets against the next payout
+				"""
+				clawedBack: BigFloat!
+				"""A removed partner's negative balance, written off rather than asked back"""
+				writtenOff: BigFloat!
 				"""Owed reaches the program's minimum payout"""
 				payNow: Boolean!
 				pendingCount: Int!

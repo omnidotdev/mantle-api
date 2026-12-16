@@ -5,7 +5,7 @@
  * decided
  */
 
-import { and, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 
 import {
   channelOrderTable,
@@ -56,8 +56,11 @@ export interface Rule {
 interface ContextPartner {
   id: string;
   name: string;
+  status: (typeof partnerTable.$inferSelect)["status"];
   startedOn: string;
   endedOn: string | null;
+  /** First day of the current pause, null when not paused */
+  pausedOn: string | null;
   ownBuyerIds: string[];
   /** Highest approved sales the partner reached (level_sales), in cents */
   levelSalesCents: number;
@@ -110,7 +113,15 @@ export const REVERSAL_REASON: Record<ReviewReason, ReversalReason> = {
   refunded: "refund",
   self_referral: "self_referral",
   currency: "other",
+  partner_paused: "other",
 };
+
+/** Join condition for a conversion's live (not reversed) commission, of which it has at most one */
+const liveCommissionOf = (conversionId: typeof conversionTable.id | string) =>
+  and(
+    eq(commissionTable.conversionId, conversionId),
+    ne(commissionTable.status, "reversed"),
+  );
 
 /** Largest id list sent in one statement */
 const CHUNK = 1000;
@@ -225,8 +236,10 @@ export const loadProgramContext = async (
   const partners = await tx
     .select({
       id: partnerTable.id,
+      status: partnerTable.status,
       startedOn: partnerTable.startedOn,
       endedOn: partnerTable.endedOn,
+      pausedOn: partnerTable.pausedOn,
       ownBuyerIds: partnerTable.ownBuyerIds,
       levelSales: partnerTable.levelSales,
       firstName: personTable.firstName,
@@ -297,8 +310,10 @@ export const loadProgramContext = async (
         [p.firstName, p.lastName].filter(Boolean).join(" ").trim() ||
         p.companyName ||
         "",
+      status: p.status,
       startedOn: p.startedOn,
       endedOn: p.endedOn,
+      pausedOn: p.pausedOn,
       ownBuyerIds: p.ownBuyerIds,
       levelSalesCents: toCents(p.levelSales),
     })),
@@ -321,7 +336,16 @@ export const ruleFor = (
 const importedBaseCents = (facts: ConversionFacts) =>
   Math.max(0, toCents(facts.orderValue ?? 0) - toCents(facts.discount ?? 0));
 
-/** The workspace's Etsy conversions for these orders, by external order id */
+/** Etsy's adjusted total from stored facts, in cents, null when none */
+const importedAdjustedCents = (facts: ConversionFacts) =>
+  facts.adjustedTotal === null || facts.adjustedTotal === undefined
+    ? null
+    : toCents(facts.adjustedTotal);
+
+/**
+ * The workspace's Etsy conversions for these orders, in any program, by
+ * external order id, each with its live commission's status
+ */
 export const loadExistingConversions = async (
   tx: LedgerTx,
   organizationId: string,
@@ -334,6 +358,7 @@ export const loadExistingConversions = async (
       .select({
         id: conversionTable.id,
         externalOrderId: conversionTable.externalOrderId,
+        programId: conversionTable.programId,
         partnerId: conversionTable.partnerId,
         state: conversionTable.state,
         facts: conversionTable.facts,
@@ -342,10 +367,7 @@ export const loadExistingConversions = async (
         commissionStatus: commissionTable.status,
       })
       .from(conversionTable)
-      .leftJoin(
-        commissionTable,
-        eq(commissionTable.conversionId, conversionTable.id),
-      )
+      .leftJoin(commissionTable, liveCommissionOf(conversionTable.id))
       .where(
         and(
           eq(conversionTable.organizationId, organizationId),
@@ -355,14 +377,17 @@ export const loadExistingConversions = async (
       );
 
     for (const row of rows) {
+      const status = row.commissionStatus;
       existing.set(row.externalOrderId, {
         id: row.id,
+        programId: row.programId,
         partnerId: row.partnerId,
         state: row.state,
         importedBaseCents: importedBaseCents(row.facts),
+        importedAdjustedCents: importedAdjustedCents(row.facts),
         reviewReason: row.reviewReason,
         decidedAt: row.decidedAt,
-        commissionStatus: row.commissionStatus,
+        commissionStatus: status === "reversed" ? null : status,
       });
     }
   }
@@ -421,10 +446,14 @@ export const applyImportPlan = async (
 
     if (u.commission.action === "reverse")
       events.push(
-        ...(await reverseCommission(tx, u.conversionId, u.commission.reason, [
-          "pending",
-          "approved",
-        ])),
+        ...(await reverseCommission(
+          tx,
+          u.conversionId,
+          u.commission.reason,
+          u.commission.includePaid
+            ? ["pending", "approved", "paid"]
+            : ["pending", "approved"],
+        )),
       );
     else if (u.commission.action === "reopen")
       events.push(...(await reopenCommission(tx, u.conversionId)));
@@ -460,13 +489,35 @@ export const reverseCommission = async (
 };
 
 /**
- * Reopen a conversion's reversed, never paid commission as pending; re-rating
- * then sets its amount. A paid one stays as it is
+ * Reopen a conversion's latest reversed, never paid commission as pending,
+ * unless it already has a live one; re-rating then sets its amount. A
+ * reversed paid one stays as it is (its reversal nets against the partner's
+ * payouts), and re-rating gives the conversion a fresh pending commission
  */
 export const reopenCommission = async (
   tx: LedgerTx,
   conversionId: string,
 ): Promise<CommissionEvent[]> => {
+  const [live] = await tx
+    .select({ id: commissionTable.id })
+    .from(commissionTable)
+    .where(liveCommissionOf(conversionId));
+  if (live) return [];
+
+  const [latest] = await tx
+    .select({ id: commissionTable.id })
+    .from(commissionTable)
+    .where(
+      and(
+        eq(commissionTable.conversionId, conversionId),
+        eq(commissionTable.status, "reversed"),
+        isNull(commissionTable.paidAt),
+      ),
+    )
+    .orderBy(sql`${commissionTable.reversedAt} desc nulls last`)
+    .limit(1);
+  if (!latest) return [];
+
   const rows = await tx
     .update(commissionTable)
     .set({
@@ -478,9 +529,8 @@ export const reopenCommission = async (
     })
     .where(
       and(
-        eq(commissionTable.conversionId, conversionId),
+        eq(commissionTable.id, latest.id),
         eq(commissionTable.status, "reversed"),
-        isNull(commissionTable.paidAt),
       ),
     )
     .returning();
@@ -514,10 +564,7 @@ export const loadPartnerLedger = async (
       commission: commissionTable,
     })
     .from(conversionTable)
-    .leftJoin(
-      commissionTable,
-      eq(commissionTable.conversionId, conversionTable.id),
-    )
+    .leftJoin(commissionTable, liveCommissionOf(conversionTable.id))
     .where(
       and(
         eq(conversionTable.partnerId, partnerId),

@@ -7,7 +7,7 @@
  * emit once it commits. Callers check who may run them
  */
 
-import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 
 import {
   commissionTable,
@@ -207,8 +207,19 @@ export interface PartnerStatement {
   earned: string;
   /** Payouts, not counting voided ones */
   paid: string;
-  /** Earned less paid; negative when a paid commission was reversed */
+  /**
+   * Earned less paid; negative when a paid commission was reversed, which
+   * the next payout nets. Never negative for a removed partner: what they
+   * still owe is written off
+   */
   owed: string;
+  /**
+   * Paid commissions reversed later (refunds, fraud), already taken out of
+   * earned: each nets against the partner's next payout
+   */
+  clawedBack: string;
+  /** A removed partner's negative balance, written off rather than asked back */
+  writtenOff: string;
   /** Owed reaches the program's minimum payout */
   payNow: boolean;
   pendingCount: number;
@@ -249,6 +260,22 @@ const statementFor = async (
       and(eq(payoutTable.partnerId, partner.id), isNull(payoutTable.voidedAt)),
     );
 
+  // Reversed after it was paid by a payout that still stands
+  const [clawback] = await tx
+    .select({
+      cents: sql<string>`coalesce(sum(${commissionTable.amount}), 0)`,
+    })
+    .from(commissionTable)
+    .innerJoin(payoutTable, eq(payoutTable.id, commissionTable.payoutId))
+    .where(
+      and(
+        eq(commissionTable.partnerId, partner.id),
+        eq(commissionTable.status, "reversed"),
+        isNotNull(commissionTable.paidAt),
+        isNull(payoutTable.voidedAt),
+      ),
+    );
+
   const statement = buildStatement(
     input.filter((c) => !excluded.has(c.id)),
     {
@@ -265,6 +292,11 @@ const statementFor = async (
     asOf,
   );
 
+  // A removed partner is never asked to repay: a negative balance is written off
+  const writtenOffCents =
+    partner.status === "removed" ? Math.max(0, -statement.owedCents) : 0;
+  const owedCents = statement.owedCents + writtenOffCents;
+
   const summary: PartnerStatement = {
     partnerId: partner.id,
     partnerName: partner.name,
@@ -273,7 +305,9 @@ const statementFor = async (
     currentRate: rateText(statement.currentRate),
     earned: fromCents(statement.earnedCents),
     paid: fromCents(statement.paidCents),
-    owed: fromCents(statement.owedCents),
+    owed: fromCents(owedCents),
+    clawedBack: fromCents(toCents(clawback?.cents ?? 0)),
+    writtenOff: fromCents(writtenOffCents),
     payNow: statement.payNow,
     pendingCount: statement.pending.length,
     pendingAmount: fromCents(
@@ -286,7 +320,7 @@ const statementFor = async (
     conversionCount: statement.eligible.length + statement.pending.length,
   };
 
-  return { summary, owedCents: statement.owedCents };
+  return { summary, owedCents };
 };
 
 /**
@@ -591,6 +625,17 @@ export const voidPayout = (
         ),
       )
       .returning();
+
+    // Commissions it paid that were reversed since were never really paid
+    await tx
+      .update(commissionTable)
+      .set({ payoutId: null, paidAt: null, updatedAt: voidedAt })
+      .where(
+        and(
+          eq(commissionTable.payoutId, voided.id),
+          eq(commissionTable.status, "reversed"),
+        ),
+      );
 
     return returned.map((row) =>
       commissionEvent("mantle.commission.approved", row),
