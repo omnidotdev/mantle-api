@@ -32,6 +32,7 @@ import RecordOverpaymentCreditPlugin from "lib/graphql/plugins/recordOverpayment
 import ReleaseConvertedQuotePlugin from "lib/graphql/plugins/releaseConvertedQuote.plugin";
 import ValidatePaymentLinkPlugin from "lib/graphql/plugins/validatePaymentLink.plugin";
 import VariantPrintFileTagsPlugin from "lib/graphql/plugins/variantPrintFiles.plugin";
+import WorkspaceModulesPlugin from "lib/graphql/plugins/workspaceModules.plugin";
 import WorkspacePlanPlugin from "lib/graphql/plugins/workspacePlan.plugin";
 import { DATABASE_URL, isDevEnv } from "./env.config";
 
@@ -75,6 +76,7 @@ const graphilePreset: GraphileConfig.Preset = {
     ConvertQuoteToInvoicePlugin,
     ChannelOrdersPlugin,
     WorkspacePlanPlugin,
+    WorkspaceModulesPlugin,
     // Last, so it wraps every other mutation plugin: events are emitted only
     // after all of their side effects succeed, with the final row state
     EventEmissionPlugin,

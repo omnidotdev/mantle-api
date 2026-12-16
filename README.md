@@ -42,6 +42,15 @@ Product documentation lives at [docs.omni.dev](https://docs.omni.dev/products/ma
 
 The API serves GraphQL at `https://localhost:4000/graphql`.
 
+## Modules
+
+Mantle's modules are listed in `src/lib/modules/registry.ts`. Core modules (People, Invoices, Quotes & Contracts, Inventory, Campaigns) are always on. Optional modules (Partners) start off, and each workspace turns them on for itself.
+
+- `workspaceModules(organizationId)` lists every module for any member of the workspace: whether it is on (`enabled`), whether the workspace can turn it on (`available`), and why not (`unavailableReason`: `plan` or `dependency`)
+- `setWorkspaceModule(input: { organizationId, moduleId, enabled })` turns an optional module on or off, for workspace owners and admins only. It refuses core modules, modules the workspace's plan does not include, and modules whose dependencies are off
+
+A module is included in a plan unless its plan limit is 0 (Partners: `max_partner_programs`). With billing not configured (self-hosting), every module is available. Turning a module off refuses new writes to its data and keeps everything it already has; reads stay open. The list of modules a workspace turned on is stored in `organization_settings.enabled_modules`, which only `setWorkspaceModule` writes.
+
 ## Machine API
 
 Services that read a workspace's people (e.g. Herald resolving an audience at send time) use a workspace API key instead of a user token. A workspace owner or admin creates one with the `createApiKey` mutation, which returns the `mk_...` secret once; `revokeApiKey` refuses it from then on, and any member can list keys (never their secrets) with `apiKeys`. Keys need `API_KEY_PEPPER` set.

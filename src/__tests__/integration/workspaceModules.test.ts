@@ -223,3 +223,151 @@ describe("workspace module helpers", () => {
     expect(partners?.available).toBe(true);
   });
 });
+
+const MODULES_QUERY = /* GraphQL */ `
+  query ($organizationId: String!) {
+    workspaceModules(organizationId: $organizationId) {
+      id
+      label
+      mode
+      enabled
+      available
+      unavailableReason
+    }
+  }
+`;
+
+const SET_MODULE = /* GraphQL */ `
+  mutation ($input: SetWorkspaceModuleInput!) {
+    setWorkspaceModule(input: $input) {
+      module { id enabled available }
+    }
+  }
+`;
+
+type ModuleRow = {
+  id: string;
+  label: string;
+  mode: string;
+  enabled: boolean;
+  available: boolean;
+  unavailableReason: string | null;
+};
+
+describe("workspaceModules and setWorkspaceModule", () => {
+  const ctx = setupTestContext();
+  const owner = { id: "user-modules-owner", name: "Owner" };
+  const member = { id: "user-modules-member", name: "Member" };
+  const asOwner = () => ctx.graphqlAs(owner, [ORG]);
+  const asMember = () => ctx.graphqlAs(member, [ORG], ["member"]);
+
+  const list = async (client = asOwner()) =>
+    client.execute<{ workspaceModules: ModuleRow[] }>(MODULES_QUERY, {
+      organizationId: ORG,
+    });
+
+  const set = (moduleId: string, enabled: boolean, client = asOwner()) =>
+    client.execute<{
+      setWorkspaceModule: {
+        module: { id: string; enabled: boolean; available: boolean };
+      };
+    }>(SET_MODULE, { input: { organizationId: ORG, moduleId, enabled } });
+
+  const code = (result: { errors?: readonly unknown[] }) =>
+    (result.errors?.[0] as { extensions?: { code?: string } } | undefined)
+      ?.extensions?.code;
+
+  test("lists every module; core ones on, partners off and available without billing", async () => {
+    const result = await list(asMember());
+    expect(result.errors).toBeUndefined();
+    const modules = result.data?.workspaceModules ?? [];
+    expect(modules).toHaveLength(6);
+    for (const m of modules.filter((m) => m.mode === "core"))
+      expect(m.enabled).toBe(true);
+    expect(modules.find((m) => m.id === "partners")).toEqual({
+      id: "partners",
+      label: "Partners",
+      mode: "optional",
+      enabled: false,
+      available: true,
+      unavailableReason: null,
+    });
+  });
+
+  test("an outsider cannot list a workspace's modules", async () => {
+    const result = await list(
+      ctx.graphqlAs({ id: "x", name: "X" }, ["elsewhere"]),
+    );
+    expect(code(result)).toBe("FORBIDDEN");
+  });
+
+  test("a member cannot switch a module", async () => {
+    const result = await set("partners", true, asMember());
+    expect(code(result)).toBe("FORBIDDEN");
+    expect(
+      (await list()).data?.workspaceModules.find((m) => m.id === "partners")
+        ?.enabled,
+    ).toBe(false);
+  });
+
+  test("an owner turns partners on and off, and the list reflects it", async () => {
+    const on = await set("partners", true);
+    expect(on.errors).toBeUndefined();
+    expect(on.data?.setWorkspaceModule.module).toEqual({
+      id: "partners",
+      enabled: true,
+      available: true,
+    });
+    expect(
+      (await list()).data?.workspaceModules.find((m) => m.id === "partners")
+        ?.enabled,
+    ).toBe(true);
+
+    const off = await set("partners", false);
+    expect(off.data?.setWorkspaceModule.module.enabled).toBe(false);
+  });
+
+  test("a core module cannot be turned off", async () => {
+    const result = await set("people", false);
+    expect(result.errors?.[0]?.message).toBe("People is always on");
+    expect(code(result)).toBe("MODULE_ALWAYS_ON");
+  });
+
+  test("an unknown module is refused", async () => {
+    expect(code(await set("nope", true))).toBe("NOT_FOUND");
+  });
+
+  test("a plan without partner programs refuses Partners", async () => {
+    useAether();
+    answer(ORG, { tier: "free", max_partner_programs: 0 });
+
+    const partners = (await list()).data?.workspaceModules.find(
+      (m) => m.id === "partners",
+    );
+    expect(partners?.available).toBe(false);
+    expect(partners?.unavailableReason).toBe("plan");
+
+    const result = await set("partners", true);
+    expect(code(result)).toBe("PLAN_LIMIT_REACHED");
+    expect(result.errors?.[0]?.message).toContain("paid plan");
+  });
+
+  test("the generated settings mutations cannot write the enabled modules", async () => {
+    const result = await asOwner().execute(
+      /* GraphQL */ `
+        mutation ($input: CreateOrganizationSettingInput!) {
+          createOrganizationSetting(input: $input) { organizationSetting { rowId } }
+        }
+      `,
+      {
+        input: {
+          organizationSetting: {
+            organizationId: ORG,
+            enabledModules: ["partners"],
+          },
+        },
+      },
+    );
+    expect(result.errors).toBeDefined();
+  });
+});
