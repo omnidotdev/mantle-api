@@ -79,9 +79,14 @@ export interface ProgramContext {
   /** Partners' own rules in this program, by partner id */
   partnerRules: Map<string, Rule>;
   partners: ContextPartner[];
-  /** Active Etsy codes of the program's partners */
-  codes: { code: string; referralCodeId: string; partnerId: string }[];
-  /** Active Etsy codes of partners in the workspace's other programs */
+  /** Etsy codes of the program's partners, switched off ones too */
+  codes: {
+    code: string;
+    referralCodeId: string;
+    partnerId: string;
+    active: boolean;
+  }[];
+  /** Etsy codes of partners in the workspace's other programs */
   otherProgramCodes: Set<string>;
 }
 
@@ -276,19 +281,20 @@ export const loadProgramContext = async (
     }
   }
 
-  // Every active Etsy code in the workspace: this program's partners' codes
-  // attribute, and other programs' are not mistaken for shop-wide promos
+  // Every Etsy code in the workspace: this program's partners' codes
+  // attribute (or, switched off, are late uses), and other programs' are not
+  // mistaken for shop-wide promos
   const workspaceCodes = await tx
     .select({
       code: referralCodeTable.code,
       referralCodeId: referralCodeTable.id,
       partnerId: referralCodeTable.partnerId,
+      active: referralCodeTable.active,
     })
     .from(referralCodeTable)
     .where(
       and(
         eq(referralCodeTable.organizationId, organizationId),
-        eq(referralCodeTable.active, true),
         eq(referralCodeTable.channel, "etsy"),
       ),
     );
@@ -393,6 +399,31 @@ export const loadExistingConversions = async (
   }
 
   return existing;
+};
+
+/**
+ * Record orders that used a code after it stopped earning on the code
+ * (merged by order id, so importing them again adds nothing)
+ */
+export const recordLateUses = async (
+  tx: LedgerTx,
+  lateUses: ImportPlan["lateUses"],
+): Promise<void> => {
+  const byCode = new Map<string, Record<string, string>>();
+  for (const use of lateUses)
+    byCode.set(use.referralCodeId, {
+      ...byCode.get(use.referralCodeId),
+      [use.externalOrderId]: use.saleDate,
+    });
+
+  for (const [referralCodeId, uses] of byCode)
+    await tx
+      .update(referralCodeTable)
+      .set({
+        lateUses: sql`${referralCodeTable.lateUses} || ${JSON.stringify(uses)}::jsonb`,
+        updatedAt: now(),
+      })
+      .where(eq(referralCodeTable.id, referralCodeId));
 };
 
 /** Apply an import plan's conversion inserts and updates, returning the new conversion ids */

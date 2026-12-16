@@ -3,8 +3,10 @@ import {
   boolean,
   check,
   index,
+  jsonb,
   pgTable,
   text,
+  timestamp,
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
@@ -18,7 +20,11 @@ export const REFERRAL_CODE_CHANNELS = ["etsy"] as const;
 
 /**
  * A partner's referral code on a sales channel (an Etsy coupon code today).
- * Codes are uppercase and unique per workspace
+ * Codes are uppercase and unique per workspace, and a code orders used stays
+ * with its partner for good (lib/partners/codes). Etsy has no coupon API, so
+ * once a code stops earning (switched off, or its partner paused, removed or
+ * ended) its Etsy coupon is listed to turn off until the owner confirms it is
+ * off (`etsy_coupon_off_at`)
  */
 export const referralCodeTable = pgTable(
   "referral_code",
@@ -34,6 +40,21 @@ export const referralCodeTable = pgTable(
       .notNull()
       .default("etsy"),
     active: boolean().notNull().default(true),
+    /** When the owner confirmed its Etsy coupon is turned off */
+    etsyCouponOffAt: timestamp("etsy_coupon_off_at", {
+      precision: 6,
+      mode: "string",
+      withTimezone: true,
+    }),
+    /**
+     * Orders that used the code after it stopped earning (switched off, or
+     * after its partner's end date), by external order id, with each sale
+     * date. Kept by the import only, never stored as conversions
+     */
+    lateUses: jsonb("late_uses")
+      .$type<Record<string, string>>()
+      .notNull()
+      .default({}),
     createdAt: generateDefaultDate(),
     updatedAt: generateDefaultDate(),
   },
@@ -46,6 +67,10 @@ export const referralCodeTable = pgTable(
     ),
     check("referral_code_code_check", sql`${table.code} ~ '^[A-Z0-9]{1,20}$'`),
     check("referral_code_channel_check", sql`${table.channel} in ('etsy')`),
+    check(
+      "referral_code_late_uses_check",
+      sql`jsonb_typeof(${table.lateUses}) = 'object'`,
+    ),
   ],
 );
 

@@ -26,12 +26,14 @@ type ReversalReason =
   | "self_referral"
   | "other";
 
-/** An active referral code in the workspace */
+/** A referral code of the program's partners */
 interface ImportCode {
   /** Uppercased */
   code: string;
   referralCodeId: string;
   partnerId: string;
+  /** A switched-off code no longer earns: orders using it are late uses */
+  active: boolean;
 }
 
 interface ImportPartner {
@@ -77,7 +79,7 @@ interface ImportInput {
   programId: string;
   orders: EtsyOrder[];
   codes: ImportCode[];
-  /** Active codes of partners in the workspace's other programs (uppercased), skipped */
+  /** Codes of partners in the workspace's other programs (uppercased), skipped */
   otherProgramCodes?: ReadonlySet<string>;
   partners: ImportPartner[];
   /** Keyed by external order id (Etsy receipt id) */
@@ -133,8 +135,20 @@ export interface ImportPlan {
   updates: ConversionUpdate[];
   /** External order ids already imported with the same facts */
   unchanged: string[];
-  /** External order ids outside their partner's dates */
+  /** External order ids from before their partner's start date */
   beforeStart: string[];
+  /**
+   * Orders that used a code after it stopped earning (switched off, or on or
+   * after its partner's end date): not credited, listed so the Etsy coupon
+   * gets turned off
+   */
+  lateUses: {
+    referralCodeId: string;
+    code: string;
+    partnerId: string;
+    externalOrderId: string;
+    saleDate: string;
+  }[];
   /** External order ids already attributed in another program, left alone */
   otherProgram: string[];
   /** External order ids Etsy shows fully refunded or cancelled, not counted */
@@ -270,10 +284,6 @@ const assess = (
   };
 };
 
-const inWindow = (occurredOn: string, partner: ImportPartner) =>
-  occurredOn >= partner.startedOn &&
-  (!partner.endedOn || occurredOn < partner.endedOn);
-
 const adjustedCents = (order: EtsyOrder) =>
   order.facts.adjustedTotal === null
     ? null
@@ -363,6 +373,7 @@ export const planEtsyImport = (input: ImportInput): ImportPlan => {
     updates: [],
     unchanged: [],
     beforeStart: [],
+    lateUses: [],
     otherProgram: [],
     refunded: [],
     reduced: [],
@@ -439,8 +450,22 @@ export const planEtsyImport = (input: ImportInput): ImportPlan => {
 
     const partner = partners.get(match.partnerId);
 
-    if (!partner || !inWindow(order.saleDate, partner)) {
+    if (!partner || order.saleDate < partner.startedOn) {
       plan.beforeStart.push(order.externalOrderId);
+      continue;
+    }
+
+    if (
+      !match.active ||
+      (partner.endedOn !== null && order.saleDate >= partner.endedOn)
+    ) {
+      plan.lateUses.push({
+        referralCodeId: match.referralCodeId,
+        code: match.code,
+        partnerId: match.partnerId,
+        externalOrderId: order.externalOrderId,
+        saleDate: order.saleDate,
+      });
       continue;
     }
 
