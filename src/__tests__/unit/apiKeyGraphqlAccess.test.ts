@@ -64,6 +64,24 @@ describe("API key GraphQL scopes", () => {
     ).toEqual([]);
   });
 
+  test("catalog:read covers a storefront's product page", () => {
+    const document = parse(`
+      query ($id: UUID!) {
+        product(rowId: $id) {
+          name
+          renderedListingDescription
+          listingTemplate { name }
+          productExternalLinks(first: 1, condition: { provider: "etsy" }) {
+            nodes { externalId metadata }
+          }
+          productVariants(first: 50) { nodes { options isActive } }
+        }
+      }
+    `);
+
+    expect(refusedCoordinates(schema, document, ["catalog:read"])).toEqual([]);
+  });
+
   test("a relation into an ungranted type is refused, even with only __typename", () => {
     const document = parse(
       "{ products { nodes { supplier { __typename } inventoryAdjustments { totalCount } } } }",

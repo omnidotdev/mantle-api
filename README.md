@@ -102,7 +102,7 @@ A key also reaches GraphQL (`Authorization: Bearer mk_...`), acting in its own w
 | Scope           | Grants                                                                                                          |
 | --------------- | --------------------------------------------------------------------------------------------------------------- |
 | `people:read`   | `GET /v1/people` and `GET /v1/views` only (nothing on GraphQL)                                                  |
-| `catalog:read`  | `products`, `productVariants` and their single-row lookups                                                      |
+| `catalog:read`  | `products`, `productVariants`, `listingTemplates`, `productExternalLinks` and their single-row lookups |
 | `channels:read` | `channelConnections` (provider and status, never credentials)                                                   |
 | `orders:read`   | `channelOrders`, `channelOrder` and their lines, shipping addresses included                                    |
 | `orders:write`  | `markOrderShipped`, `createManualOrder`, `cancelManualOrder` (reading the returned order needs `orders:read`)    |
