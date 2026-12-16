@@ -83,7 +83,7 @@ describe("partner emails", () => {
   const seed = async ({ signed = true, email = true } = {}) => {
     await setModule(ctx.db, ORG, "partners", true);
     await ctx.pool.query(
-      "update organization_settings set email = 'hello@matterforge.test', company_name = 'MatterForge' where organization_id = $1",
+      "update organization_settings set email = 'hello@matterforge.test', company_name = 'MatterForge LLC' where organization_id = $1",
       [ORG],
     );
     await ctx.pool.query(

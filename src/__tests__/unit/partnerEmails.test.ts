@@ -1,6 +1,11 @@
 import { describe, expect, test } from "bun:test";
 
-import { formatMoney, ownerDigest, payoutStatement } from "lib/partners/emails";
+import {
+  brandName,
+  formatMoney,
+  ownerDigest,
+  payoutStatement,
+} from "lib/partners/emails";
 
 import type { DigestFacts, StatementFacts } from "lib/partners/emails";
 
@@ -135,4 +140,24 @@ describe("payoutStatement", () => {
 test("formatMoney writes the currency", () => {
   expect(formatMoney(620, "USD")).toBe("$6.20");
   expect(formatMoney(100000, "EUR")).toBe("€1,000.00");
+});
+
+describe("brandName", () => {
+  test("drops the legal-entity suffix", () => {
+    expect(brandName("MatterForge LLC")).toBe("MatterForge");
+    expect(brandName("MatterForge, LLC")).toBe("MatterForge");
+    expect(brandName("Acme Widgets Inc.")).toBe("Acme Widgets");
+    expect(brandName("Acme L.L.C.")).toBe("Acme");
+    expect(brandName("  Acme Ltd  ")).toBe("Acme");
+  });
+
+  test("keeps names without a suffix", () => {
+    expect(brandName("MatterForge")).toBe("MatterForge");
+    expect(brandName("Costco")).toBe("Costco");
+    expect(brandName("Inc Magazine")).toBe("Inc Magazine");
+  });
+
+  test("keeps a name that is only a suffix", () => {
+    expect(brandName("LLC")).toBe("LLC");
+  });
 });
