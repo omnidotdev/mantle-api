@@ -256,6 +256,16 @@ describe("channel sync", () => {
       expect(plan.variants.find((v) => v.kind === "orphaned")).toMatchObject({ id: "extra" });
     });
 
+    test("keeps the design SKU that per-size variant SKUs extend", async () => {
+      const data = await fetchEtsy(FOX);
+      const existing = stored(reconcile(FOX, data), { name: "Fox", sku: "3DP-FIG-FOX" });
+
+      const plan = reconcile(FOX, data, existing);
+
+      expect(plan.productChanges.map((c) => c.field)).not.toContain("sku");
+      expect(plan.action).toBe("unchanged");
+    });
+
     test("leaves a SKU another product holds unset, with a warning", async () => {
       const plan = reconcile(HUMMINGBIRD, await fetchEtsy(HUMMINGBIRD), null, new Map([["3DP-WALL-HUMBRD", "other"]]));
 

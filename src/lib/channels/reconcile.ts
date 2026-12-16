@@ -96,6 +96,20 @@ const sharedSku = (skus: Array<string | null>): string | null => {
   return unique.size === 1 ? ([...unique][0] ?? null) : null;
 };
 
+/**
+ * Whether a product SKU is the design SKU its variants extend (every variant
+ * SKU is it, or it plus a `-` suffix such as a color or size code)
+ */
+const isDesignSku = (
+  productSku: string,
+  skus: Array<string | null>,
+): boolean =>
+  skus.length > 0 &&
+  skus.every(
+    (variantSku) =>
+      variantSku === productSku || !!variantSku?.startsWith(`${productSku}-`),
+  );
+
 const planVariants = (
   inventory: ChannelInventory,
   basePrice: number,
@@ -206,7 +220,13 @@ export const planReconcile = ({
   const warnings: string[] = [];
   const basePrice = listing.price;
 
-  let sku = sharedSku(inventory.variants.map((v) => v.sku));
+  const variantSkus = inventory.variants.map((v) => v.sku);
+  const existingSku = existing?.product.sku ?? null;
+  // Per-color or per-size variant SKUs share no single SKU, so keep the
+  // product's design SKU they all extend rather than clearing it
+  let sku =
+    sharedSku(variantSkus) ??
+    (existingSku && isDesignSku(existingSku, variantSkus) ? existingSku : null);
   const owner = sku ? skuOwners.get(sku) : undefined;
   if (sku && owner && owner !== existing?.product.id) {
     warnings.push(`SKU ${sku} already belongs to another product; left unset`);
