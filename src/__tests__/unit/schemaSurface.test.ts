@@ -47,6 +47,8 @@ const POLICY: SchemaSurfacePolicy = {
       "member of the workspace (assertWorkspaceAccess); readable with Partners off",
     partnerCodeAlerts:
       "member of the workspace (assertWorkspaceAccess); readable with Partners off",
+    partnerImportStatus:
+      "member of the workspace (assertWorkspaceAccess); readable with Partners off",
     emailSending: "member of the workspace (assertWorkspaceAccess)",
     heraldEmailActivity:
       "member of the workspace (assertWorkspaceAccess); read from Herald with that workspace's key",

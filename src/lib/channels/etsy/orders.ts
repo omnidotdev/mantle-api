@@ -131,6 +131,13 @@ export const toChannelOrder = (receipt: EtsyReceipt): ChannelOrder | null => {
       ...(receipt.grandtotal
         ? { currency: receipt.grandtotal.currency_code }
         : {}),
+      // A coupon's amount, so partner coupon orders not imported yet can be counted
+      ...(receipt.discount_amt
+        ? {
+            discount:
+              receipt.discount_amt.amount / receipt.discount_amt.divisor,
+          }
+        : {}),
       etsyStatus: receipt.status,
     },
   };

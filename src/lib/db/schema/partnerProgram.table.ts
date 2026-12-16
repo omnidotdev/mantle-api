@@ -1,11 +1,13 @@
 import { sql } from "drizzle-orm";
 import {
   check,
+  date,
   index,
   integer,
   numeric,
   pgTable,
   text,
+  timestamp,
   uniqueIndex,
 } from "drizzle-orm/pg-core";
 
@@ -44,6 +46,17 @@ export const partnerProgramTable = pgTable(
       .default(10),
     /** Partner agreement (markdown) */
     terms: text(),
+    /** When Etsy orders were last imported (kept by the import) */
+    lastImportAt: timestamp("last_import_at", {
+      precision: 6,
+      mode: "string",
+      withTimezone: true,
+    }),
+    /**
+     * Latest sale date in any imported Etsy export, coded or not: synced
+     * coupon orders after it are not imported yet (kept by the import)
+     */
+    lastImportedOrderOn: date("last_imported_order_on", { mode: "string" }),
     createdAt: generateDefaultDate(),
     updatedAt: generateDefaultDate(),
   },

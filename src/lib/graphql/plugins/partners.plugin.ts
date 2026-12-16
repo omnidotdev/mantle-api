@@ -3,6 +3,7 @@ import { gql, makeExtendSchemaPlugin } from "graphile-utils";
 import { context, lambda, object, sideEffect } from "postgraphile/grafast";
 
 import type { CodeAlerts } from "lib/partners/codes";
+import type { PartnerImportStatus } from "lib/partners/importStatus";
 import type { EtsyImportResult } from "lib/partners/ledger";
 import type { PartnerStatement } from "lib/partners/payouts";
 import type { Step } from "postgraphile/grafast";
@@ -236,6 +237,32 @@ const readPartnerCodeAlerts = EXPORTABLE(
       assertWorkspaceAccess(caller, args.organizationId);
 
       return codeAlerts(
+        async (text, values) => (await dbPool.$client.query(text, values)).rows,
+        args.organizationId,
+      );
+    },
+  [],
+);
+
+/**
+ * Authorize, then read how current a workspace's Etsy partner imports are.
+ * Any member of the workspace; readable with Partners off
+ */
+const readPartnerImportStatus = EXPORTABLE(
+  () =>
+    async (
+      args: { organizationId: string },
+      caller: Caller,
+    ): Promise<PartnerImportStatus> => {
+      const { dbPool } = await import("lib/db/db");
+      const { assertWorkspaceAccess } = await import(
+        "lib/graphql/workspaceAccess"
+      );
+      const { partnerImportStatus } = await import("lib/partners/importStatus");
+
+      assertWorkspaceAccess(caller, args.organizationId);
+
+      return partnerImportStatus(
         async (text, values) => (await dbPool.$client.query(text, values)).rows,
         args.organizationId,
       );
@@ -481,6 +508,19 @@ const PartnersPlugin = makeExtendSchemaPlugin((build) => {
 				codesUsedAfterEnd: [PartnerCodeLateUse!]!
 			}
 
+			type PartnerImportStatus {
+				"""When Etsy orders were last imported into any program; null when never"""
+				lastImportAt: Datetime
+				"""The latest sale date an imported export covered; null when never"""
+				lastImportedOrderOn: Date
+				"""
+				Orders synced from Etsy with a coupon discount since that date (or
+				ever, before the first import), not cancelled and not credited yet.
+				Etsy does not say which code, so some may be shop-wide promotions
+				"""
+				unimportedCouponOrders: Int!
+			}
+
 			type PartnerImportReview {
 				externalOrderId: String!
 				partnerId: UUID!
@@ -669,6 +709,12 @@ const PartnersPlugin = makeExtendSchemaPlugin((build) => {
 				Any member of the workspace.
 				"""
 				partnerCodeAlerts(organizationId: String!): PartnerCodeAlerts!
+
+				"""
+				When Etsy orders were last imported, and how many coupon orders Etsy
+				has synced since. Any member of the workspace.
+				"""
+				partnerImportStatus(organizationId: String!): PartnerImportStatus!
 			}
 
 			extend type Mutation {
@@ -772,6 +818,24 @@ const PartnersPlugin = makeExtendSchemaPlugin((build) => {
               );
             },
           [context, lambda, object, readPartnerCodeAlerts],
+        ),
+        partnerImportStatus: EXPORTABLE(
+          (context, lambda, object, readPartnerImportStatus) =>
+            (_: unknown, fieldArgs: { getRaw: (name: string) => Step }) => {
+              const $caller = object({
+                observer: context().get("observer"),
+                organizationIds: context().get("organizationIds"),
+                organizations: context().get("organizations"),
+              }) as Step<Caller>;
+              const $args = object({
+                organizationId: fieldArgs.getRaw("organizationId"),
+              }) as Step<{ organizationId: string }>;
+
+              return lambda([$args, $caller], ([args, caller]) =>
+                readPartnerImportStatus(args, caller),
+              );
+            },
+          [context, lambda, object, readPartnerImportStatus],
         ),
       },
       Mutation: {
