@@ -36,7 +36,8 @@ const timestamptz = (name: string) =>
   timestamp(name, { precision: 6, mode: "string", withTimezone: true });
 
 /**
- * What a partner earns on one counted conversion (Partners module). Written
+ * What a partner earns on one counted conversion (Partners module): one live
+ * commission per conversion, plus any reversed ones before it. Written
  * only by the partner ledger (lib/partners/store): read-only over the
  * generated CRUD. A `pending` commission is re-rated as the partner's sales
  * change; an `approved` or `paid` one keeps its rate and amount forever
@@ -79,7 +80,12 @@ export const commissionTable = pgTable(
   },
   (table) => [
     uniqueIndex().on(table.id),
-    uniqueIndex("commission_conversion_id_idx").on(table.conversionId),
+    // One live commission per conversion; reversed ones stay as history, so a
+    // sale counted again after a paid reversal earns a fresh commission
+    uniqueIndex("commission_live_conversion_id_idx")
+      .on(table.conversionId)
+      .where(sql`${table.status} <> 'reversed'`),
+    index("commission_conversion_idx").on(table.conversionId),
     index("commission_organization_id_idx").on(table.organizationId),
     index("commission_partner_id_idx").on(table.partnerId),
     index("commission_status_idx").on(table.status),

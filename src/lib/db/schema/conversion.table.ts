@@ -26,6 +26,7 @@ export const CONVERSION_REVIEW_REASONS = [
   "refunded",
   "self_referral",
   "currency",
+  "partner_paused",
 ] as const;
 
 /** Order facts kept for review, as the channel reports them (no buyer data) */
@@ -34,6 +35,10 @@ export type ConversionFacts = {
   discount: number;
   orderTotal: number;
   adjustedTotal: number | null;
+  /** Absent on conversions imported before these were kept, null when the export had no such column */
+  shipping?: number | null;
+  shippingDiscount?: number | null;
+  salesTax?: number | null;
 };
 
 /**
@@ -41,7 +46,9 @@ export type ConversionFacts = {
  * used their coupon code. Written only by the partner ledger
  * (lib/partners/store): read-only over the generated CRUD. Only `counted`
  * conversions earn commission and count toward levels; `review` ones wait for
- * a human, who counts or excludes them. Never holds buyer names, emails or
+ * a human, who counts or excludes them; `excluded` ones were excluded by a
+ * human, or by an import when Etsy shows the order fully refunded or
+ * cancelled. Never holds buyer names, emails or
  * addresses
  */
 export const conversionTable = pgTable(
@@ -71,7 +78,10 @@ export const conversionTable = pgTable(
     baseAmount: numeric("base_amount", { precision: 12, scale: 2 }).notNull(),
     currency: text().notNull(),
     state: text().$type<(typeof CONVERSION_STATES)[number]>().notNull(),
-    /** Why the last import held it for review; kept after a human decides */
+    /**
+     * Why the last import held it for review (or, when excluded by an import,
+     * refunded or cancelled); kept after a human decides
+     */
     reviewReason:
       text("review_reason").$type<(typeof CONVERSION_REVIEW_REASONS)[number]>(),
     /** User id of whoever counted or excluded it */
@@ -110,7 +120,7 @@ export const conversionTable = pgTable(
     ),
     check(
       "conversion_review_reason_check",
-      sql`${table.reviewReason} is null or ${table.reviewReason} in ('adjusted','cancelled','refunded','self_referral','currency')`,
+      sql`${table.reviewReason} is null or ${table.reviewReason} in ('adjusted','cancelled','refunded','self_referral','currency','partner_paused')`,
     ),
     check(
       "conversion_review_has_reason_check",

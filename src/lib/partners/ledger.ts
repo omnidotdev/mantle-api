@@ -7,7 +7,7 @@
 
 import { and, eq } from "drizzle-orm";
 
-import { commissionTable, conversionTable } from "lib/db/schema";
+import { conversionTable } from "lib/db/schema";
 import { events as eventsProvider } from "lib/providers";
 import { parseCsv, readEtsyOrders } from "./etsyCsv";
 import { planEtsyImport } from "./importPlan";
@@ -56,6 +56,12 @@ export interface EtsyImportResult {
   unchangedConversions: number;
   /** Orders with a partner's code from outside that partner's dates */
   beforeStart: number;
+  /** Orders already attributed in another of the workspace's programs, left alone */
+  otherProgramOrders: number;
+  /** Orders Etsy shows fully refunded or cancelled: recorded, never counted */
+  refundedConversions: number;
+  /** Partly refunded orders counted on their reduced item total */
+  reducedConversions: number;
   /** Codes that are no partner's (shop-wide promos), never stored */
   unmatchedCodes: { code: string; orders: number }[];
   /** Orders this import holds for review */
@@ -141,6 +147,7 @@ export const importEtsyOrders = async (
     return await withPartnersLock(db, organizationId, async (tx) => {
       const context = await loadProgramContext(tx, organizationId, programId);
       const plan = planEtsyImport({
+        programId,
         orders,
         codes: context.codes,
         otherProgramCodes: context.otherProgramCodes,
@@ -169,6 +176,9 @@ export const importEtsyOrders = async (
         updatedConversions: plan.updates.length,
         unchangedConversions: plan.unchanged.length,
         beforeStart: plan.beforeStart.length,
+        otherProgramOrders: plan.otherProgram.length,
+        refundedConversions: plan.refunded.length,
+        reducedConversions: plan.reduced.length,
         unmatchedCodes: plan.unmatchedCodes,
         review: plan.review.map((r) => ({
           ...r,
@@ -247,12 +257,8 @@ export const resolveConversion = (
 ): Promise<CommissionEvent[]> =>
   withPartnersLock(db, organizationId, async (tx) => {
     const [row] = await tx
-      .select({ conversion: conversionTable, commission: commissionTable })
+      .select({ conversion: conversionTable })
       .from(conversionTable)
-      .leftJoin(
-        commissionTable,
-        eq(commissionTable.conversionId, conversionTable.id),
-      )
       .where(
         and(
           eq(conversionTable.id, input.conversionId),

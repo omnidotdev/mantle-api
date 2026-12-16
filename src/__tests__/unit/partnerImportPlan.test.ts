@@ -12,11 +12,30 @@ import type {
 } from "lib/partners/importPlan";
 
 const orders = readEtsyOrders(parseCsv(ETSY_CSV));
+
+// 1003 refunded to 0: refunded in full
+const refundedInFull = readEtsyOrders(
+  parseCsv(ETSY_CSV.replace("24.00,12.00", "24.00,0.00")),
+);
+
+// Partial refunds: with shipping, with neither shipping nor tax, and with an
+// export that has no tax column
+const partial = readEtsyOrders(
+  parseCsv(`Sale Date,Order ID,Coupon Code,Currency,Order Value,Discount Amount,Shipping,Shipping Discount,Sales Tax,Order Total,Adjusted Order Total
+11/10/26,3001,JANE10,USD,50.00,5.00,5.00,0.00,0.00,50.00,30.00
+11/11/26,3002,JANE10,USD,40.00,4.00,4.00,4.00,0.00,36.00,20.00
+`).concat(
+    parseCsv(`Sale Date,Order ID,Coupon Code,Currency,Order Value,Discount Amount,Shipping,Order Total,Adjusted Order Total
+11/12/26,3003,JANE10,USD,40.00,4.00,0.00,36.00,20.00
+`),
+  ),
+);
 const codes = [{ code: "JANE10", referralCodeId: "rc1", partnerId: "p1" }];
 const jane = {
   id: "p1",
   startedOn: "2026-11-01",
   endedOn: null,
+  pausedOn: null as string | null,
   ownBuyerIds: [] as string[],
 };
 
@@ -24,6 +43,7 @@ type Input = Parameters<typeof planEtsyImport>[0];
 
 const plan = (overrides: Partial<Input> = {}) =>
   planEtsyImport({
+    programId: "prog1",
     orders,
     codes,
     partners: [jane],
@@ -38,9 +58,11 @@ const existing = (
   overrides: Partial<ExistingConversion> = {},
 ): ExistingConversion => ({
   id: `c${id}`,
+  programId: "prog1",
   partnerId: "p1",
   state: "counted",
   importedBaseCents: 0,
+  importedAdjustedCents: null,
   reviewReason: null,
   decidedAt: null,
   commissionStatus: "pending",
@@ -56,9 +78,18 @@ const apply = (
   for (const i of result.inserts)
     after.set(i.externalOrderId, {
       id: `c${i.externalOrderId}`,
+      programId: "prog1",
       partnerId: i.partnerId,
       state: i.state,
-      importedBaseCents: i.baseCents,
+      // As the store reads it back: Etsy's base from the facts, before any refund
+      importedBaseCents: Math.max(
+        0,
+        Math.round(i.facts.orderValue * 100) - Math.round(i.facts.discount * 100),
+      ),
+      importedAdjustedCents:
+        i.facts.adjustedTotal === null
+          ? null
+          : Math.round(i.facts.adjustedTotal * 100),
       reviewReason: i.reviewReason,
       decidedAt: null,
       commissionStatus: i.state === "counted" ? "pending" : null,
@@ -85,7 +116,15 @@ describe("Etsy import planner", () => {
       currency: "USD",
       state: "counted",
       reviewReason: null,
-      facts: { orderValue: 30, discount: 3, orderTotal: 34, adjustedTotal: null },
+      facts: {
+        orderValue: 30,
+        discount: 3,
+        orderTotal: 34,
+        adjustedTotal: null,
+        shipping: 5,
+        shippingDiscount: null,
+        salesTax: 2,
+      },
     });
     expect(result.inserts.map((i) => [i.externalOrderId, i.state])).toEqual([
       ["1001", "counted"],
@@ -138,20 +177,42 @@ describe("Etsy import planner", () => {
     const result = plan({
       existing: new Map([["1003", existing("1003", { importedBaseCents: 1800 })]]),
     });
+    expect(result.updates[0]).toMatchObject({
+      state: "review",
+      reviewReason: "adjusted",
+      commission: { action: "reverse", reason: "adjusted" },
+    });
+    expect(reasons(result)).toEqual({ "1003": "adjusted" });
+  });
+
+  test("a counted order refunded in full stops counting and its commission is reversed, with no review", () => {
+    const result = plan({
+      orders: refundedInFull,
+      existing: new Map([["1003", existing("1003", { importedBaseCents: 1800 })]]),
+    });
     expect(result.updates).toEqual([
       {
         conversionId: "c1003",
         externalOrderId: "1003",
         partnerId: "p1",
-        state: "review",
-        reviewReason: "adjusted",
+        state: "excluded",
+        reviewReason: "refunded",
         baseCents: 1800,
-        facts: { orderValue: 20, discount: 2, orderTotal: 24, adjustedTotal: 0 },
+        facts: {
+          orderValue: 20,
+          discount: 2,
+          orderTotal: 24,
+          adjustedTotal: 0,
+          shipping: 5,
+          shippingDiscount: null,
+          salesTax: 1,
+        },
         clearsDecision: false,
-        commission: { action: "reverse", reason: "adjusted" },
+        commission: { action: "reverse", reason: "refund", includePaid: true },
       },
     ]);
-    expect(reasons(result)).toEqual({ "1003": "adjusted" });
+    expect(result.review).toEqual([]);
+    expect(result.refunded).toEqual(["1003"]);
   });
 
   test("a changed base on a pending commission is taken as is and re-rated", () => {
@@ -180,7 +241,7 @@ describe("Etsy import planner", () => {
     });
   });
 
-  test("synced cancelled and refunded orders go to review", () => {
+  test("synced cancelled orders stop counting, partly refunded ones go to review", () => {
     const result = plan({
       syncedOrders: new Map([
         ["1001", { status: "cancelled", etsyStatus: "Canceled" }],
@@ -188,11 +249,11 @@ describe("Etsy import planner", () => {
         ["1005", { status: "completed", etsyStatus: "Completed" }],
       ]),
     });
-    expect(reasons(result)).toEqual({
-      "1001": "cancelled",
-      "1002": "refunded",
-      "1003": "adjusted",
-    });
+    expect(reasons(result)).toEqual({ "1002": "refunded", "1003": "adjusted" });
+    expect(result.refunded).toEqual(["1001"]);
+    expect(result.inserts.find((i) => i.externalOrderId === "1001")).toMatchObject(
+      { state: "excluded", reviewReason: "cancelled" },
+    );
     // 1005 has no partner code, so it does not verify an attribution
     expect(result.verifiedAgainstSync).toBe(2);
     expect(result.perPartner).toEqual([
@@ -206,7 +267,9 @@ describe("Etsy import planner", () => {
         ["1001", { status: "cancelled", etsyStatus: "fully refunded" }],
       ]),
     });
-    expect(reasons(result)["1001"]).toBe("refunded");
+    expect(
+      result.inserts.find((i) => i.externalOrderId === "1001"),
+    ).toMatchObject({ state: "excluded", reviewReason: "refunded" });
   });
 
   test("a partner's own purchase goes to review", () => {
@@ -231,13 +294,15 @@ describe("Etsy import planner", () => {
           importedBaseCents: 2700,
           state: "excluded",
           decidedAt: "2026-12-01T00:00:00Z",
-          commissionStatus: "reversed",
+          commissionStatus: null,
         }),
       ],
       [
         "1003",
+        // A human counted it although Etsy showed it partly refunded
         existing("1003", {
           importedBaseCents: 1800,
+          importedAdjustedCents: 1200,
           reviewReason: "adjusted",
           decidedAt: "2026-12-01T00:00:00Z",
           commissionStatus: "approved",
@@ -265,7 +330,13 @@ describe("Etsy import planner", () => {
       ]),
     ).toEqual([
       ["1001", "review", "refunded", true, { action: "keep" }],
-      ["1003", "review", "cancelled", true, { action: "reverse", reason: "refund" }],
+      [
+        "1003",
+        "excluded",
+        "cancelled",
+        true,
+        { action: "reverse", reason: "refund", includePaid: true },
+      ],
     ]);
   });
 
@@ -278,7 +349,7 @@ describe("Etsy import planner", () => {
             importedBaseCents: 4000,
             state: "excluded",
             decidedAt: "2026-12-01T00:00:00Z",
-            commissionStatus: "reversed",
+            commissionStatus: null,
           }),
         ],
       ]),
@@ -289,15 +360,76 @@ describe("Etsy import planner", () => {
 
   test("a paid commission's order that turns adjusted goes to review and stays paid", () => {
     const result = plan({
+      orders: partial,
       existing: new Map([
-        [
-          "1003",
-          existing("1003", { importedBaseCents: 1800, commissionStatus: "paid" }),
-        ],
+        ["3001", existing("3001", { importedBaseCents: 4500, commissionStatus: "paid" })],
       ]),
     });
     expect(result.updates[0]?.state).toBe("review");
+    expect(result.updates[0]?.reviewReason).toBe("adjusted");
     expect(result.updates[0]?.commission).toEqual({ action: "keep" });
+  });
+
+  test("a partial refund on an order with no shipping or tax counts on the reduced item total", () => {
+    const fresh = plan({ orders: partial });
+    expect(fresh.inserts.map((i) => [i.externalOrderId, i.state, i.baseCents])).toEqual([
+      ["3001", "review", 4500],
+      ["3002", "counted", 2000],
+      ["3003", "review", 3600],
+    ]);
+    expect(fresh.reduced).toEqual(["3002"]);
+    expect(reasons(fresh)).toEqual({ "3001": "adjusted", "3003": "adjusted" });
+
+    // An already approved or paid commission is reversed and earned again on the reduced total
+    for (const status of ["approved", "paid"] as const) {
+      const result = plan({
+        orders: partial,
+        existing: new Map([
+          ["3002", existing("3002", { importedBaseCents: 3600, commissionStatus: status })],
+        ]),
+      });
+      expect(result.updates.find((u) => u.externalOrderId === "3002")).toMatchObject({
+        state: "counted",
+        reviewReason: null,
+        baseCents: 2000,
+        commission: { action: "reverse", reason: "refund", includePaid: true },
+      });
+    }
+
+    // A pending one is simply re-rated
+    const pending = plan({
+      orders: partial,
+      existing: new Map([["3002", existing("3002", { importedBaseCents: 3600 })]]),
+    });
+    expect(pending.updates.find((u) => u.externalOrderId === "3002")?.commission).toEqual({
+      action: "keep",
+    });
+
+    // Importing it again changes nothing
+    const again = plan({ orders: partial, existing: apply(fresh) });
+    expect(again.updates).toEqual([]);
+  });
+
+  test("sales while a partner is paused wait for review", () => {
+    const result = plan({ partners: [{ ...jane, pausedOn: "2026-11-15" }] });
+    expect(reasons(result)).toEqual({
+      "1002": "partner_paused",
+      "1003": "adjusted",
+    });
+    expect(result.inserts.find((i) => i.externalOrderId === "1001")?.state).toBe(
+      "counted",
+    );
+  });
+
+  test("an order another program already holds is reported and left alone", () => {
+    const result = plan({
+      existing: new Map([
+        ["1001", existing("1001", { programId: "prog2", importedBaseCents: 1 })],
+      ]),
+    });
+    expect(result.otherProgram).toEqual(["1001"]);
+    expect(result.updates).toEqual([]);
+    expect(result.inserts.map((i) => i.externalOrderId)).toEqual(["1002", "1003"]);
   });
 
   test("an order in review for an import-found reason is counted again once it clears", () => {
@@ -309,7 +441,7 @@ describe("Etsy import planner", () => {
             importedBaseCents: 2700,
             state: "review",
             reviewReason: "cancelled",
-            commissionStatus: "reversed",
+            commissionStatus: null,
           }),
         ],
       ]),

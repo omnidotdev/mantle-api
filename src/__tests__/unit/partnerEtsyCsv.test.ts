@@ -60,8 +60,22 @@ describe("Etsy Orders CSV", () => {
       discount: 3,
       orderTotal: 34,
       adjustedTotal: null,
+      shipping: 5,
+      shippingDiscount: null,
+      salesTax: 2,
     });
-    expect(orders[2]?.facts.adjustedTotal).toBe(0);
+    expect(orders[2]?.facts.adjustedTotal).toBe(12);
+  });
+
+  test("a missing shipping or tax column reads as unknown, never as zero", () => {
+    const [order] = readEtsyOrders(
+      parseCsv(
+        "Sale Date,Order ID,Coupon Code,Order Value,Shipping Discount\n11/01/26,9,X,10.00,1.50\n",
+      ),
+    );
+    expect(order?.facts.shipping).toBeNull();
+    expect(order?.facts.salesTax).toBeNull();
+    expect(order?.facts.shippingDiscount).toBe(1.5);
   });
 
   test("reads currency and buyer id, defaulting currency to USD", () => {

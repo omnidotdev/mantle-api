@@ -332,6 +332,8 @@ describe("partner payouts", () => {
           earned: dollars(expected.earnedCents),
           paid: dollars(expected.paidCents),
           owed: dollars(expected.owedCents),
+          clawedBack: "0.00",
+          writtenOff: "0.00",
           payNow: expected.payNow,
           pendingCount: expected.pending.length,
           pendingAmount: dollars(
@@ -375,9 +377,9 @@ describe("partner payouts", () => {
       const { programId, partnerId } = await seed({ levels: LEVELS });
       await importRows(programId, [{ date: "11/01/26", id: "a", value: 600 }]);
       await approve(programId, "2026-12-07");
-      // Refunded after approval
+      // Partly refunded after approval, with no tax column to tell the items apart
       await importRows(programId, [
-        { date: "11/01/26", id: "a", value: 600, adjusted: 0 },
+        { date: "11/01/26", id: "a", value: 600, adjusted: 300 },
       ]);
 
       const [statement] = await partnerStatements(ctx.db, ORG, programId, "2026-12-08");

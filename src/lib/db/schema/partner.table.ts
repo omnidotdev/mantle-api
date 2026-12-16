@@ -51,8 +51,16 @@ export const partnerTable = pgTable(
     startedOn: date("started_on", { mode: "string" })
       .notNull()
       .default(sql`current_date`),
-    /** Sales on or after this day do not count */
+    /**
+     * Sales on or after this day do not count. Set by the API to the removal
+     * day when a partner is removed without one
+     */
     endedOn: date("ended_on", { mode: "string" }),
+    /**
+     * First day of the current pause, kept by the API while the status is
+     * paused: sales from then on wait for review
+     */
+    pausedOn: date("paused_on", { mode: "string" }),
     /** How they are paid, e.g. PayPal (details stay outside Mantle) */
     payoutMethod: text("payout_method"),
     taxFormStatus: text("tax_form_status")

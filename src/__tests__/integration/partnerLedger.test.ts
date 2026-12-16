@@ -194,7 +194,7 @@ describe("partner ledger", () => {
     await run(programId, [{ date: "11/02/26", id: "4001", value: 40 }]);
 
     const adjusted = await run(programId, [
-      { date: "11/02/26", id: "4001", value: 40, adjusted: 0 },
+      { date: "11/02/26", id: "4001", value: 40, adjusted: 30 },
     ]);
     expect(adjusted.result.review).toEqual([
       expect.objectContaining({

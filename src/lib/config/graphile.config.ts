@@ -27,6 +27,7 @@ import InventoryAdjustmentPlugin from "lib/graphql/plugins/inventoryAdjustment.p
 import InvoicePdfPlugin from "lib/graphql/plugins/invoicePdf.plugin";
 import IssueCreditPlugin from "lib/graphql/plugins/issueCredit.plugin";
 import ListingTemplatesPlugin from "lib/graphql/plugins/listingTemplates.plugin";
+import PartnerLifecyclePlugin from "lib/graphql/plugins/partnerLifecycle.plugin";
 import PartnersPlugin from "lib/graphql/plugins/partners.plugin";
 import RecomputeInvoiceTotalsPlugin from "lib/graphql/plugins/recomputeInvoiceTotals.plugin";
 import RecordOverpaymentCreditPlugin from "lib/graphql/plugins/recordOverpaymentCredit.plugin";
@@ -59,6 +60,7 @@ const graphilePreset: GraphileConfig.Preset = {
     OrgMutationGuardPlugin,
     ModuleGatePlugin,
     PlanLimitsPlugin,
+    PartnerLifecyclePlugin,
     ValidatePaymentLinkPlugin,
     CustomFieldsPlugin,
     EmailCampaignsPlugin,
