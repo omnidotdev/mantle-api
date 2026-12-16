@@ -1527,6 +1527,7 @@ type Partner implements Node {
   createdAt: Datetime
   updatedAt: Datetime
   pausedOn: Date
+  agreementSignedOn: Date
 
   """Reads a single `Company` that is related to this `Partner`."""
   company: Company
@@ -4509,6 +4510,7 @@ type PartnerProgram implements Node {
   updatedAt: Datetime
   lastImportAt: Datetime
   lastImportedOrderOn: Date
+  lastDigestOn: Date
 
   """Reads and enables pagination through a set of `Partner`."""
   partnersByProgramId(
@@ -6567,6 +6569,7 @@ input PartnerInput {
   createdAt: Datetime
   updatedAt: Datetime
   pausedOn: Date
+  agreementSignedOn: Date
 }
 
 """The output of our create `PartnerProgram` mutation."""
@@ -7905,6 +7908,7 @@ input PartnerPatch {
   createdAt: Datetime
   updatedAt: Datetime
   pausedOn: Date
+  agreementSignedOn: Date
 }
 
 """The output of our update `PartnerProgram` mutation."""
@@ -11952,8 +11956,10 @@ type Mutation {
   ): ApprovePartnerCommissionsPayload
 
   """
-  Record a payment made to a partner outside Mantle. Needs their tax
-  form received and their disclosure checked. Pays the whole amount
+  Record a payment made to a partner outside Mantle. Needs their
+  partner agreement signed, their tax form received and their
+  disclosure checked. Emails them a statement of the orders it covers
+  through the workspace's Herald. Pays the whole amount
   owed unless an amount is given, and marks their oldest approved
   commissions paid while they fit. Owners and admins, with Partners
   on.

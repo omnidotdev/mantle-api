@@ -1,0 +1,346 @@
+/**
+ * Sending the Partners module's emails through the workspace's own Herald:
+ * the owner's monthly digest and a partner's statement with each payment.
+ * Mail goes from the workspace's email (Settings), which must be on a domain
+ * verified in its Herald; without that nothing is sent. Nothing ever goes to
+ * a partner before they signed the partner agreement, and no email holds
+ * buyer data
+ */
+
+import { sql } from "drizzle-orm";
+
+import { heraldCredentials } from "lib/emailCampaigns";
+import { sendEmail, verifiedDomains } from "lib/herald/client";
+import { codeAlerts } from "./codes";
+import { ownerDigest, payoutStatement } from "./emails";
+import { partnerImportStatus } from "./importStatus";
+import { partnerStatements } from "./payouts";
+import { toCents } from "./store";
+
+import type { dbPool } from "lib/db/db";
+import type { HeraldEmail } from "lib/herald/client";
+import type { DigestFacts } from "./emails";
+
+/** The database, with its pool for plain queries */
+type Db = typeof dbPool;
+
+/** Sends one email; tests pass their own */
+export type Send = (apiKey: string, email: HeraldEmail) => Promise<unknown>;
+
+/** A workspace's sender: its Herald key, and its own address and name */
+interface Sender {
+  apiKey: string;
+  address: string;
+  name: string;
+}
+
+const rowsOf = async (db: Db, query: ReturnType<typeof sql>) =>
+  (await db.execute(query)).rows as Record<string, unknown>[];
+
+/** Today as a UTC date (YYYY-MM-DD) */
+const today = () => new Date().toISOString().slice(0, 10);
+
+/**
+ * The workspace's sender, or null (with the reason logged) when it has no
+ * Herald connection, no email in Settings, or that email's domain is not
+ * verified in its Herald
+ */
+const workspaceSender = async (
+  db: Db,
+  organizationId: string,
+): Promise<Sender | null> => {
+  const [settings] = await rowsOf(
+    db,
+    sql`SELECT email, company_name FROM organization_settings WHERE organization_id = ${organizationId}`,
+  );
+  const address = typeof settings?.email === "string" ? settings.email : "";
+  const credentials = await heraldCredentials(db, organizationId);
+
+  if (!credentials || !address) {
+    console.warn(
+      `[partners] ${organizationId}: no Herald connection or workspace email, partner emails not sent`,
+    );
+    return null;
+  }
+
+  const domain = address.split("@")[1]?.toLowerCase() ?? "";
+  const domains = (await verifiedDomains(credentials.apiKey)).map((d) =>
+    d.toLowerCase(),
+  );
+  if (!domains.includes(domain)) {
+    console.warn(
+      `[partners] ${organizationId}: the workspace email's domain is not verified in Herald, partner emails not sent`,
+    );
+    return null;
+  }
+
+  return {
+    apiKey: credentials.apiKey,
+    address,
+    name:
+      typeof settings?.company_name === "string" ? settings.company_name : "",
+  };
+};
+
+/** An address with the workspace's name, e.g. "MatterForge" <hello@example.com> */
+const fromOf = (sender: Sender) =>
+  sender.name
+    ? `"${sender.name.replaceAll('"', "")}" <${sender.address}>`
+    : sender.address;
+
+/** The facts of a workspace's digest as of a day */
+const digestFacts = async (
+  db: Db,
+  organizationId: string,
+  day: string,
+): Promise<DigestFacts> => {
+  const programs = await rowsOf(
+    db,
+    sql`SELECT id, currency FROM partner_program WHERE organization_id = ${organizationId} ORDER BY created_at`,
+  );
+  const partners = await rowsOf(
+    db,
+    sql`SELECT p.id, p.status, p.agreement_signed_on, p.tax_form_status,
+               coalesce(nullif(trim(concat_ws(' ', pe.first_name, pe.last_name)), ''), co.name, '') AS name
+          FROM partner p
+          LEFT JOIN person pe ON pe.id = p.person_id
+          LEFT JOIN company co ON co.id = p.company_id
+         WHERE p.organization_id = ${organizationId}
+         ORDER BY name`,
+  );
+  const byId = new Map(partners.map((p) => [String(p.id), p]));
+
+  const due: DigestFacts["due"] = [];
+  let reviewCount = 0;
+  for (const program of programs)
+    for (const s of await partnerStatements(
+      db,
+      organizationId,
+      String(program.id),
+      day,
+    )) {
+      reviewCount += s.reviewCount;
+      const partner = byId.get(s.partnerId);
+      if (s.payNow && partner?.status !== "removed")
+        due.push({
+          name: s.partnerName,
+          owedCents: toCents(s.owed),
+          agreementSigned: !!partner?.agreement_signed_on,
+          taxFormReceived: partner?.tax_form_status === "received",
+        });
+    }
+
+  const query = async (text: string, values: unknown[]) =>
+    (await db.$client.query(text, values)).rows as Record<string, unknown>[];
+  const alerts = await codeAlerts(query, organizationId, day);
+  const imports = await partnerImportStatus(query, organizationId);
+
+  // In January, last year's payments for 1099-NEC
+  let taxForms: DigestFacts["taxForms"] = null;
+  if (day.slice(5, 7) === "01") {
+    const year = Number(day.slice(0, 4)) - 1;
+    const paid = await rowsOf(
+      db,
+      sql`SELECT coalesce(nullif(trim(concat_ws(' ', pe.first_name, pe.last_name)), ''), co.name, '') AS name,
+                 sum(po.amount) AS paid
+            FROM payout po
+            JOIN partner p ON p.id = po.partner_id
+            LEFT JOIN person pe ON pe.id = p.person_id
+            LEFT JOIN company co ON co.id = p.company_id
+           WHERE po.organization_id = ${organizationId}
+             AND po.voided_at IS NULL
+             AND po.paid_on >= make_date(${year}::int, 1, 1)
+             AND po.paid_on < make_date(${year}::int + 1, 1, 1)
+           GROUP BY p.id, pe.first_name, pe.last_name, co.name
+          HAVING sum(po.amount) >= 600
+           ORDER BY 1`,
+    );
+    taxForms = {
+      year,
+      partners: paid.map((row) => ({
+        name: String(row.name),
+        paidCents: toCents(String(row.paid)),
+      })),
+    };
+  }
+
+  return {
+    day,
+    currency: String(programs[0]?.currency ?? "USD"),
+    due,
+    unsigned: partners
+      .filter((p) => p.status !== "removed" && !p.agreement_signed_on)
+      .map((p) => String(p.name)),
+    reviewCount,
+    unimportedCouponOrders: imports.unimportedCouponOrders,
+    lastImportedOrderOn: imports.lastImportedOrderOn,
+    couponsToTurnOff: alerts.couponsToTurnOff,
+    codesUsedAfterEnd: alerts.codesUsedAfterEnd,
+    taxForms,
+  };
+};
+
+/** The first days of a month the digest may go out on, so a restart on the 1st still sends it */
+const DIGEST_DAYS = 3;
+
+/**
+ * Send each workspace with Partners on its monthly digest, once a month in
+ * the first days of the month. Each workspace's month is claimed before
+ * sending (so replicas never send twice) and released if sending fails; a
+ * month with nothing to say is claimed and skipped. Returns how many were
+ * sent
+ */
+export const sendOwnerDigests = async (
+  db: Db,
+  day: string = today(),
+  send: Send = sendEmail,
+): Promise<number> => {
+  if (Number(day.slice(8, 10)) > DIGEST_DAYS) return 0;
+
+  const workspaces = await rowsOf(
+    db,
+    sql`SELECT DISTINCT p.organization_id
+          FROM partner_program p
+          JOIN organization_settings s ON s.organization_id = p.organization_id
+         WHERE 'partners' = ANY (s.enabled_modules)`,
+  );
+  let sent = 0;
+
+  for (const { organization_id } of workspaces) {
+    const organizationId = String(organization_id);
+    const claimed = await rowsOf(
+      db,
+      sql`UPDATE partner_program AS p SET last_digest_on = ${day}::date
+            FROM (SELECT id, last_digest_on FROM partner_program WHERE organization_id = ${organizationId}) AS before
+           WHERE p.id = before.id
+             AND (p.last_digest_on IS NULL OR p.last_digest_on < date_trunc('month', ${day}::date))
+       RETURNING p.id, before.last_digest_on::text AS previous`,
+    );
+    if (!claimed.length) continue;
+
+    try {
+      const sender = await workspaceSender(db, organizationId);
+      const email = sender
+        ? ownerDigest(
+            await digestFacts(db, organizationId, day),
+            sender.name || "your workspace",
+          )
+        : null;
+
+      if (sender && email) {
+        await send(sender.apiKey, {
+          to: sender.address,
+          from: fromOf(sender),
+          ...email,
+        });
+        sent++;
+      }
+    } catch (err) {
+      for (const row of claimed)
+        await db.execute(
+          sql`UPDATE partner_program SET last_digest_on = ${row.previous ?? null}::date WHERE id = ${String(row.id)}`,
+        );
+      console.warn(
+        `[partners] ${organizationId}: monthly digest failed (${err instanceof Error ? err.message : "unknown error"})`,
+      );
+    }
+  }
+
+  return sent;
+};
+
+/**
+ * Email a partner the statement of a payment just recorded: the orders it
+ * covers and any refunds taken off it. Only when they signed the partner
+ * agreement and their contact has an email. Never throws; returns whether
+ * it was sent
+ */
+export const sendPayoutStatement = async (
+  db: Db,
+  organizationId: string,
+  payoutId: string,
+  send: Send = sendEmail,
+): Promise<boolean> => {
+  try {
+    const [payout] = await rowsOf(
+      db,
+      sql`SELECT po.id, po.partner_id, po.amount, po.currency, po.paid_on::text AS paid_on,
+                 po.method, po.reference, po.created_at, p.agreement_signed_on,
+                 coalesce(nullif(trim(concat_ws(' ', pe.first_name, pe.last_name)), ''), co.name, '') AS name,
+                 coalesce(pe.emails[1], co.email) AS email
+            FROM payout po
+            JOIN partner p ON p.id = po.partner_id
+            LEFT JOIN person pe ON pe.id = p.person_id
+            LEFT JOIN company co ON co.id = p.company_id
+           WHERE po.id = ${payoutId} AND po.organization_id = ${organizationId}
+             AND po.voided_at IS NULL`,
+    );
+    // Nothing reaches a partner before their agreement is signed
+    if (!payout?.agreement_signed_on || !payout.email) return false;
+
+    const sender = await workspaceSender(db, organizationId);
+    if (!sender) return false;
+
+    const orders = await rowsOf(
+      db,
+      sql`SELECT v.occurred_on::text AS occurred_on, v.external_order_id, v.base_amount, c.rate, c.amount
+            FROM commission c JOIN conversion v ON v.id = c.conversion_id
+           WHERE c.payout_id = ${payoutId} AND c.status = 'paid'
+           ORDER BY v.occurred_on, v.external_order_id`,
+    );
+    // Paid commissions reversed since the partner's previous payment
+    const clawbacks = await rowsOf(
+      db,
+      sql`SELECT v.occurred_on::text AS occurred_on, v.external_order_id, c.amount
+            FROM commission c
+            JOIN conversion v ON v.id = c.conversion_id
+            JOIN payout earlier ON earlier.id = c.payout_id
+           WHERE c.partner_id = ${String(payout.partner_id)}
+             AND c.status = 'reversed'
+             AND earlier.voided_at IS NULL
+             AND earlier.id <> ${payoutId}
+             AND c.reversed_at > coalesce(
+               (SELECT max(created_at) FROM payout
+                 WHERE partner_id = ${String(payout.partner_id)}
+                   AND voided_at IS NULL AND id <> ${payoutId}
+                   AND created_at < ${payout.created_at}),
+               '-infinity')
+           ORDER BY v.occurred_on, v.external_order_id`,
+    );
+
+    const email = payoutStatement({
+      partnerName: String(payout.name),
+      workspaceName: sender.name || "Your partner program",
+      currency: String(payout.currency),
+      paidOn: String(payout.paid_on),
+      amountCents: toCents(String(payout.amount)),
+      method: (payout.method as string | null) ?? null,
+      reference: (payout.reference as string | null) ?? null,
+      orders: orders.map((o) => ({
+        occurredOn: String(o.occurred_on),
+        orderNumber: String(o.external_order_id),
+        saleCents: toCents(String(o.base_amount)),
+        rate: Number(o.rate),
+        commissionCents: toCents(String(o.amount)),
+      })),
+      clawbacks: clawbacks.map((c) => ({
+        occurredOn: String(c.occurred_on),
+        orderNumber: String(c.external_order_id),
+        commissionCents: toCents(String(c.amount)),
+      })),
+    });
+
+    await send(sender.apiKey, {
+      to: String(payout.email),
+      from: fromOf(sender),
+      replyTo: sender.address,
+      ...email,
+    });
+    return true;
+  } catch (err) {
+    console.warn(
+      `[partners] ${organizationId}: payment statement not sent (${err instanceof Error ? err.message : "unknown error"})`,
+    );
+    return false;
+  }
+};

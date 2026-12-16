@@ -349,6 +349,10 @@ const recordPartnerPayout = EXPORTABLE(
         );
         emitCommissionEvents(events);
 
+        // The partner's statement, as the agreement promises; never fails the payment
+        const { sendPayoutStatement } = await import("lib/partners/notify");
+        void sendPayoutStatement(dbPool, organizationId, payoutId);
+
         return payoutId;
       } catch (err) {
         if (err instanceof PartnerLedgerError)
@@ -751,8 +755,10 @@ const PartnersPlugin = makeExtendSchemaPlugin((build) => {
 				): ApprovePartnerCommissionsPayload
 
 				"""
-				Record a payment made to a partner outside Mantle. Needs their tax
-				form received and their disclosure checked. Pays the whole amount
+				Record a payment made to a partner outside Mantle. Needs their
+				partner agreement signed, their tax form received and their
+				disclosure checked. Emails them a statement of the orders it covers
+				through the workspace's Herald. Pays the whole amount
 				owed unless an amount is given, and marks their oldest approved
 				commissions paid while they fit. Owners and admins, with Partners
 				on.

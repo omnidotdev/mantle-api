@@ -410,8 +410,9 @@ interface RecordPayoutInput {
 }
 
 /**
- * Record a payment made to a partner outside Mantle. Refused until their tax
- * form is received and their disclosure is checked, and when nothing is
+ * Record a payment made to a partner outside Mantle. Refused until they have
+ * signed the partner agreement, their tax form is received and their
+ * disclosure is checked, and when nothing is
  * owed. Without an amount it pays the whole amount owed, which must reach the
  * program's minimum (a smaller balance carries over); an amount entered by
  * hand may be smaller, never more than owed. Approved commissions are then
@@ -440,6 +441,11 @@ export const recordPayout = (
     if (!partner)
       throw new PartnerLedgerError("Partner not found", "NOT_FOUND");
 
+    if (!partner.agreementSignedOn)
+      throw new PartnerLedgerError(
+        "Record when they signed the partner agreement before paying",
+        "AGREEMENT_UNSIGNED",
+      );
     if (partner.taxFormStatus !== "received")
       throw new PartnerLedgerError(
         "Record their W-9 or W-8BEN before paying",

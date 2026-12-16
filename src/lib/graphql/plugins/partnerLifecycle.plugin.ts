@@ -4,6 +4,7 @@ import { sideEffectWithPgClient } from "postgraphile/@dataplan/pg";
 import { context, sideEffect } from "postgraphile/grafast";
 import { wrapPlans } from "postgraphile/utils";
 
+import { assertWorkspaceAdmin } from "lib/authz";
 import {
   codeUnavailableReason,
   codeUndeletableReason,
@@ -30,6 +31,13 @@ const queryOf =
   async (text, values) =>
     (await db.$client.query(text, values)).rows;
 
+/** Who is calling, as the request context holds it */
+interface Caller {
+  observer?: { id?: string } | null;
+  organizationIds?: string[];
+  organizations?: Array<{ id: string; roles: string[] }>;
+}
+
 /** Whether the caller writes in this workspace; anyone else is refused by OrgMutationGuardPlugin */
 const writesIn = (organizationIds: unknown, organizationId: unknown) =>
   Array.isArray(organizationIds) &&
@@ -39,11 +47,11 @@ const writesIn = (organizationIds: unknown, organizationId: unknown) =>
 /** Before a code is created: refuse one that is taken or reserved, saying why */
 const checkNewCode = async (
   db: Db,
-  organizationIds: unknown,
+  caller: Caller,
   values: Record<string, unknown> | null,
 ): Promise<void> => {
   const { organizationId, code, partnerId } = values ?? {};
-  if (!writesIn(organizationIds, organizationId)) return;
+  if (!writesIn(caller.organizationIds, organizationId)) return;
   if (typeof code !== "string" || typeof partnerId !== "string") return;
 
   const reason = await codeUnavailableReason(
@@ -59,7 +67,7 @@ const checkNewCode = async (
 /** Before a code is deleted: refuse one orders used, saying why */
 const checkCodeDelete = async (
   db: Db,
-  organizationIds: unknown,
+  caller: Caller,
   input: Record<string, unknown> | null,
 ): Promise<void> => {
   const rowId = input?.rowId;
@@ -70,42 +78,73 @@ const checkCodeDelete = async (
     "SELECT organization_id FROM referral_code WHERE id = $1",
     [rowId],
   );
-  if (!row || !writesIn(organizationIds, row.organization_id)) return;
+  if (!row || !writesIn(caller.organizationIds, row.organization_id)) return;
 
   const reason = await codeUndeletableReason(query, rowId);
   if (reason)
     throw new GraphQLError(reason, { extensions: { code: "CODE_IN_USE" } });
 };
 
+/**
+ * Before a partner is created or edited: only owners and admins record (or
+ * clear) when the partner agreement was signed, since it unlocks emailing
+ * and paying the partner
+ */
+const checkAgreementWriter = async (
+  db: Db,
+  caller: Caller,
+  input: Record<string, unknown> | null,
+): Promise<void> => {
+  const patch = (input?.patch ?? input) as Record<string, unknown> | null;
+  if (!patch || !("agreementSignedOn" in patch)) return;
+
+  let organizationId = input?.patch ? null : patch.organizationId;
+  if (input?.patch) {
+    if (typeof input.rowId !== "string") return;
+    const [row] = await queryOf(db)(
+      "SELECT organization_id FROM partner WHERE id = $1",
+      [input.rowId],
+    );
+    organizationId = row?.organization_id;
+  } else if (patch.agreementSignedOn == null) return;
+
+  if (!writesIn(caller.organizationIds, organizationId)) return;
+
+  await assertWorkspaceAdmin(caller, organizationId as string);
+};
+
 /** Run a check on the mutation's input before it writes */
 const checkBefore = (
   check: (
     db: Db,
-    organizationIds: unknown,
+    caller: Caller,
     input: Record<string, unknown> | null,
   ) => Promise<void>,
   inputPath: string[],
+  then?: PlanWrapperFn,
 ): PlanWrapperFn =>
   EXPORTABLE(
-    (check, context, inputPath, sideEffect): PlanWrapperFn =>
-      (plan, _, fieldArgs: FieldArgs) => {
+    (check, context, inputPath, sideEffect, then): PlanWrapperFn =>
+      (plan, $source, fieldArgs: FieldArgs, info) => {
         sideEffect(
           [
             fieldArgs.getRaw(inputPath),
+            context().get("observer"),
             context().get("organizationIds"),
+            context().get("organizations"),
             context().get("db"),
           ],
-          ([input, organizationIds, db]) =>
+          ([input, observer, organizationIds, organizations, db]) =>
             check(
               db as Db,
-              organizationIds,
+              { observer, organizationIds, organizations } as Caller,
               input as Record<string, unknown> | null,
             ),
         );
 
-        return plan();
+        return then ? then(plan, $source, fieldArgs, info) : plan();
       },
-    [check, context, inputPath, sideEffect],
+    [check, context, inputPath, sideEffect, then],
   );
 
 /** The generated CRUD payload plan and the written row it reads from */
@@ -154,14 +193,25 @@ const afterPartnerWrite: PlanWrapperFn = EXPORTABLE(
  * the first day of the pause. Runs once the generated create or update has
  * committed, so the mutation's payload shows the row as written.
  *
+ * Only owners and admins record when a partner signed their agreement,
+ * which unlocks emailing and paying them.
+ *
  * Referral codes are reserved for good once orders used them
  * (lib/partners/codes): a taken or reserved code is refused with the reason,
  * and a used code cannot be deleted, only switched off
  */
 const PartnerLifecyclePlugin = wrapPlans({
   Mutation: {
-    createPartner: afterPartnerWrite,
-    updatePartner: afterPartnerWrite,
+    createPartner: checkBefore(
+      checkAgreementWriter,
+      ["input", "partner"],
+      afterPartnerWrite,
+    ),
+    updatePartner: checkBefore(
+      checkAgreementWriter,
+      ["input"],
+      afterPartnerWrite,
+    ),
     createReferralCode: checkBefore(checkNewCode, ["input", "referralCode"]),
     deleteReferralCode: checkBefore(checkCodeDelete, ["input"]),
   },

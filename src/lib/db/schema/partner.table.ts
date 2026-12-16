@@ -61,6 +61,11 @@ export const partnerTable = pgTable(
      * paused: sales from then on wait for review
      */
     pausedOn: date("paused_on", { mode: "string" }),
+    /**
+     * The day they signed the partner agreement, set by an owner or admin.
+     * Until then nothing is sent to them and no payment can be recorded
+     */
+    agreementSignedOn: date("agreement_signed_on", { mode: "string" }),
     /** How they are paid, e.g. PayPal (details stay outside Mantle) */
     payoutMethod: text("payout_method"),
     taxFormStatus: text("tax_form_status")
