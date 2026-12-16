@@ -28,7 +28,10 @@ import type {
  * refused before the operation runs
  */
 
-/** Read the workspace's products and variants (catalog, SKUs, print file ids) */
+/**
+ * Read the workspace's catalog: products, variants (SKUs, print file ids),
+ * listing templates and sales channel listing links
+ */
 export const CATALOG_READ_SCOPE = "catalog:read";
 
 /** Read the workspace's sales channel connections (provider and status) */
@@ -60,8 +63,22 @@ const withConnection = (type: string): string[] => [
 /** Each GraphQL scope's surface; a scope missing here reaches nothing */
 export const GRAPHQL_SCOPE_ACCESS: Readonly<Record<string, ScopeAccess>> = {
   [CATALOG_READ_SCOPE]: {
-    query: ["products", "product", "productVariants", "productVariant"],
-    types: [...withConnection("Product"), ...withConnection("ProductVariant")],
+    query: [
+      "products",
+      "product",
+      "productVariants",
+      "productVariant",
+      "listingTemplates",
+      "listingTemplate",
+      "productExternalLinks",
+      "productExternalLink",
+    ],
+    types: [
+      ...withConnection("Product"),
+      ...withConnection("ProductVariant"),
+      ...withConnection("ListingTemplate"),
+      ...withConnection("ProductExternalLink"),
+    ],
   },
   [CHANNELS_READ_SCOPE]: {
     query: ["channelConnections", "channelConnection"],
