@@ -11955,6 +11955,19 @@ type Mutation {
     """
     input: VoidPartnerPayoutInput!
   ): VoidPartnerPayoutPayload
+
+  """
+  Reverse a commission by hand (fraud or another reason); its sale
+  stops counting. A paid one lowers what is owed, and the next payout
+  nets it. Reversing again changes nothing. Owners and admins, with
+  Partners on.
+  """
+  reversePartnerCommission(
+    """
+    The exclusive input argument for this mutation. An object type, make sure to see documentation for this object’s fields.
+    """
+    input: ReversePartnerCommissionInput!
+  ): ReversePartnerCommissionPayload
 }
 
 input ImportEtsyPartnerOrdersInput {
@@ -12134,4 +12147,20 @@ input VoidPartnerPayoutInput {
 
 type VoidPartnerPayoutPayload {
   payout: Payout
+}
+
+enum PartnerCommissionReversalReason {
+  FRAUD
+  OTHER
+}
+
+input ReversePartnerCommissionInput {
+  commissionId: UUID!
+  reason: PartnerCommissionReversalReason!
+  note: String
+}
+
+type ReversePartnerCommissionPayload {
+  """The commission after the reversal"""
+  commission: Commission
 }

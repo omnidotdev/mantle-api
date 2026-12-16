@@ -338,6 +338,49 @@ const voidPartnerPayout = EXPORTABLE(
   [authorizeLedgerRecord],
 );
 
+type ReverseInput = {
+  commissionId: string;
+  reason: "FRAUD" | "OTHER";
+  note?: string | null;
+};
+
+/** Authorize, then reverse a commission by hand, returning its id */
+const reversePartnerCommission = EXPORTABLE(
+  (authorizeLedgerRecord) =>
+    async (input: ReverseInput, caller: Caller): Promise<string> => {
+      const { GraphQLError } = await import("graphql");
+      const { dbPool } = await import("lib/db/db");
+      const { emitCommissionEvents } = await import("lib/partners/ledger");
+      const { reverseCommissionByHand } = await import("lib/partners/payouts");
+      const { PartnerLedgerError } = await import("lib/partners/store");
+
+      const organizationId = await authorizeLedgerRecord(
+        "commission",
+        input.commissionId,
+        caller,
+      );
+
+      try {
+        const events = await reverseCommissionByHand(dbPool, organizationId, {
+          commissionId: input.commissionId,
+          reason: input.reason === "FRAUD" ? "fraud" : "other",
+          note: input.note,
+          decidedBy: caller.observer?.id ?? null,
+        });
+        emitCommissionEvents(events);
+
+        return input.commissionId;
+      } catch (err) {
+        if (err instanceof PartnerLedgerError)
+          throw new GraphQLError(err.message, {
+            extensions: { code: err.code },
+          });
+        throw err;
+      }
+    },
+  [authorizeLedgerRecord],
+);
+
 /**
  * Partners module mutations that write the money ledger (conversions,
  * commissions and payouts), which the generated CRUD only reads, and the
@@ -350,6 +393,8 @@ const PartnersPlugin = makeExtendSchemaPlugin((build) => {
   if (!conversions) throw new Error("conversion resource not found");
   const payouts = build.input.pgRegistry.pgResources.payout;
   if (!payouts) throw new Error("payout resource not found");
+  const commissions = build.input.pgRegistry.pgResources.commission;
+  if (!commissions) throw new Error("commission resource not found");
 
   return {
     typeDefs: gql`
@@ -501,6 +546,22 @@ const PartnersPlugin = makeExtendSchemaPlugin((build) => {
 				payout: Payout
 			}
 
+			enum PartnerCommissionReversalReason {
+				FRAUD
+				OTHER
+			}
+
+			input ReversePartnerCommissionInput {
+				commissionId: UUID!
+				reason: PartnerCommissionReversalReason!
+				note: String
+			}
+
+			type ReversePartnerCommissionPayload {
+				"""The commission after the reversal"""
+				commission: Commission
+			}
+
 			extend type Query {
 				"""
 				What each partner in a program earned, was paid and is owed, as of a
@@ -563,6 +624,16 @@ const PartnersPlugin = makeExtendSchemaPlugin((build) => {
 				Partners on.
 				"""
 				voidPartnerPayout(input: VoidPartnerPayoutInput!): VoidPartnerPayoutPayload
+
+				"""
+				Reverse a commission by hand (fraud or another reason); its sale
+				stops counting. A paid one lowers what is owed, and the next payout
+				nets it. Reversing again changes nothing. Owners and admins, with
+				Partners on.
+				"""
+				reversePartnerCommission(
+					input: ReversePartnerCommissionInput!
+				): ReversePartnerCommissionPayload
 			}
 		`,
     plans: {
@@ -676,6 +747,31 @@ const PartnersPlugin = makeExtendSchemaPlugin((build) => {
               return object({ payoutId: $id });
             },
           [context, object, sideEffect, voidPartnerPayout],
+        ),
+        reversePartnerCommission: EXPORTABLE(
+          (context, object, reversePartnerCommission, sideEffect) =>
+            (_: unknown, fieldArgs: { getRaw: (name: string) => Step }) => {
+              const $caller = object({
+                observer: context().get("observer"),
+                organizationIds: context().get("organizationIds"),
+                organizations: context().get("organizations"),
+              }) as Step<Caller>;
+              const $id = sideEffect(
+                [fieldArgs.getRaw("input"), $caller],
+                ([input, caller]) =>
+                  reversePartnerCommission(input as ReverseInput, caller),
+              );
+
+              return object({ commissionId: $id });
+            },
+          [context, object, reversePartnerCommission, sideEffect],
+        ),
+      },
+      ReversePartnerCommissionPayload: {
+        commission: EXPORTABLE(
+          (commissions) => ($payload: { get: (key: string) => Step }) =>
+            commissions.get({ id: $payload.get("commissionId") }),
+          [commissions],
         ),
       },
       RecordPartnerPayoutPayload: {

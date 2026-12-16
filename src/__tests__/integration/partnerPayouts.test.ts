@@ -8,6 +8,7 @@ import {
   approveCommissions,
   partnerStatements,
   recordPayout,
+  reverseCommissionByHand,
   voidPayout,
 } from "lib/partners/payouts";
 import { events } from "lib/providers";
@@ -677,6 +678,153 @@ describe("partner payouts", () => {
         voidPartnerPayout: { payout: { rowId: payoutId, voidReason: "wrong" } },
       });
       expect(await owed(programId)).toBe("30.00");
+    });
+  });
+  describe("reversing a commission by hand", () => {
+    const seedOwed = async () => {
+      const seeded = await seed();
+      await importRows(seeded.programId, [
+        { date: "11/01/26", id: "a", value: 100 },
+        { date: "11/02/26", id: "b", value: 80 },
+        { date: "11/03/26", id: "c", value: 20 },
+      ]);
+      await approve(seeded.programId, "2027-01-05");
+      return seeded;
+    };
+
+    const commissionId = async (externalOrderId: string) =>
+      (
+        await ctx.pool.query<{ id: string }>(
+          "select c.id from commission c join conversion v on v.id = c.conversion_id where v.external_order_id = $1",
+          [externalOrderId],
+        )
+      ).rows[0]!.id;
+
+    const reverse = async (externalOrderId: string, reason: "fraud" | "other") =>
+      reverseCommissionByHand(ctx.db, ORG, {
+        commissionId: await commissionId(externalOrderId),
+        reason,
+        note: "Ordered by a friend for the code",
+        decidedBy: owner.id,
+      });
+
+    const statement = async (programId: string) =>
+      (await partnerStatements(ctx.db, ORG, programId, "2027-03-01"))[0];
+
+    test("a fraud reversal of an approved commission lowers what is owed", async () => {
+      const { programId, partnerId } = await seedOwed();
+
+      const events = await reverse("a", "fraud");
+      expect(events.map((e) => [e.type, e.data.reversalReason])).toEqual([
+        ["mantle.commission.reversed", "fraud"],
+      ]);
+      expect(await statement(programId)).toMatchObject({
+        earned: "15.00",
+        owed: "15.00",
+        conversionCount: 2,
+      });
+
+      const { rows } = await ctx.pool.query(
+        `select c.status, c.reversal_reason, c.note, v.state, v.decided_by
+           from commission c join conversion v on v.id = c.conversion_id
+          where c.id = $1`,
+        [await commissionId("a")],
+      );
+      expect(rows).toEqual([
+        {
+          status: "reversed",
+          reversal_reason: "fraud",
+          note: "Ordered by a friend for the code",
+          state: "excluded",
+          decided_by: owner.id,
+        },
+      ]);
+      // The level reached stays
+      expect(await levelSales(partnerId)).toBe("200.00");
+
+      expect(await reverse("a", "other")).toEqual([]);
+    });
+
+    test("reversing a paid commission makes owed negative, and the next payout nets it", async () => {
+      const { programId, partnerId } = await seedOwed();
+      await recordPayout(ctx.db, ORG, {
+        partnerId,
+        disclosureChecked: true,
+        recordedBy: owner.id,
+      });
+
+      await reverse("a", "fraud");
+      expect((await statement(programId))?.owed).toBe("-15.00");
+      await expect(
+        recordPayout(ctx.db, ORG, {
+          partnerId,
+          disclosureChecked: true,
+          recordedBy: owner.id,
+        }),
+      ).rejects.toThrow("Nothing is owed");
+
+      await importRows(programId, [
+        { date: "11/01/26", id: "a", value: 100 },
+        { date: "11/02/26", id: "b", value: 80 },
+        { date: "11/03/26", id: "c", value: 20 },
+        { date: "01/10/27", id: "d", value: 400 },
+      ]);
+      await approve(programId, "2027-02-15");
+      expect((await statement(programId))?.owed).toBe("45.00");
+
+      await recordPayout(ctx.db, ORG, {
+        partnerId,
+        disclosureChecked: true,
+        recordedBy: owner.id,
+      });
+
+      const { rows } = await ctx.pool.query(
+        "select amount from payout order by created_at",
+      );
+      expect(rows.map((r) => r.amount)).toEqual(["30.00", "45.00"]);
+      expect(await statement(programId)).toMatchObject({ owed: "0.00" });
+      expect(
+        (await commissions()).map((c) => [c.external_order_id, c.status]),
+      ).toEqual([
+        ["a", "reversed"],
+        ["b", "paid"],
+        ["c", "paid"],
+        ["d", "paid"],
+      ]);
+    });
+
+    test("through GraphQL, owners and admins reverse and the event goes out", async () => {
+      await seedOwed();
+      emit.mockClear();
+      const id = await commissionId("b");
+
+      const REVERSE = /* GraphQL */ `
+        mutation ($input: ReversePartnerCommissionInput!) {
+          reversePartnerCommission(input: $input) {
+            commission { rowId status reversalReason note }
+          }
+        }
+      `;
+      const input = { commissionId: id, reason: "FRAUD", note: "Self order" };
+
+      const denied = await asMember().execute(REVERSE, { input });
+      expect(code(denied)).toBe("FORBIDDEN");
+
+      const result = await asOwner().execute(REVERSE, { input });
+      expect(result.errors).toBeUndefined();
+      expect(result.data).toEqual({
+        reversePartnerCommission: {
+          commission: {
+            rowId: id,
+            status: "reversed",
+            reversalReason: "fraud",
+            note: "Self order",
+          },
+        },
+      });
+      expect((await emitted()).map((e) => e.type)).toEqual([
+        "mantle.commission.reversed",
+      ]);
     });
   });
 });

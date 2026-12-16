@@ -1,7 +1,8 @@
 /**
  * Partner ledger operations after a sale is attributed: approving
  * commissions once their hold ends, statements of what each partner earned,
- * was paid and is owed, and recording and voiding payouts. Each runs in one transaction under the
+ * was paid and is owed, recording and voiding payouts, and reversing a
+ * commission by hand. Each runs in one transaction under the
  * workspace's partner lock (./store), and returns the commission events to
  * emit once it commits. Callers check who may run them
  */
@@ -594,4 +595,91 @@ export const voidPayout = (
     return returned.map((row) =>
       commissionEvent("mantle.commission.approved", row),
     );
+  });
+
+interface ReverseInput {
+  commissionId: string;
+  reason: "fraud" | "other";
+  note?: string | null;
+  /** User id of whoever reverses it */
+  decidedBy: string | null;
+}
+
+/**
+ * Reverse a commission by hand (fraud or another reason), pending, approved
+ * or paid. Its conversion stops counting (excluded, recording who decided),
+ * and the partner's pending commissions are re-rated; the level reached is
+ * kept. Reversing a paid commission lowers what is owed, below zero if need
+ * be, and the next payout nets it. Reversing again changes nothing
+ */
+export const reverseCommissionByHand = (
+  db: ChannelDb,
+  organizationId: string,
+  input: ReverseInput,
+): Promise<CommissionEvent[]> =>
+  withPartnersLock(db, organizationId, async (tx) => {
+    if (input.reason !== "fraud" && input.reason !== "other")
+      throw new PartnerLedgerError(
+        "Choose fraud or other as the reason",
+        "INVALID_REASON",
+      );
+
+    const [row] = await tx
+      .select({ commission: commissionTable, conversion: conversionTable })
+      .from(commissionTable)
+      .innerJoin(
+        conversionTable,
+        eq(conversionTable.id, commissionTable.conversionId),
+      )
+      .where(
+        and(
+          eq(commissionTable.id, input.commissionId),
+          eq(commissionTable.organizationId, organizationId),
+        ),
+      );
+
+    if (!row) throw new PartnerLedgerError("Commission not found", "NOT_FOUND");
+    if (row.commission.status === "reversed") return [];
+
+    const decidedAt = now();
+    const note = trimmed(input.note);
+    const [reversed] = await tx
+      .update(commissionTable)
+      .set({
+        status: "reversed",
+        reversalReason: input.reason,
+        reversedAt: decidedAt,
+        note: note ?? row.commission.note,
+        updatedAt: decidedAt,
+      })
+      .where(
+        and(
+          eq(commissionTable.id, row.commission.id),
+          inArray(commissionTable.status, ["pending", "approved", "paid"]),
+        ),
+      )
+      .returning();
+    if (!reversed) return [];
+
+    await tx
+      .update(conversionTable)
+      .set({
+        state: "excluded",
+        decidedBy: input.decidedBy,
+        decidedAt,
+        note: note ?? row.conversion.note,
+        updatedAt: decidedAt,
+      })
+      .where(eq(conversionTable.id, row.conversion.id));
+
+    const context = await loadProgramContext(
+      tx,
+      organizationId,
+      row.conversion.programId,
+    );
+
+    return [
+      commissionEvent("mantle.commission.reversed", reversed),
+      ...(await reratePartner(tx, context, row.conversion.partnerId)),
+    ];
   });

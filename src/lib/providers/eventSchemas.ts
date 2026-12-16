@@ -50,7 +50,7 @@ const COMMISSION_EVENTS = [
   ],
   [
     "mantle.commission.reversed",
-    "A partner's commission was reversed (refund, adjustment, self-referral or a human's exclusion)",
+    "A partner's commission was reversed (refund, adjustment, self-referral, fraud, or a human's exclusion or reversal)",
   ],
 ] as const;
 
