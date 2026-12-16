@@ -450,9 +450,17 @@ describe("partners", () => {
 
   test("deleting a workspace's data removes every partner row", async () => {
     const { programId, partnerId } = await seedPartner();
-    await ctx.pool.query(
-      "insert into referral_code (organization_id, partner_id, code) values ($1, $2, 'AUDREY')",
+    const codeId = await one(
+      "insert into referral_code (organization_id, partner_id, code) values ($1, $2, 'AUDREY') returning id",
       [ORG, partnerId],
+    );
+    const conversionId = await one(
+      "insert into conversion (organization_id, program_id, partner_id, referral_code_id, code, external_order_id, occurred_on, base_amount, currency, state) values ($1, $2, $3, $4, 'AUDREY', '1001', '2026-11-01', 27, 'USD', 'counted') returning id",
+      [ORG, programId, partnerId, codeId],
+    );
+    await ctx.pool.query(
+      "insert into commission (organization_id, conversion_id, partner_id, amount, rate, currency, hold_until) values ($1, $2, $3, 4.05, 0.15, 'USD', '2026-12-01')",
+      [ORG, conversionId, partnerId],
     );
     await ctx.pool.query(
       "insert into commission_rule (organization_id, program_id, rate) values ($1, $2, 0.15)",
@@ -466,6 +474,8 @@ describe("partners", () => {
 
     const counts = await deleteOrganizationData(ORG, ctx.db);
     expect(counts).toMatchObject({
+      commissions: 1,
+      conversions: 1,
       referralCodes: 1,
       commissionRules: 2,
       partners: 1,
@@ -473,6 +483,8 @@ describe("partners", () => {
     });
 
     for (const table of [
+      "commission",
+      "conversion",
       "partner_program",
       "commission_rule",
       "partner",

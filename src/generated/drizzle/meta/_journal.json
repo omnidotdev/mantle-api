@@ -330,6 +330,13 @@
       "when": 1797415422067,
       "tag": "0046_right_genesis",
       "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1797417336886,
+      "tag": "0047_normal_captain_stacy",
+      "breakpoints": true
     }
   ]
 }

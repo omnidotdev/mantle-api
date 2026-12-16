@@ -1,0 +1,350 @@
+/**
+ * Partner ledger operations: importing Etsy Orders exports and resolving
+ * conversions held for review. Each runs in one transaction under the
+ * workspace's partner lock (./store), and returns the commission events to
+ * emit once it commits. Callers check who may run them
+ */
+
+import { and, eq } from "drizzle-orm";
+
+import { commissionTable, conversionTable } from "lib/db/schema";
+import { events as eventsProvider } from "lib/providers";
+import { parseCsv, readEtsyOrders } from "./etsyCsv";
+import { planEtsyImport } from "./importPlan";
+import {
+  PartnerLedgerError,
+  REVERSAL_REASON,
+  applyImportPlan,
+  commissionCentsByPartner,
+  fromCents,
+  loadExistingConversions,
+  loadProgramContext,
+  loadSyncedOrders,
+  reopenCommission,
+  reratePartner,
+  reverseCommission,
+  toCents,
+  withPartnersLock,
+} from "./store";
+
+import type { ChannelDb } from "lib/channels/store";
+import type { EtsyOrder } from "./etsyCsv";
+import type { ReviewReason } from "./importPlan";
+import type { CommissionEvent } from "./store";
+
+/** Largest total size of the exports in one import */
+const MAX_IMPORT_BYTES = 10 * 1024 * 1024;
+
+interface EtsyImportInput {
+  organizationId: string;
+  programId: string;
+  /** Etsy Orders exports, as CSV text */
+  files: string[];
+  /** Report what the import would do and change nothing */
+  dryRun: boolean;
+}
+
+/** What an import did (or, on a dry run, would do). Never holds buyer data */
+export interface EtsyImportResult {
+  dryRun: boolean;
+  /** Rows read across every file */
+  parsedRows: number;
+  /** Distinct orders with a coupon code */
+  codedRows: number;
+  newConversions: number;
+  updatedConversions: number;
+  unchangedConversions: number;
+  /** Orders with a partner's code from outside that partner's dates */
+  beforeStart: number;
+  /** Codes that are no partner's (shop-wide promos), never stored */
+  unmatchedCodes: { code: string; orders: number }[];
+  /** Orders this import holds for review */
+  review: {
+    externalOrderId: string;
+    partnerId: string;
+    partnerName: string;
+    reason: ReviewReason;
+  }[];
+  perPartner: {
+    partnerId: string;
+    partnerName: string;
+    newCount: number;
+    newBase: string;
+    newCommission: string;
+  }[];
+  /** Attributed orders whose receipt matched an order synced from Etsy */
+  verifiedAgainstSync: number;
+  /** The program has no commission rule, so orders earn nothing yet */
+  missingCommissionRule: boolean;
+}
+
+/** Carries a dry run's result out of the transaction it rolls back */
+class DryRunRollback extends Error {
+  readonly result: EtsyImportResult;
+
+  constructor(result: EtsyImportResult) {
+    super("dry run");
+    this.result = result;
+  }
+}
+
+const readFiles = (files: string[]) => {
+  if (!files.length)
+    throw new PartnerLedgerError(
+      "Add at least one Etsy Orders export",
+      "INVALID_FILE",
+    );
+
+  const bytes = files.reduce((sum, f) => sum + Buffer.byteLength(f, "utf8"), 0);
+  if (bytes > MAX_IMPORT_BYTES)
+    throw new PartnerLedgerError(
+      "These files are larger than 10 MB in total. Import fewer exports at a time",
+      "PAYLOAD_TOO_LARGE",
+    );
+
+  let parsedRows = 0;
+  const orders: EtsyOrder[] = [];
+
+  files.forEach((text, index) => {
+    try {
+      const rows = parseCsv(text);
+      parsedRows += rows.length;
+      orders.push(...readEtsyOrders(rows).filter((o) => o.externalOrderId));
+    } catch (err) {
+      const reason = err instanceof Error ? err.message : "unreadable file";
+      throw new PartnerLedgerError(
+        files.length > 1 ? `File ${index + 1}: ${reason}` : reason,
+        "INVALID_FILE",
+      );
+    }
+  });
+
+  return { parsedRows, orders };
+};
+
+/**
+ * Import Etsy Orders exports into a program: attribute coded orders to
+ * partners, hold doubtful ones for review, and re-rate every partner's
+ * pending commissions. Idempotent by Etsy order id: importing the same
+ * orders again changes nothing. A dry run does the same work in a
+ * transaction it rolls back, so its preview matches the real import
+ */
+export const importEtsyOrders = async (
+  db: ChannelDb,
+  input: EtsyImportInput,
+): Promise<{ result: EtsyImportResult; events: CommissionEvent[] }> => {
+  const { organizationId, programId } = input;
+  const { parsedRows, orders } = readFiles(input.files);
+  const orderIds = [...new Set(orders.map((o) => o.externalOrderId))];
+
+  try {
+    return await withPartnersLock(db, organizationId, async (tx) => {
+      const context = await loadProgramContext(tx, organizationId, programId);
+      const plan = planEtsyImport({
+        orders,
+        codes: context.codes,
+        partners: context.partners,
+        existing: await loadExistingConversions(tx, organizationId, orderIds),
+        syncedOrders: await loadSyncedOrders(tx, organizationId, orderIds),
+        program: { currency: context.program.currency },
+      });
+
+      const applied = await applyImportPlan(tx, plan, context);
+      const events = [...applied.events];
+      for (const partner of context.partners)
+        events.push(...(await reratePartner(tx, context, partner.id)));
+
+      const commissions = await commissionCentsByPartner(
+        tx,
+        applied.insertedIds,
+      );
+      const names = new Map(context.partners.map((p) => [p.id, p.name]));
+
+      const result: EtsyImportResult = {
+        dryRun: input.dryRun,
+        parsedRows,
+        codedRows: orderIds.length,
+        newConversions: plan.inserts.length,
+        updatedConversions: plan.updates.length,
+        unchangedConversions: plan.unchanged.length,
+        beforeStart: plan.beforeStart.length,
+        unmatchedCodes: plan.unmatchedCodes,
+        review: plan.review.map((r) => ({
+          ...r,
+          partnerName: names.get(r.partnerId) ?? "",
+        })),
+        perPartner: plan.perPartner.map((p) => ({
+          partnerId: p.partnerId,
+          partnerName: names.get(p.partnerId) ?? "",
+          newCount: p.newCount,
+          newBase: fromCents(p.newBaseCents),
+          newCommission: fromCents(commissions.get(p.partnerId) ?? 0),
+        })),
+        verifiedAgainstSync: plan.verifiedAgainstSync,
+        missingCommissionRule:
+          !context.defaultRule &&
+          context.partners.some((p) => !context.partnerRules.has(p.id)),
+      };
+
+      if (input.dryRun) throw new DryRunRollback(result);
+
+      return { result, events };
+    });
+  } catch (err) {
+    if (err instanceof DryRunRollback)
+      return { result: err.result, events: [] };
+    throw err;
+  }
+};
+
+interface ResolveInput {
+  conversionId: string;
+  decision: "COUNT" | "EXCLUDE";
+  /** Corrected base in dollars (COUNT only), e.g. "27.00" */
+  baseAmount?: string | null;
+  note?: string | null;
+  /** User id of whoever decides */
+  decidedBy: string | null;
+}
+
+/** The workspace a conversion belongs to, or null when there is none */
+export const conversionOrganization = async (
+  db: ChannelDb,
+  conversionId: string,
+): Promise<string | null> => {
+  const [row] = await db
+    .select({ organizationId: conversionTable.organizationId })
+    .from(conversionTable)
+    .where(eq(conversionTable.id, conversionId));
+
+  return row?.organizationId ?? null;
+};
+
+const parseBase = (value: string | null | undefined): number | null => {
+  if (value === null || value === undefined || value === "") return null;
+  if (!/^\d{1,10}(\.\d{1,2})?$/.test(value.trim()))
+    throw new PartnerLedgerError(
+      "Enter the base amount in dollars and cents, 0 or more",
+      "INVALID_AMOUNT",
+    );
+
+  return toCents(value.trim());
+};
+
+/**
+ * A human's decision on a conversion. EXCLUDE stops it counting, reverses
+ * its commission (a paid one too, which lowers what is owed) and re-rates the
+ * partner's pending commissions. COUNT counts it,
+ * optionally with a corrected base, reopens a reversed commission that was
+ * never paid, and re-rates the partner. Deciding the same way again changes
+ * nothing
+ */
+export const resolveConversion = (
+  db: ChannelDb,
+  organizationId: string,
+  input: ResolveInput,
+): Promise<CommissionEvent[]> =>
+  withPartnersLock(db, organizationId, async (tx) => {
+    const [row] = await tx
+      .select({ conversion: conversionTable, commission: commissionTable })
+      .from(conversionTable)
+      .leftJoin(
+        commissionTable,
+        eq(commissionTable.conversionId, conversionTable.id),
+      )
+      .where(
+        and(
+          eq(conversionTable.id, input.conversionId),
+          eq(conversionTable.organizationId, organizationId),
+        ),
+      );
+
+    if (!row) throw new PartnerLedgerError("Conversion not found", "NOT_FOUND");
+
+    const conversion = row.conversion;
+    const decidedAt = new Date().toISOString();
+    const note = input.note?.trim() || conversion.note;
+
+    if (input.decision === "EXCLUDE") {
+      if (conversion.state === "excluded") return [];
+
+      await tx
+        .update(conversionTable)
+        .set({
+          state: "excluded",
+          decidedBy: input.decidedBy,
+          decidedAt,
+          note,
+          updatedAt: decidedAt,
+        })
+        .where(eq(conversionTable.id, conversion.id));
+
+      const reversed = await reverseCommission(
+        tx,
+        conversion.id,
+        conversion.reviewReason
+          ? REVERSAL_REASON[conversion.reviewReason]
+          : "other",
+        ["pending", "approved", "paid"],
+      );
+      const context = await loadProgramContext(
+        tx,
+        organizationId,
+        conversion.programId,
+      );
+
+      return [
+        ...reversed,
+        ...(await reratePartner(tx, context, conversion.partnerId)),
+      ];
+    }
+
+    const context = await loadProgramContext(
+      tx,
+      organizationId,
+      conversion.programId,
+    );
+    const corrected = parseBase(input.baseAmount);
+    const otherCurrency = conversion.currency !== context.program.currency;
+
+    if (otherCurrency && corrected === null)
+      throw new PartnerLedgerError(
+        `This order is in ${conversion.currency}. Enter its base amount in ${context.program.currency} to count it`,
+        "INVALID_AMOUNT",
+      );
+
+    const baseCents = corrected ?? toCents(conversion.baseAmount);
+    const unchanged =
+      conversion.state === "counted" &&
+      conversion.decidedAt !== null &&
+      baseCents === toCents(conversion.baseAmount) &&
+      note === conversion.note;
+
+    if (unchanged) return [];
+
+    await tx
+      .update(conversionTable)
+      .set({
+        state: "counted",
+        baseAmount: fromCents(baseCents),
+        currency: context.program.currency,
+        decidedBy: input.decidedBy,
+        decidedAt,
+        note,
+        updatedAt: decidedAt,
+      })
+      .where(eq(conversionTable.id, conversion.id));
+
+    return [
+      ...(await reopenCommission(tx, conversion.id)),
+      ...(await reratePartner(tx, context, conversion.partnerId)),
+    ];
+  });
+
+/** Announce commission changes once their transaction committed; never throws */
+export const emitCommissionEvents = (events: CommissionEvent[]): void => {
+  for (const event of events)
+    void eventsProvider
+      .emit({ type: event.type, data: event.data, subject: event.data.id })
+      .catch(() => {});
+};

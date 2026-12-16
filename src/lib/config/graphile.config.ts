@@ -27,6 +27,7 @@ import InventoryAdjustmentPlugin from "lib/graphql/plugins/inventoryAdjustment.p
 import InvoicePdfPlugin from "lib/graphql/plugins/invoicePdf.plugin";
 import IssueCreditPlugin from "lib/graphql/plugins/issueCredit.plugin";
 import ListingTemplatesPlugin from "lib/graphql/plugins/listingTemplates.plugin";
+import PartnersPlugin from "lib/graphql/plugins/partners.plugin";
 import RecomputeInvoiceTotalsPlugin from "lib/graphql/plugins/recomputeInvoiceTotals.plugin";
 import RecordOverpaymentCreditPlugin from "lib/graphql/plugins/recordOverpaymentCredit.plugin";
 import ReleaseConvertedQuotePlugin from "lib/graphql/plugins/releaseConvertedQuote.plugin";
@@ -77,6 +78,7 @@ const graphilePreset: GraphileConfig.Preset = {
     ChannelOrdersPlugin,
     WorkspacePlanPlugin,
     WorkspaceModulesPlugin,
+    PartnersPlugin,
     // Last, so it wraps every other mutation plugin: events are emitted only
     // after all of their side effects succeed, with the final row state
     EventEmissionPlugin,
