@@ -2,7 +2,7 @@ import { EXPORTABLE } from "graphile-export";
 import { gql, makeExtendSchemaPlugin } from "graphile-utils";
 
 /**
- * Workspace API keys, for machine readers such as Herald.
+ * Workspace API keys, for machines such as Herald or a fulfillment service.
  *
  * - `createApiKey` (owners and admins): mint a key scoped to one workspace,
  *   returning its secret once; only a peppered hash is stored
@@ -17,7 +17,10 @@ const ApiKeysPlugin = makeExtendSchemaPlugin({
 			organizationId: String!
 			"""What the key is for, e.g. Herald"""
 			name: String!
-			"""Defaults to people:read, the only scope so far"""
+			"""
+			One or more of people:read, catalog:read, channels:read,
+			orders:read, orders:write and partners:read. Defaults to people:read
+			"""
 			scopes: [String!]
 		}
 

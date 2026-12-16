@@ -9505,7 +9505,10 @@ input CreateApiKeyInput {
   """What the key is for, e.g. Herald"""
   name: String!
 
-  """Defaults to people:read, the only scope so far"""
+  """
+  One or more of people:read, catalog:read, channels:read,
+  orders:read, orders:write and partners:read. Defaults to people:read
+  """
   scopes: [String!]
 }
 

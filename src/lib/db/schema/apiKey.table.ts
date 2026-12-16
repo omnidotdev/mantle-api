@@ -13,8 +13,8 @@ import { generateDefaultDate, generateDefaultId } from "lib/db/util";
 import type { InferInsertModel, InferSelectModel } from "drizzle-orm";
 
 /**
- * A workspace's API key for machine readers (e.g. Herald reading the people a
- * Mantle-backed audience resolves to). Scoped to one workspace and to the
+ * A workspace's API key for machines (e.g. Herald reading the people a
+ * Mantle-backed audience resolves to, or a fulfillment service reading orders). Scoped to one workspace and to the
  * listed scopes only. The secret is shown once at creation; only its peppered
  * hash is kept, so a leaked database does not leak usable keys
  */
@@ -29,8 +29,8 @@ export const apiKeyTable = pgTable(
     /** HMAC-SHA256 of the key under the server pepper, hex */
     keyHash: text("key_hash").notNull(),
     /**
-     * What the key may do (`people:read` only for now). Known scopes are
-     * checked on creation, so a new scope needs no migration
+     * What the key may do (lib/apiKeys). Known scopes are checked on
+     * creation, so a new scope needs no migration
      */
     scopes: text().array().notNull().default(sql`'{people:read}'::text[]`),
     createdAt: generateDefaultDate(),

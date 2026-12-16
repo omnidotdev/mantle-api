@@ -82,7 +82,7 @@ The money ledger is read-only over the generated CRUD and written only by the Pa
 
 ## Machine API
 
-Services that read a workspace's people (e.g. Herald resolving an audience at send time) use a workspace API key instead of a user token. A workspace owner or admin creates one with the `createApiKey` mutation, which returns the `mk_...` secret once; `revokeApiKey` refuses it from then on, and any member can list keys (never their secrets) with `apiKeys`. Keys need `API_KEY_PEPPER` set.
+Services that read a workspace's people (e.g. Herald resolving an audience at send time) or fulfill its orders use a workspace API key instead of a user token or the all-workspaces service key. A workspace owner or admin creates one with the `createApiKey` mutation, which returns the `mk_...` secret once; `revokeApiKey` refuses it from then on, and any member can list keys (never their secrets) with `apiKeys`. Keys need `API_KEY_PEPPER` set.
 
 `GET /v1/people` with `Authorization: Bearer mk_...` returns `{ data, nextCursor }`: the key's workspace's people, ordered by id. Query params:
 
@@ -94,6 +94,21 @@ Services that read a workspace's people (e.g. Herald resolving an audience at se
 Each person carries `id`, `email` (their first), `firstName`, `lastName`, `fullName`, `company` (primary company name), `tags`, `emailConsent` and `internal`.
 
 `GET /v1/views` with the same key returns `{ data: [{ id, name }] }`: the workspace's saved people views, by position then name, to pass as `view`.
+
+### Keys on GraphQL
+
+A key also reaches GraphQL (`Authorization: Bearer mk_...`), acting in its own workspace only and only on what its scopes grant. Each operation is checked before it runs: every field it selects, and every relation it filters on, must belong to one of the key's scopes, or the whole operation is refused with `FORBIDDEN`. Introspection and subscriptions are refused. Routes outside GraphQL (print file downloads) treat a key as anonymous.
+
+| Scope           | Grants                                                                                                          |
+| --------------- | --------------------------------------------------------------------------------------------------------------- |
+| `people:read`   | `GET /v1/people` and `GET /v1/views` only (nothing on GraphQL)                                                  |
+| `catalog:read`  | `products`, `productVariants` and their single-row lookups                                                      |
+| `channels:read` | `channelConnections` (provider and status, never credentials)                                                   |
+| `orders:read`   | `channelOrders`, `channelOrder` and their lines, shipping addresses included                                    |
+| `orders:write`  | `markOrderShipped`, `createManualOrder`, `cancelManualOrder` (reading the returned order needs `orders:read`)    |
+| `partners:read` | `partnerPrograms`, `partners`, `referralCodes`, `partnerStatements`, `partnerImportStatus`, `partnerCodeAlerts` |
+
+Reaching an order's variant needs `catalog:read` as well as `orders:read`. Give a key only the scopes its service uses; the scope map lives in `src/lib/apiKeys/graphqlAccess.ts`.
 
 ### Herald
 
