@@ -2,6 +2,7 @@ import { EXPORTABLE } from "graphile-export";
 import { gql, makeExtendSchemaPlugin } from "graphile-utils";
 import { context, lambda, object, sideEffect } from "postgraphile/grafast";
 
+import type { CodeAlerts } from "lib/partners/codes";
 import type { EtsyImportResult } from "lib/partners/ledger";
 import type { PartnerStatement } from "lib/partners/payouts";
 import type { Step } from "postgraphile/grafast";
@@ -216,6 +217,32 @@ const readPartnerStatements = EXPORTABLE(
   [],
 );
 
+/**
+ * Authorize, then read a workspace's referral code alerts. Any member of the
+ * workspace; readable with Partners off
+ */
+const readPartnerCodeAlerts = EXPORTABLE(
+  () =>
+    async (
+      args: { organizationId: string },
+      caller: Caller,
+    ): Promise<CodeAlerts> => {
+      const { dbPool } = await import("lib/db/db");
+      const { assertWorkspaceAccess } = await import(
+        "lib/graphql/workspaceAccess"
+      );
+      const { codeAlerts } = await import("lib/partners/codes");
+
+      assertWorkspaceAccess(caller, args.organizationId);
+
+      return codeAlerts(
+        async (text, values) => (await dbPool.$client.query(text, values)).rows,
+        args.organizationId,
+      );
+    },
+  [],
+);
+
 type RecordPayoutInput = {
   partnerId: string;
   paidOn?: string | null;
@@ -412,6 +439,48 @@ const PartnersPlugin = makeExtendSchemaPlugin((build) => {
 				orders: Int!
 			}
 
+			type PartnerCodeUsedAfterEnd {
+				code: String!
+				partnerId: UUID!
+				partnerName: String!
+				orders: Int!
+				"""The latest such order's sale date"""
+				latestOn: Date!
+			}
+
+			type PartnerCouponToTurnOff {
+				referralCodeId: UUID!
+				code: String!
+				partnerId: UUID!
+				partnerName: String!
+				"""code_off, partner_paused, partner_removed or partner_ended"""
+				reason: String!
+			}
+
+			type PartnerCodeLateUse {
+				referralCodeId: UUID!
+				code: String!
+				partnerId: UUID!
+				partnerName: String!
+				orders: Int!
+				"""The latest such order's sale date"""
+				latestOn: Date!
+			}
+
+			type PartnerCodeAlerts {
+				"""
+				Etsy coupons whose code stopped earning (switched off, or its partner
+				paused, removed or past their end date), until the owner confirms the
+				coupon off by setting the code's etsyCouponOffAt
+				"""
+				couponsToTurnOff: [PartnerCouponToTurnOff!]!
+				"""
+				Codes orders used after they stopped earning, until the coupon is
+				confirmed off (and again if orders use it after that)
+				"""
+				codesUsedAfterEnd: [PartnerCodeLateUse!]!
+			}
+
 			type PartnerImportReview {
 				externalOrderId: String!
 				partnerId: UUID!
@@ -440,8 +509,13 @@ const PartnersPlugin = makeExtendSchemaPlugin((build) => {
 				newConversions: Int!
 				updatedConversions: Int!
 				unchangedConversions: Int!
-				"""Orders with a partner's code from outside the partner's dates"""
+				"""Orders with a partner's code from before the partner's start date"""
 				beforeStart: Int!
+				"""
+				Codes used after they stopped earning (switched off, or after their
+				partner's end date): not credited, so turn the Etsy coupon off
+				"""
+				usedAfterEnd: [PartnerCodeUsedAfterEnd!]!
 				"""Orders already attributed in another program, left alone"""
 				otherProgramOrders: Int!
 				"""Orders Etsy shows fully refunded or cancelled: recorded, never counted"""
@@ -589,6 +663,12 @@ const PartnersPlugin = makeExtendSchemaPlugin((build) => {
 					programId: UUID!
 					asOf: Date
 				): [PartnerStatement!]!
+
+				"""
+				Etsy coupons to turn off and codes used after they stopped earning.
+				Any member of the workspace.
+				"""
+				partnerCodeAlerts(organizationId: String!): PartnerCodeAlerts!
 			}
 
 			extend type Mutation {
@@ -674,6 +754,24 @@ const PartnersPlugin = makeExtendSchemaPlugin((build) => {
               );
             },
           [context, lambda, object, readPartnerStatements],
+        ),
+        partnerCodeAlerts: EXPORTABLE(
+          (context, lambda, object, readPartnerCodeAlerts) =>
+            (_: unknown, fieldArgs: { getRaw: (name: string) => Step }) => {
+              const $caller = object({
+                observer: context().get("observer"),
+                organizationIds: context().get("organizationIds"),
+                organizations: context().get("organizations"),
+              }) as Step<Caller>;
+              const $args = object({
+                organizationId: fieldArgs.getRaw("organizationId"),
+              }) as Step<{ organizationId: string }>;
+
+              return lambda([$args, $caller], ([args, caller]) =>
+                readPartnerCodeAlerts(args, caller),
+              );
+            },
+          [context, lambda, object, readPartnerCodeAlerts],
         ),
       },
       Mutation: {

@@ -297,7 +297,9 @@ describe("partner ledger edge cases", () => {
       const date = `${tomorrow.getUTCMonth() + 1}/${tomorrow.getUTCDate()}/${tomorrow.getUTCFullYear()}`;
       const result = await run(programId, [{ date, id: "late", value: 100 }]);
       expect(result.result.newConversions).toBe(0);
-      expect(result.result.beforeStart).toBe(1);
+      expect(result.result.usedAfterEnd).toEqual([
+        expect.objectContaining({ code: "JANE10", orders: 1 }),
+      ]);
     });
 
     test("an end date the owner set is kept on removal", async () => {

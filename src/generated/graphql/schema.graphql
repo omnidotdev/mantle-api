@@ -4691,6 +4691,8 @@ type ReferralCode implements Node {
   active: Boolean!
   createdAt: Datetime
   updatedAt: Datetime
+  etsyCouponOffAt: Datetime
+  lateUses: JSON!
 
   """Reads a single `Partner` that is related to this `ReferralCode`."""
   partner: Partner
@@ -7101,6 +7103,7 @@ input ReferralCodeInput {
   active: Boolean
   createdAt: Datetime
   updatedAt: Datetime
+  etsyCouponOffAt: Datetime
 }
 
 """The output of our create `SavedView` mutation."""
@@ -8480,6 +8483,7 @@ input ReferralCodePatch {
   active: Boolean
   createdAt: Datetime
   updatedAt: Datetime
+  etsyCouponOffAt: Datetime
 }
 
 """The output of our update `SavedView` mutation."""
@@ -11196,6 +11200,12 @@ type Query implements Node {
   day (UTC; today when omitted). Any member of the workspace.
   """
   partnerStatements(organizationId: String!, programId: UUID!, asOf: Date): [PartnerStatement!]!
+
+  """
+  Etsy coupons to turn off and codes used after they stopped earning.
+  Any member of the workspace.
+  """
+  partnerCodeAlerts(organizationId: String!): PartnerCodeAlerts!
 }
 
 """
@@ -11989,6 +11999,52 @@ type PartnerImportUnmatchedCode {
   orders: Int!
 }
 
+type PartnerCodeUsedAfterEnd {
+  code: String!
+  partnerId: UUID!
+  partnerName: String!
+  orders: Int!
+
+  """The latest such order's sale date"""
+  latestOn: Date!
+}
+
+type PartnerCouponToTurnOff {
+  referralCodeId: UUID!
+  code: String!
+  partnerId: UUID!
+  partnerName: String!
+
+  """code_off, partner_paused, partner_removed or partner_ended"""
+  reason: String!
+}
+
+type PartnerCodeLateUse {
+  referralCodeId: UUID!
+  code: String!
+  partnerId: UUID!
+  partnerName: String!
+  orders: Int!
+
+  """The latest such order's sale date"""
+  latestOn: Date!
+}
+
+type PartnerCodeAlerts {
+  """
+  Etsy coupons whose code stopped earning (switched off, or its partner
+  paused, removed or past their end date), until the owner confirms the
+  coupon off by setting the code's etsyCouponOffAt
+  """
+  couponsToTurnOff: [PartnerCouponToTurnOff!]!
+
+  """
+  Codes orders used after they stopped earning, until the coupon is
+  confirmed off (and again if orders use it after that)
+  """
+  codesUsedAfterEnd: [PartnerCodeLateUse!]!
+}
+
 type PartnerImportReview {
   externalOrderId: String!
   partnerId: UUID!
@@ -12024,8 +12080,14 @@ type ImportEtsyPartnerOrdersPayload {
   updatedConversions: Int!
   unchangedConversions: Int!
 
-  """Orders with a partner's code from outside the partner's dates"""
+  """Orders with a partner's code from before the partner's start date"""
   beforeStart: Int!
+
+  """
+  Codes used after they stopped earning (switched off, or after their
+  partner's end date): not credited, so turn the Etsy coupon off
+  """
+  usedAfterEnd: [PartnerCodeUsedAfterEnd!]!
 
   """Orders already attributed in another program, left alone"""
   otherProgramOrders: Int!

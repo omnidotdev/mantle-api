@@ -20,6 +20,7 @@ import {
   loadExistingConversions,
   loadProgramContext,
   loadSyncedOrders,
+  recordLateUses,
   reopenCommission,
   reratePartner,
   reverseCommission,
@@ -29,7 +30,7 @@ import {
 
 import type { ChannelDb } from "lib/channels/store";
 import type { EtsyOrder } from "./etsyCsv";
-import type { ReviewReason } from "./importPlan";
+import type { ImportPlan, ReviewReason } from "./importPlan";
 import type { CommissionEvent } from "./store";
 
 /** Largest total size of the exports in one import */
@@ -54,8 +55,20 @@ export interface EtsyImportResult {
   newConversions: number;
   updatedConversions: number;
   unchangedConversions: number;
-  /** Orders with a partner's code from outside that partner's dates */
+  /** Orders with a partner's code from before that partner's start date */
   beforeStart: number;
+  /**
+   * Codes used after they stopped earning (switched off, or after their
+   * partner's end date), per code: not credited, so turn the Etsy coupon off
+   */
+  usedAfterEnd: {
+    code: string;
+    partnerId: string;
+    partnerName: string;
+    orders: number;
+    /** YYYY-MM-DD of the latest such order in this import */
+    latestOn: string;
+  }[];
   /** Orders already attributed in another of the workspace's programs, left alone */
   otherProgramOrders: number;
   /** Orders Etsy shows fully refunded or cancelled: recorded, never counted */
@@ -83,6 +96,31 @@ export interface EtsyImportResult {
   /** The program has no commission rule, so orders earn nothing yet */
   missingCommissionRule: boolean;
 }
+
+/** Late code uses per code, most used first */
+const lateUseSummary = (
+  lateUses: ImportPlan["lateUses"],
+  names: Map<string, string>,
+): EtsyImportResult["usedAfterEnd"] => {
+  const byCode = new Map<string, EtsyImportResult["usedAfterEnd"][number]>();
+
+  for (const use of lateUses) {
+    const entry = byCode.get(use.code) ?? {
+      code: use.code,
+      partnerId: use.partnerId,
+      partnerName: names.get(use.partnerId) ?? "",
+      orders: 0,
+      latestOn: use.saleDate,
+    };
+    entry.orders++;
+    if (use.saleDate > entry.latestOn) entry.latestOn = use.saleDate;
+    byCode.set(use.code, entry);
+  }
+
+  return [...byCode.values()].sort(
+    (a, b) => b.orders - a.orders || a.code.localeCompare(b.code),
+  );
+};
 
 /** Carries a dry run's result out of the transaction it rolls back */
 class DryRunRollback extends Error {
@@ -158,6 +196,7 @@ export const importEtsyOrders = async (
       });
 
       const applied = await applyImportPlan(tx, plan, context);
+      await recordLateUses(tx, plan.lateUses);
       const events = [...applied.events];
       for (const partner of context.partners)
         events.push(...(await reratePartner(tx, context, partner.id)));
@@ -176,6 +215,7 @@ export const importEtsyOrders = async (
         updatedConversions: plan.updates.length,
         unchangedConversions: plan.unchanged.length,
         beforeStart: plan.beforeStart.length,
+        usedAfterEnd: lateUseSummary(plan.lateUses, names),
         otherProgramOrders: plan.otherProgram.length,
         refundedConversions: plan.refunded.length,
         reducedConversions: plan.reduced.length,

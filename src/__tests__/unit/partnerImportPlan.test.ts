@@ -30,7 +30,9 @@ const partial = readEtsyOrders(
 `),
   ),
 );
-const codes = [{ code: "JANE10", referralCodeId: "rc1", partnerId: "p1" }];
+const codes = [
+  { code: "JANE10", referralCodeId: "rc1", partnerId: "p1", active: true },
+];
 const jane = {
   id: "p1",
   startedOn: "2026-11-01",
@@ -150,12 +152,32 @@ describe("Etsy import planner", () => {
     expect(result.inserts.some((i) => i.code !== "JANE10")).toBe(false);
   });
 
-  test("rows outside the partner's dates are counted, not inserted", () => {
+  test("rows outside the partner's dates are not inserted; uses after the end are listed per code", () => {
     const result = plan({
       partners: [{ ...jane, startedOn: "2026-11-02", endedOn: "2026-11-20" }],
     });
-    expect(result.beforeStart).toEqual(["1001", "1002"]);
+    expect(result.beforeStart).toEqual(["1001"]);
+    expect(result.lateUses).toEqual([
+      {
+        referralCodeId: "rc1",
+        code: "JANE10",
+        partnerId: "p1",
+        externalOrderId: "1002",
+        saleDate: "2026-11-20",
+      },
+    ]);
     expect(result.inserts.map((i) => i.externalOrderId)).toEqual(["1003"]);
+  });
+
+  test("a switched-off code is a late use, not a shop-wide promo", () => {
+    const result = plan({ codes: [{ ...codes[0]!, active: false }] });
+    expect(result.inserts).toEqual([]);
+    expect(result.unmatchedCodes).toEqual([{ code: "OTHER", orders: 1 }]);
+    expect(result.lateUses.map((u) => u.externalOrderId)).toEqual([
+      "1001",
+      "1002",
+      "1003",
+    ]);
   });
 
   test("importing the same file twice changes nothing the second time", () => {
