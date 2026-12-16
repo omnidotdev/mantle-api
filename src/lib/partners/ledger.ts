@@ -8,6 +8,7 @@
 import { and, eq } from "drizzle-orm";
 
 import { commissionTable, conversionTable } from "lib/db/schema";
+import { events as eventsProvider } from "lib/providers";
 import { parseCsv, readEtsyOrders } from "./etsyCsv";
 import { planEtsyImport } from "./importPlan";
 import {
@@ -315,3 +316,11 @@ export const resolveConversion = (
       ...(await reratePartner(tx, context, conversion.partnerId)),
     ];
   });
+
+/** Announce commission changes once their transaction committed; never throws */
+export const emitCommissionEvents = (events: CommissionEvent[]): void => {
+  for (const event of events)
+    void eventsProvider
+      .emit({ type: event.type, data: event.data, subject: event.data.id })
+      .catch(() => {});
+};

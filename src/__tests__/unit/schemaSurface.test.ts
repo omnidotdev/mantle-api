@@ -72,6 +72,8 @@ const POLICY: SchemaSurfacePolicy = {
       "trusted service, or owner or admin of the order's workspace (assertWorkspaceAdmin)",
     setWorkspaceModule:
       "owner or admin of the workspace (assertWorkspaceAdmin)",
+    importEtsyPartnerOrders:
+      "owner or admin of the workspace (assertWorkspaceAdmin), Partners on (assertModuleEnabled)",
   },
 };
 

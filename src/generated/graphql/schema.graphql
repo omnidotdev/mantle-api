@@ -9412,6 +9412,38 @@ type WorkspacePlan {
   limits: [WorkspacePlanLimit!]!
 }
 
+type WorkspaceModule {
+  """Module id, e.g. partners"""
+  id: String!
+  label: String!
+
+  """core (always on) or optional (each workspace turns it on)"""
+  mode: String!
+
+  """Whether the module is on in this workspace"""
+  enabled: Boolean!
+
+  """Whether the workspace can turn the module on"""
+  available: Boolean!
+
+  """
+  Why it cannot: plan (the workspace's plan does not include it) or
+  dependency (a module it needs is off); null when available
+  """
+  unavailableReason: String
+}
+
+input SetWorkspaceModuleInput {
+  organizationId: String!
+  moduleId: String!
+  enabled: Boolean!
+}
+
+type SetWorkspaceModulePayload {
+  """The module after the change"""
+  module: WorkspaceModule!
+}
+
 """The root query type which gives access points into the data universe."""
 type Query implements Node {
   """
@@ -11564,36 +11596,89 @@ type Mutation {
     """
     input: SetWorkspaceModuleInput!
   ): SetWorkspaceModulePayload
-}
-
-type WorkspaceModule {
-  """Module id, e.g. partners"""
-  id: String!
-  label: String!
-
-  """core (always on) or optional (each workspace turns it on)"""
-  mode: String!
-
-  """Whether the module is on in this workspace"""
-  enabled: Boolean!
-
-  """Whether the workspace can turn the module on"""
-  available: Boolean!
 
   """
-  Why it cannot: plan (the workspace's plan does not include it) or
-  dependency (a module it needs is off); null when available
+  Import Etsy Orders exports into a partner program. Orders whose
+  coupon code is a partner's code become conversions with pending
+  commissions; doubtful ones are held for review. With dryRun, only
+  reports what would change. Importing the same orders again changes
+  nothing. Owners and admins, with Partners on.
   """
-  unavailableReason: String
+  importEtsyPartnerOrders(
+    """
+    The exclusive input argument for this mutation. An object type, make sure to see documentation for this object’s fields.
+    """
+    input: ImportEtsyPartnerOrdersInput!
+  ): ImportEtsyPartnerOrdersPayload
 }
 
-input SetWorkspaceModuleInput {
+input ImportEtsyPartnerOrdersInput {
   organizationId: String!
-  moduleId: String!
-  enabled: Boolean!
+  programId: UUID!
+
+  """Etsy Orders exports as CSV text, at most 10 MB in total"""
+  files: [String!]!
+
+  """Report what the import would do and change nothing"""
+  dryRun: Boolean!
 }
 
-type SetWorkspaceModulePayload {
-  """The module after the change"""
-  module: WorkspaceModule!
+type PartnerImportUnmatchedCode {
+  code: String!
+  orders: Int!
+}
+
+type PartnerImportReview {
+  externalOrderId: String!
+  partnerId: UUID!
+  partnerName: String!
+
+  """adjusted, cancelled, refunded, self_referral or currency"""
+  reason: String!
+}
+
+type PartnerImportPartnerTotal {
+  partnerId: UUID!
+  partnerName: String!
+
+  """New conversions, counted or held for review"""
+  newCount: Int!
+
+  """Base of the new counted conversions"""
+  newBase: BigFloat!
+
+  """Commission the new conversions earn"""
+  newCommission: BigFloat!
+}
+
+type ImportEtsyPartnerOrdersPayload {
+  dryRun: Boolean!
+
+  """Rows read across every file"""
+  parsedRows: Int!
+
+  """Distinct orders with a coupon code"""
+  codedRows: Int!
+  newConversions: Int!
+  updatedConversions: Int!
+  unchangedConversions: Int!
+
+  """Orders with a partner's code from outside the partner's dates"""
+  beforeStart: Int!
+
+  """Codes that belong to no partner, such as shop-wide promotions"""
+  unmatchedCodes: [PartnerImportUnmatchedCode!]!
+
+  """Orders this import holds for review"""
+  review: [PartnerImportReview!]!
+  perPartner: [PartnerImportPartnerTotal!]!
+
+  """Attributed orders whose receipt matched an order synced from Etsy"""
+  verifiedAgainstSync: Int!
+
+  """
+  The program has no commission rule yet: orders are recorded but earn
+  nothing until a rule is added and the orders are imported again
+  """
+  missingCommissionRule: Boolean!
 }
