@@ -22,7 +22,7 @@ const FIRST_RUN_MS = 60 * 1000;
 const today = () => new Date().toISOString().slice(0, 10);
 
 /** Every partner program in a workspace with Partners on */
-export const programsWithPartnersOn = async (
+const programsWithPartnersOn = async (
   db: ChannelDb,
 ): Promise<{ organizationId: string; programId: string }[]> => {
   const result = await db.execute(
