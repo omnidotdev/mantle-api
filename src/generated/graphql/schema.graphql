@@ -1399,6 +1399,98 @@ type ChannelOrderLineEdge {
   node: ChannelOrderLine
 }
 
+type CommissionRule implements Node {
+  """
+  A globally unique identifier. Can be used in various places throughout the system to identify this single value.
+  """
+  id: ID!
+  rowId: UUID!
+  organizationId: String!
+  programId: UUID!
+  partnerId: UUID
+  kind: String!
+  rate: BigFloat
+  levels: JSON
+  createdAt: Datetime
+  updatedAt: Datetime
+
+  """Reads a single `Partner` that is related to this `CommissionRule`."""
+  partner: Partner
+
+  """
+  Reads a single `PartnerProgram` that is related to this `CommissionRule`.
+  """
+  program: PartnerProgram
+}
+
+type Partner implements Node {
+  """
+  A globally unique identifier. Can be used in various places throughout the system to identify this single value.
+  """
+  id: ID!
+  rowId: UUID!
+  organizationId: String!
+  programId: UUID!
+  personId: UUID
+  companyId: UUID
+  status: String!
+  startedOn: Date!
+  endedOn: Date
+  payoutMethod: String
+  taxFormStatus: String!
+  ownBuyerIds: [String]!
+  levelSales: BigFloat!
+  notes: String
+  createdAt: Datetime
+  updatedAt: Datetime
+
+  """Reads a single `Company` that is related to this `Partner`."""
+  company: Company
+
+  """Reads a single `Person` that is related to this `Partner`."""
+  person: Person
+
+  """Reads a single `PartnerProgram` that is related to this `Partner`."""
+  program: PartnerProgram
+
+  """Reads and enables pagination through a set of `ReferralCode`."""
+  referralCodes(
+    """Only read the first `n` values of the set."""
+    first: Int
+
+    """Only read the last `n` values of the set."""
+    last: Int
+
+    """
+    Skip the first `n` values from our `after` cursor, an alternative to cursor
+    based pagination. May not be used with `last`.
+    """
+    offset: Int
+
+    """Read all values in the set before (above) this cursor."""
+    before: Cursor
+
+    """Read all values in the set after (below) this cursor."""
+    after: Cursor
+
+    """
+    A condition to be used in determining which values should be returned by the collection.
+    """
+    condition: ReferralCodeCondition
+
+    """
+    A filter to be used in determining which values should be returned by the collection.
+    """
+    filter: ReferralCodeFilter
+
+    """The method to use when ordering `ReferralCode`."""
+    orderBy: [ReferralCodeOrderBy!] = [PRIMARY_KEY_ASC]
+  ): ReferralCodeConnection!
+}
+
+"""A calendar date in YYYY-MM-DD format."""
+scalar Date
+
 type Company implements Node {
   """
   A globally unique identifier. Can be used in various places throughout the system to identify this single value.
@@ -1523,6 +1615,40 @@ type Company implements Node {
     """The method to use when ordering `Quote`."""
     orderBy: [QuoteOrderBy!] = [PRIMARY_KEY_ASC]
   ): QuoteConnection!
+
+  """Reads and enables pagination through a set of `Partner`."""
+  partners(
+    """Only read the first `n` values of the set."""
+    first: Int
+
+    """Only read the last `n` values of the set."""
+    last: Int
+
+    """
+    Skip the first `n` values from our `after` cursor, an alternative to cursor
+    based pagination. May not be used with `last`.
+    """
+    offset: Int
+
+    """Read all values in the set before (above) this cursor."""
+    before: Cursor
+
+    """Read all values in the set after (below) this cursor."""
+    after: Cursor
+
+    """
+    A condition to be used in determining which values should be returned by the collection.
+    """
+    condition: PartnerCondition
+
+    """
+    A filter to be used in determining which values should be returned by the collection.
+    """
+    filter: PartnerFilter
+
+    """The method to use when ordering `Partner`."""
+    orderBy: [PartnerOrderBy!] = [PRIMARY_KEY_ASC]
+  ): PartnerConnection!
 }
 
 """A connection to a list of `CompanyMember` values."""
@@ -1720,6 +1846,40 @@ type Person implements Node {
     """The method to use when ordering `EmailRecipient`."""
     orderBy: [EmailRecipientOrderBy!] = [PRIMARY_KEY_ASC]
   ): EmailRecipientConnection!
+
+  """Reads and enables pagination through a set of `Partner`."""
+  partners(
+    """Only read the first `n` values of the set."""
+    first: Int
+
+    """Only read the last `n` values of the set."""
+    last: Int
+
+    """
+    Skip the first `n` values from our `after` cursor, an alternative to cursor
+    based pagination. May not be used with `last`.
+    """
+    offset: Int
+
+    """Read all values in the set before (above) this cursor."""
+    before: Cursor
+
+    """Read all values in the set after (below) this cursor."""
+    after: Cursor
+
+    """
+    A condition to be used in determining which values should be returned by the collection.
+    """
+    condition: PartnerCondition
+
+    """
+    A filter to be used in determining which values should be returned by the collection.
+    """
+    filter: PartnerFilter
+
+    """The method to use when ordering `Partner`."""
+    orderBy: [PartnerOrderBy!] = [PRIMARY_KEY_ASC]
+  ): PartnerConnection!
 }
 
 """
@@ -1793,6 +1953,12 @@ input CompanyFilter {
 
   """Some related `quotes` exist."""
   quotesExist: Boolean
+
+  """Filter by the object’s `partners` relation."""
+  partners: CompanyToManyPartnerFilter
+
+  """Some related `partners` exist."""
+  partnersExist: Boolean
 
   """Checks for all expressions in this list."""
   and: [CompanyFilter!]
@@ -2119,6 +2285,12 @@ input PersonFilter {
   """Some related `emailRecipients` exist."""
   emailRecipientsExist: Boolean
 
+  """Filter by the object’s `partners` relation."""
+  partners: PersonToManyPartnerFilter
+
+  """Some related `partners` exist."""
+  partnersExist: Boolean
+
   """Filter by the object’s `referredBy` relation."""
   referredBy: PersonFilter
 
@@ -2392,6 +2564,171 @@ input EmailCampaignToManyEmailRecipientFilter {
 }
 
 """
+A filter to be used against many `Partner` object types. All fields are combined with a logical ‘and.’
+"""
+input PersonToManyPartnerFilter {
+  """
+  Every related `Partner` matches the filter criteria. All fields are combined with a logical ‘and.’
+  """
+  every: PartnerFilter
+
+  """
+  Some related `Partner` matches the filter criteria. All fields are combined with a logical ‘and.’
+  """
+  some: PartnerFilter
+
+  """
+  No related `Partner` matches the filter criteria. All fields are combined with a logical ‘and.’
+  """
+  none: PartnerFilter
+}
+
+"""
+A filter to be used against `Partner` object types. All fields are combined with a logical ‘and.’
+"""
+input PartnerFilter {
+  """Filter by the object’s `rowId` field."""
+  rowId: UUIDFilter
+
+  """Filter by the object’s `organizationId` field."""
+  organizationId: StringFilter
+
+  """Filter by the object’s `programId` field."""
+  programId: UUIDFilter
+
+  """Filter by the object’s `personId` field."""
+  personId: UUIDFilter
+
+  """Filter by the object’s `companyId` field."""
+  companyId: UUIDFilter
+
+  """Filter by the object’s `referralCodes` relation."""
+  referralCodes: PartnerToManyReferralCodeFilter
+
+  """Some related `referralCodes` exist."""
+  referralCodesExist: Boolean
+
+  """Filter by the object’s `company` relation."""
+  company: CompanyFilter
+
+  """A related `company` exists."""
+  companyExists: Boolean
+
+  """Filter by the object’s `person` relation."""
+  person: PersonFilter
+
+  """A related `person` exists."""
+  personExists: Boolean
+
+  """Filter by the object’s `program` relation."""
+  program: PartnerProgramFilter
+
+  """Checks for all expressions in this list."""
+  and: [PartnerFilter!]
+
+  """Checks for any expressions in this list."""
+  or: [PartnerFilter!]
+
+  """Negates the expression."""
+  not: PartnerFilter
+}
+
+"""
+A filter to be used against many `ReferralCode` object types. All fields are combined with a logical ‘and.’
+"""
+input PartnerToManyReferralCodeFilter {
+  """
+  Every related `ReferralCode` matches the filter criteria. All fields are combined with a logical ‘and.’
+  """
+  every: ReferralCodeFilter
+
+  """
+  Some related `ReferralCode` matches the filter criteria. All fields are combined with a logical ‘and.’
+  """
+  some: ReferralCodeFilter
+
+  """
+  No related `ReferralCode` matches the filter criteria. All fields are combined with a logical ‘and.’
+  """
+  none: ReferralCodeFilter
+}
+
+"""
+A filter to be used against `ReferralCode` object types. All fields are combined with a logical ‘and.’
+"""
+input ReferralCodeFilter {
+  """Filter by the object’s `rowId` field."""
+  rowId: UUIDFilter
+
+  """Filter by the object’s `organizationId` field."""
+  organizationId: StringFilter
+
+  """Filter by the object’s `partnerId` field."""
+  partnerId: UUIDFilter
+
+  """Filter by the object’s `code` field."""
+  code: StringFilter
+
+  """Filter by the object’s `partner` relation."""
+  partner: PartnerFilter
+
+  """Checks for all expressions in this list."""
+  and: [ReferralCodeFilter!]
+
+  """Checks for any expressions in this list."""
+  or: [ReferralCodeFilter!]
+
+  """Negates the expression."""
+  not: ReferralCodeFilter
+}
+
+"""
+A filter to be used against `PartnerProgram` object types. All fields are combined with a logical ‘and.’
+"""
+input PartnerProgramFilter {
+  """Filter by the object’s `rowId` field."""
+  rowId: UUIDFilter
+
+  """Filter by the object’s `organizationId` field."""
+  organizationId: StringFilter
+
+  """Filter by the object’s `partnersByProgramId` relation."""
+  partnersByProgramId: PartnerProgramToManyPartnerFilter
+
+  """Some related `partnersByProgramId` exist."""
+  partnersByProgramIdExist: Boolean
+
+  """Checks for all expressions in this list."""
+  and: [PartnerProgramFilter!]
+
+  """Checks for any expressions in this list."""
+  or: [PartnerProgramFilter!]
+
+  """Negates the expression."""
+  not: PartnerProgramFilter
+}
+
+"""
+A filter to be used against many `Partner` object types. All fields are combined with a logical ‘and.’
+"""
+input PartnerProgramToManyPartnerFilter {
+  """
+  Every related `Partner` matches the filter criteria. All fields are combined with a logical ‘and.’
+  """
+  every: PartnerFilter
+
+  """
+  Some related `Partner` matches the filter criteria. All fields are combined with a logical ‘and.’
+  """
+  some: PartnerFilter
+
+  """
+  No related `Partner` matches the filter criteria. All fields are combined with a logical ‘and.’
+  """
+  none: PartnerFilter
+}
+
+"""
 A filter to be used against many `Quote` object types. All fields are combined with a logical ‘and.’
 """
 input CompanyToManyQuoteFilter {
@@ -2556,6 +2893,26 @@ input IntFilter {
 
   """Greater than or equal to the specified value."""
   greaterThanOrEqualTo: Int
+}
+
+"""
+A filter to be used against many `Partner` object types. All fields are combined with a logical ‘and.’
+"""
+input CompanyToManyPartnerFilter {
+  """
+  Every related `Partner` matches the filter criteria. All fields are combined with a logical ‘and.’
+  """
+  every: PartnerFilter
+
+  """
+  Some related `Partner` matches the filter criteria. All fields are combined with a logical ‘and.’
+  """
+  some: PartnerFilter
+
+  """
+  No related `Partner` matches the filter criteria. All fields are combined with a logical ‘and.’
+  """
+  none: PartnerFilter
 }
 
 """Methods to use when ordering `CompanyMember`."""
@@ -2849,6 +3206,69 @@ type EmailRecipientEdge {
   node: EmailRecipient
 }
 
+"""A connection to a list of `Partner` values."""
+type PartnerConnection {
+  """A list of `Partner` objects."""
+  nodes: [Partner]!
+
+  """
+  A list of edges which contains the `Partner` and cursor to aid in pagination.
+  """
+  edges: [PartnerEdge]!
+
+  """Information to aid in pagination."""
+  pageInfo: PageInfo!
+
+  """The count of *all* `Partner` you could get from the connection."""
+  totalCount: Int!
+}
+
+"""A `Partner` edge in the connection."""
+type PartnerEdge {
+  """A cursor for use in pagination."""
+  cursor: Cursor
+
+  """The `Partner` at the end of the edge."""
+  node: Partner
+}
+
+"""
+A condition to be used against `Partner` object types. All fields are tested for equality and combined with a logical ‘and.’
+"""
+input PartnerCondition {
+  """Checks for equality with the object’s `rowId` field."""
+  rowId: UUID
+
+  """Checks for equality with the object’s `organizationId` field."""
+  organizationId: String
+
+  """Checks for equality with the object’s `programId` field."""
+  programId: UUID
+
+  """Checks for equality with the object’s `personId` field."""
+  personId: UUID
+
+  """Checks for equality with the object’s `companyId` field."""
+  companyId: UUID
+}
+
+"""Methods to use when ordering `Partner`."""
+enum PartnerOrderBy {
+  NATURAL
+  PRIMARY_KEY_ASC
+  PRIMARY_KEY_DESC
+  ROW_ID_ASC
+  ROW_ID_DESC
+  ORGANIZATION_ID_ASC
+  ORGANIZATION_ID_DESC
+  PROGRAM_ID_ASC
+  PROGRAM_ID_DESC
+  PERSON_ID_ASC
+  PERSON_ID_DESC
+  COMPANY_ID_ASC
+  COMPANY_ID_DESC
+}
+
 """A `CompanyMember` edge in the connection."""
 type CompanyMemberEdge {
   """A cursor for use in pagination."""
@@ -3009,9 +3429,6 @@ type Invoice implements Node {
     orderBy: [CreditTransactionOrderBy!] = [PRIMARY_KEY_ASC]
   ): CreditTransactionConnection!
 }
-
-"""A calendar date in YYYY-MM-DD format."""
-scalar Date
 
 """A connection to a list of `InvoiceLineItem` values."""
 type InvoiceLineItemConnection {
@@ -3540,6 +3957,136 @@ enum QuoteOrderBy {
   STATUS_DESC
 }
 
+type PartnerProgram implements Node {
+  """
+  A globally unique identifier. Can be used in various places throughout the system to identify this single value.
+  """
+  id: ID!
+  rowId: UUID!
+  organizationId: String!
+  name: String!
+  status: String!
+  currency: String!
+  holdDays: Int!
+  minimumPayout: BigFloat!
+  etsyShop: String
+  buyerDiscountPercent: Int!
+  terms: String
+  createdAt: Datetime
+  updatedAt: Datetime
+
+  """Reads and enables pagination through a set of `Partner`."""
+  partnersByProgramId(
+    """Only read the first `n` values of the set."""
+    first: Int
+
+    """Only read the last `n` values of the set."""
+    last: Int
+
+    """
+    Skip the first `n` values from our `after` cursor, an alternative to cursor
+    based pagination. May not be used with `last`.
+    """
+    offset: Int
+
+    """Read all values in the set before (above) this cursor."""
+    before: Cursor
+
+    """Read all values in the set after (below) this cursor."""
+    after: Cursor
+
+    """
+    A condition to be used in determining which values should be returned by the collection.
+    """
+    condition: PartnerCondition
+
+    """
+    A filter to be used in determining which values should be returned by the collection.
+    """
+    filter: PartnerFilter
+
+    """The method to use when ordering `Partner`."""
+    orderBy: [PartnerOrderBy!] = [PRIMARY_KEY_ASC]
+  ): PartnerConnection!
+}
+
+"""A connection to a list of `ReferralCode` values."""
+type ReferralCodeConnection {
+  """A list of `ReferralCode` objects."""
+  nodes: [ReferralCode]!
+
+  """
+  A list of edges which contains the `ReferralCode` and cursor to aid in pagination.
+  """
+  edges: [ReferralCodeEdge]!
+
+  """Information to aid in pagination."""
+  pageInfo: PageInfo!
+
+  """The count of *all* `ReferralCode` you could get from the connection."""
+  totalCount: Int!
+}
+
+type ReferralCode implements Node {
+  """
+  A globally unique identifier. Can be used in various places throughout the system to identify this single value.
+  """
+  id: ID!
+  rowId: UUID!
+  organizationId: String!
+  partnerId: UUID!
+  code: String!
+  channel: String!
+  active: Boolean!
+  createdAt: Datetime
+  updatedAt: Datetime
+
+  """Reads a single `Partner` that is related to this `ReferralCode`."""
+  partner: Partner
+}
+
+"""A `ReferralCode` edge in the connection."""
+type ReferralCodeEdge {
+  """A cursor for use in pagination."""
+  cursor: Cursor
+
+  """The `ReferralCode` at the end of the edge."""
+  node: ReferralCode
+}
+
+"""
+A condition to be used against `ReferralCode` object types. All fields are
+tested for equality and combined with a logical ‘and.’
+"""
+input ReferralCodeCondition {
+  """Checks for equality with the object’s `rowId` field."""
+  rowId: UUID
+
+  """Checks for equality with the object’s `organizationId` field."""
+  organizationId: String
+
+  """Checks for equality with the object’s `partnerId` field."""
+  partnerId: UUID
+
+  """Checks for equality with the object’s `code` field."""
+  code: String
+}
+
+"""Methods to use when ordering `ReferralCode`."""
+enum ReferralCodeOrderBy {
+  NATURAL
+  PRIMARY_KEY_ASC
+  PRIMARY_KEY_DESC
+  ROW_ID_ASC
+  ROW_ID_DESC
+  ORGANIZATION_ID_ASC
+  ORGANIZATION_ID_DESC
+  PARTNER_ID_ASC
+  PARTNER_ID_DESC
+  CODE_ASC
+  CODE_DESC
+}
+
 type CustomField implements Node {
   """
   A globally unique identifier. Can be used in various places throughout the system to identify this single value.
@@ -3849,6 +4396,84 @@ enum ChannelOrderOrderBy {
   PLACED_AT_DESC
   UPDATED_AT_ASC
   UPDATED_AT_DESC
+}
+
+"""A connection to a list of `CommissionRule` values."""
+type CommissionRuleConnection {
+  """A list of `CommissionRule` objects."""
+  nodes: [CommissionRule]!
+
+  """
+  A list of edges which contains the `CommissionRule` and cursor to aid in pagination.
+  """
+  edges: [CommissionRuleEdge]!
+
+  """Information to aid in pagination."""
+  pageInfo: PageInfo!
+
+  """The count of *all* `CommissionRule` you could get from the connection."""
+  totalCount: Int!
+}
+
+"""A `CommissionRule` edge in the connection."""
+type CommissionRuleEdge {
+  """A cursor for use in pagination."""
+  cursor: Cursor
+
+  """The `CommissionRule` at the end of the edge."""
+  node: CommissionRule
+}
+
+"""
+A condition to be used against `CommissionRule` object types. All fields are
+tested for equality and combined with a logical ‘and.’
+"""
+input CommissionRuleCondition {
+  """Checks for equality with the object’s `rowId` field."""
+  rowId: UUID
+
+  """Checks for equality with the object’s `organizationId` field."""
+  organizationId: String
+}
+
+"""
+A filter to be used against `CommissionRule` object types. All fields are combined with a logical ‘and.’
+"""
+input CommissionRuleFilter {
+  """Filter by the object’s `rowId` field."""
+  rowId: UUIDFilter
+
+  """Filter by the object’s `organizationId` field."""
+  organizationId: StringFilter
+
+  """Filter by the object’s `partner` relation."""
+  partner: PartnerFilter
+
+  """A related `partner` exists."""
+  partnerExists: Boolean
+
+  """Filter by the object’s `program` relation."""
+  program: PartnerProgramFilter
+
+  """Checks for all expressions in this list."""
+  and: [CommissionRuleFilter!]
+
+  """Checks for any expressions in this list."""
+  or: [CommissionRuleFilter!]
+
+  """Negates the expression."""
+  not: CommissionRuleFilter
+}
+
+"""Methods to use when ordering `CommissionRule`."""
+enum CommissionRuleOrderBy {
+  NATURAL
+  PRIMARY_KEY_ASC
+  PRIMARY_KEY_DESC
+  ROW_ID_ASC
+  ROW_ID_DESC
+  ORGANIZATION_ID_ASC
+  ORGANIZATION_ID_DESC
 }
 
 """A connection to a list of `Company` values."""
@@ -4245,6 +4870,55 @@ enum OrganizationSettingOrderBy {
   ORGANIZATION_ID_DESC
 }
 
+"""A connection to a list of `PartnerProgram` values."""
+type PartnerProgramConnection {
+  """A list of `PartnerProgram` objects."""
+  nodes: [PartnerProgram]!
+
+  """
+  A list of edges which contains the `PartnerProgram` and cursor to aid in pagination.
+  """
+  edges: [PartnerProgramEdge]!
+
+  """Information to aid in pagination."""
+  pageInfo: PageInfo!
+
+  """The count of *all* `PartnerProgram` you could get from the connection."""
+  totalCount: Int!
+}
+
+"""A `PartnerProgram` edge in the connection."""
+type PartnerProgramEdge {
+  """A cursor for use in pagination."""
+  cursor: Cursor
+
+  """The `PartnerProgram` at the end of the edge."""
+  node: PartnerProgram
+}
+
+"""
+A condition to be used against `PartnerProgram` object types. All fields are
+tested for equality and combined with a logical ‘and.’
+"""
+input PartnerProgramCondition {
+  """Checks for equality with the object’s `rowId` field."""
+  rowId: UUID
+
+  """Checks for equality with the object’s `organizationId` field."""
+  organizationId: String
+}
+
+"""Methods to use when ordering `PartnerProgram`."""
+enum PartnerProgramOrderBy {
+  NATURAL
+  PRIMARY_KEY_ASC
+  PRIMARY_KEY_DESC
+  ROW_ID_ASC
+  ROW_ID_DESC
+  ORGANIZATION_ID_ASC
+  ORGANIZATION_ID_DESC
+}
+
 """A connection to a list of `SavedView` values."""
 type SavedViewConnection {
   """A list of `SavedView` objects."""
@@ -4429,6 +5103,54 @@ input ChannelConnectionInput {
   scopes: [String]
   syncConfig: JSON
   lastSyncedAt: Datetime
+  createdAt: Datetime
+  updatedAt: Datetime
+}
+
+"""The output of our create `CommissionRule` mutation."""
+type CreateCommissionRulePayload {
+  """
+  The exact same `clientMutationId` that was provided in the mutation input,
+  unchanged and unused. May be used by a client to track mutations.
+  """
+  clientMutationId: String
+
+  """The `CommissionRule` that was created by this mutation."""
+  commissionRule: CommissionRule
+
+  """
+  Our root query field type. Allows us to run any query from our mutation payload.
+  """
+  query: Query
+
+  """An edge for our `CommissionRule`. May be used by Relay 1."""
+  commissionRuleEdge(
+    """The method to use when ordering `CommissionRule`."""
+    orderBy: [CommissionRuleOrderBy!]! = [PRIMARY_KEY_ASC]
+  ): CommissionRuleEdge
+}
+
+"""All input for the create `CommissionRule` mutation."""
+input CreateCommissionRuleInput {
+  """
+  An arbitrary string value with no semantic meaning. Will be included in the
+  payload verbatim. May be used to track mutations by the client.
+  """
+  clientMutationId: String
+
+  """The `CommissionRule` to be created by this mutation."""
+  commissionRule: CommissionRuleInput!
+}
+
+"""An input for mutations affecting `CommissionRule`"""
+input CommissionRuleInput {
+  rowId: UUID
+  organizationId: String!
+  programId: UUID!
+  partnerId: UUID
+  kind: String
+  rate: BigFloat
+  levels: JSON
   createdAt: Datetime
   updatedAt: Datetime
 }
@@ -4893,6 +5615,111 @@ input OrganizationSettingInput {
   hiddenFields: JSON
 }
 
+"""The output of our create `Partner` mutation."""
+type CreatePartnerPayload {
+  """
+  The exact same `clientMutationId` that was provided in the mutation input,
+  unchanged and unused. May be used by a client to track mutations.
+  """
+  clientMutationId: String
+
+  """The `Partner` that was created by this mutation."""
+  partner: Partner
+
+  """
+  Our root query field type. Allows us to run any query from our mutation payload.
+  """
+  query: Query
+
+  """An edge for our `Partner`. May be used by Relay 1."""
+  partnerEdge(
+    """The method to use when ordering `Partner`."""
+    orderBy: [PartnerOrderBy!]! = [PRIMARY_KEY_ASC]
+  ): PartnerEdge
+}
+
+"""All input for the create `Partner` mutation."""
+input CreatePartnerInput {
+  """
+  An arbitrary string value with no semantic meaning. Will be included in the
+  payload verbatim. May be used to track mutations by the client.
+  """
+  clientMutationId: String
+
+  """The `Partner` to be created by this mutation."""
+  partner: PartnerInput!
+}
+
+"""An input for mutations affecting `Partner`"""
+input PartnerInput {
+  rowId: UUID
+  organizationId: String!
+  programId: UUID!
+  personId: UUID
+  companyId: UUID
+  status: String
+  startedOn: Date
+  endedOn: Date
+  payoutMethod: String
+  taxFormStatus: String
+  ownBuyerIds: [String]
+  levelSales: BigFloat
+  notes: String
+  createdAt: Datetime
+  updatedAt: Datetime
+}
+
+"""The output of our create `PartnerProgram` mutation."""
+type CreatePartnerProgramPayload {
+  """
+  The exact same `clientMutationId` that was provided in the mutation input,
+  unchanged and unused. May be used by a client to track mutations.
+  """
+  clientMutationId: String
+
+  """The `PartnerProgram` that was created by this mutation."""
+  partnerProgram: PartnerProgram
+
+  """
+  Our root query field type. Allows us to run any query from our mutation payload.
+  """
+  query: Query
+
+  """An edge for our `PartnerProgram`. May be used by Relay 1."""
+  partnerProgramEdge(
+    """The method to use when ordering `PartnerProgram`."""
+    orderBy: [PartnerProgramOrderBy!]! = [PRIMARY_KEY_ASC]
+  ): PartnerProgramEdge
+}
+
+"""All input for the create `PartnerProgram` mutation."""
+input CreatePartnerProgramInput {
+  """
+  An arbitrary string value with no semantic meaning. Will be included in the
+  payload verbatim. May be used to track mutations by the client.
+  """
+  clientMutationId: String
+
+  """The `PartnerProgram` to be created by this mutation."""
+  partnerProgram: PartnerProgramInput!
+}
+
+"""An input for mutations affecting `PartnerProgram`"""
+input PartnerProgramInput {
+  rowId: UUID
+  organizationId: String!
+  name: String!
+  status: String
+  currency: String
+  holdDays: Int
+  minimumPayout: BigFloat
+  etsyShop: String
+  buyerDiscountPercent: Int
+  terms: String
+  createdAt: Datetime
+  updatedAt: Datetime
+}
+
 """The output of our create `Payment` mutation."""
 type CreatePaymentPayload {
   """
@@ -5333,6 +6160,53 @@ input QuoteLineItemInput {
   acceptanceCriteria: [String]
 }
 
+"""The output of our create `ReferralCode` mutation."""
+type CreateReferralCodePayload {
+  """
+  The exact same `clientMutationId` that was provided in the mutation input,
+  unchanged and unused. May be used by a client to track mutations.
+  """
+  clientMutationId: String
+
+  """The `ReferralCode` that was created by this mutation."""
+  referralCode: ReferralCode
+
+  """
+  Our root query field type. Allows us to run any query from our mutation payload.
+  """
+  query: Query
+
+  """An edge for our `ReferralCode`. May be used by Relay 1."""
+  referralCodeEdge(
+    """The method to use when ordering `ReferralCode`."""
+    orderBy: [ReferralCodeOrderBy!]! = [PRIMARY_KEY_ASC]
+  ): ReferralCodeEdge
+}
+
+"""All input for the create `ReferralCode` mutation."""
+input CreateReferralCodeInput {
+  """
+  An arbitrary string value with no semantic meaning. Will be included in the
+  payload verbatim. May be used to track mutations by the client.
+  """
+  clientMutationId: String
+
+  """The `ReferralCode` to be created by this mutation."""
+  referralCode: ReferralCodeInput!
+}
+
+"""An input for mutations affecting `ReferralCode`"""
+input ReferralCodeInput {
+  rowId: UUID
+  organizationId: String!
+  partnerId: UUID!
+  code: String!
+  channel: String
+  active: Boolean
+  createdAt: Datetime
+  updatedAt: Datetime
+}
+
 """The output of our create `SavedView` mutation."""
 type CreateSavedViewPayload {
   """
@@ -5479,6 +6353,59 @@ input ChannelConnectionPatch {
   scopes: [String]
   syncConfig: JSON
   lastSyncedAt: Datetime
+  createdAt: Datetime
+  updatedAt: Datetime
+}
+
+"""The output of our update `CommissionRule` mutation."""
+type UpdateCommissionRulePayload {
+  """
+  The exact same `clientMutationId` that was provided in the mutation input,
+  unchanged and unused. May be used by a client to track mutations.
+  """
+  clientMutationId: String
+
+  """The `CommissionRule` that was updated by this mutation."""
+  commissionRule: CommissionRule
+
+  """
+  Our root query field type. Allows us to run any query from our mutation payload.
+  """
+  query: Query
+
+  """An edge for our `CommissionRule`. May be used by Relay 1."""
+  commissionRuleEdge(
+    """The method to use when ordering `CommissionRule`."""
+    orderBy: [CommissionRuleOrderBy!]! = [PRIMARY_KEY_ASC]
+  ): CommissionRuleEdge
+}
+
+"""All input for the `updateCommissionRule` mutation."""
+input UpdateCommissionRuleInput {
+  """
+  An arbitrary string value with no semantic meaning. Will be included in the
+  payload verbatim. May be used to track mutations by the client.
+  """
+  clientMutationId: String
+  rowId: UUID!
+
+  """
+  An object where the defined keys will be set on the `CommissionRule` being updated.
+  """
+  patch: CommissionRulePatch!
+}
+
+"""
+Represents an update to a `CommissionRule`. Fields that are set will be updated.
+"""
+input CommissionRulePatch {
+  rowId: UUID
+  organizationId: String
+  programId: UUID
+  partnerId: UUID
+  kind: String
+  rate: BigFloat
+  levels: JSON
   createdAt: Datetime
   updatedAt: Datetime
 }
@@ -6025,6 +6952,121 @@ input OrganizationSettingPatch {
   hiddenFields: JSON
 }
 
+"""The output of our update `Partner` mutation."""
+type UpdatePartnerPayload {
+  """
+  The exact same `clientMutationId` that was provided in the mutation input,
+  unchanged and unused. May be used by a client to track mutations.
+  """
+  clientMutationId: String
+
+  """The `Partner` that was updated by this mutation."""
+  partner: Partner
+
+  """
+  Our root query field type. Allows us to run any query from our mutation payload.
+  """
+  query: Query
+
+  """An edge for our `Partner`. May be used by Relay 1."""
+  partnerEdge(
+    """The method to use when ordering `Partner`."""
+    orderBy: [PartnerOrderBy!]! = [PRIMARY_KEY_ASC]
+  ): PartnerEdge
+}
+
+"""All input for the `updatePartner` mutation."""
+input UpdatePartnerInput {
+  """
+  An arbitrary string value with no semantic meaning. Will be included in the
+  payload verbatim. May be used to track mutations by the client.
+  """
+  clientMutationId: String
+  rowId: UUID!
+
+  """
+  An object where the defined keys will be set on the `Partner` being updated.
+  """
+  patch: PartnerPatch!
+}
+
+"""
+Represents an update to a `Partner`. Fields that are set will be updated.
+"""
+input PartnerPatch {
+  rowId: UUID
+  organizationId: String
+  programId: UUID
+  personId: UUID
+  companyId: UUID
+  status: String
+  startedOn: Date
+  endedOn: Date
+  payoutMethod: String
+  taxFormStatus: String
+  ownBuyerIds: [String]
+  levelSales: BigFloat
+  notes: String
+  createdAt: Datetime
+  updatedAt: Datetime
+}
+
+"""The output of our update `PartnerProgram` mutation."""
+type UpdatePartnerProgramPayload {
+  """
+  The exact same `clientMutationId` that was provided in the mutation input,
+  unchanged and unused. May be used by a client to track mutations.
+  """
+  clientMutationId: String
+
+  """The `PartnerProgram` that was updated by this mutation."""
+  partnerProgram: PartnerProgram
+
+  """
+  Our root query field type. Allows us to run any query from our mutation payload.
+  """
+  query: Query
+
+  """An edge for our `PartnerProgram`. May be used by Relay 1."""
+  partnerProgramEdge(
+    """The method to use when ordering `PartnerProgram`."""
+    orderBy: [PartnerProgramOrderBy!]! = [PRIMARY_KEY_ASC]
+  ): PartnerProgramEdge
+}
+
+"""All input for the `updatePartnerProgram` mutation."""
+input UpdatePartnerProgramInput {
+  """
+  An arbitrary string value with no semantic meaning. Will be included in the
+  payload verbatim. May be used to track mutations by the client.
+  """
+  clientMutationId: String
+  rowId: UUID!
+
+  """
+  An object where the defined keys will be set on the `PartnerProgram` being updated.
+  """
+  patch: PartnerProgramPatch!
+}
+
+"""
+Represents an update to a `PartnerProgram`. Fields that are set will be updated.
+"""
+input PartnerProgramPatch {
+  rowId: UUID
+  organizationId: String
+  name: String
+  status: String
+  currency: String
+  holdDays: Int
+  minimumPayout: BigFloat
+  etsyShop: String
+  buyerDiscountPercent: Int
+  terms: String
+  createdAt: Datetime
+  updatedAt: Datetime
+}
+
 """The output of our update `Payment` mutation."""
 type UpdatePaymentPayload {
   """
@@ -6501,6 +7543,58 @@ input QuoteLineItemPatch {
   acceptanceCriteria: [String]
 }
 
+"""The output of our update `ReferralCode` mutation."""
+type UpdateReferralCodePayload {
+  """
+  The exact same `clientMutationId` that was provided in the mutation input,
+  unchanged and unused. May be used by a client to track mutations.
+  """
+  clientMutationId: String
+
+  """The `ReferralCode` that was updated by this mutation."""
+  referralCode: ReferralCode
+
+  """
+  Our root query field type. Allows us to run any query from our mutation payload.
+  """
+  query: Query
+
+  """An edge for our `ReferralCode`. May be used by Relay 1."""
+  referralCodeEdge(
+    """The method to use when ordering `ReferralCode`."""
+    orderBy: [ReferralCodeOrderBy!]! = [PRIMARY_KEY_ASC]
+  ): ReferralCodeEdge
+}
+
+"""All input for the `updateReferralCode` mutation."""
+input UpdateReferralCodeInput {
+  """
+  An arbitrary string value with no semantic meaning. Will be included in the
+  payload verbatim. May be used to track mutations by the client.
+  """
+  clientMutationId: String
+  rowId: UUID!
+
+  """
+  An object where the defined keys will be set on the `ReferralCode` being updated.
+  """
+  patch: ReferralCodePatch!
+}
+
+"""
+Represents an update to a `ReferralCode`. Fields that are set will be updated.
+"""
+input ReferralCodePatch {
+  rowId: UUID
+  organizationId: String
+  partnerId: UUID
+  code: String
+  channel: String
+  active: Boolean
+  createdAt: Datetime
+  updatedAt: Datetime
+}
+
 """The output of our update `SavedView` mutation."""
 type UpdateSavedViewPayload {
   """
@@ -6632,6 +7726,40 @@ type DeleteChannelConnectionPayload {
 
 """All input for the `deleteChannelConnection` mutation."""
 input DeleteChannelConnectionInput {
+  """
+  An arbitrary string value with no semantic meaning. Will be included in the
+  payload verbatim. May be used to track mutations by the client.
+  """
+  clientMutationId: String
+  rowId: UUID!
+}
+
+"""The output of our delete `CommissionRule` mutation."""
+type DeleteCommissionRulePayload {
+  """
+  The exact same `clientMutationId` that was provided in the mutation input,
+  unchanged and unused. May be used by a client to track mutations.
+  """
+  clientMutationId: String
+
+  """The `CommissionRule` that was deleted by this mutation."""
+  commissionRule: CommissionRule
+  deletedCommissionRuleId: ID
+
+  """
+  Our root query field type. Allows us to run any query from our mutation payload.
+  """
+  query: Query
+
+  """An edge for our `CommissionRule`. May be used by Relay 1."""
+  commissionRuleEdge(
+    """The method to use when ordering `CommissionRule`."""
+    orderBy: [CommissionRuleOrderBy!]! = [PRIMARY_KEY_ASC]
+  ): CommissionRuleEdge
+}
+
+"""All input for the `deleteCommissionRule` mutation."""
+input DeleteCommissionRuleInput {
   """
   An arbitrary string value with no semantic meaning. Will be included in the
   payload verbatim. May be used to track mutations by the client.
@@ -6980,6 +8108,74 @@ input DeleteOrganizationSettingInput {
   rowId: UUID!
 }
 
+"""The output of our delete `Partner` mutation."""
+type DeletePartnerPayload {
+  """
+  The exact same `clientMutationId` that was provided in the mutation input,
+  unchanged and unused. May be used by a client to track mutations.
+  """
+  clientMutationId: String
+
+  """The `Partner` that was deleted by this mutation."""
+  partner: Partner
+  deletedPartnerId: ID
+
+  """
+  Our root query field type. Allows us to run any query from our mutation payload.
+  """
+  query: Query
+
+  """An edge for our `Partner`. May be used by Relay 1."""
+  partnerEdge(
+    """The method to use when ordering `Partner`."""
+    orderBy: [PartnerOrderBy!]! = [PRIMARY_KEY_ASC]
+  ): PartnerEdge
+}
+
+"""All input for the `deletePartner` mutation."""
+input DeletePartnerInput {
+  """
+  An arbitrary string value with no semantic meaning. Will be included in the
+  payload verbatim. May be used to track mutations by the client.
+  """
+  clientMutationId: String
+  rowId: UUID!
+}
+
+"""The output of our delete `PartnerProgram` mutation."""
+type DeletePartnerProgramPayload {
+  """
+  The exact same `clientMutationId` that was provided in the mutation input,
+  unchanged and unused. May be used by a client to track mutations.
+  """
+  clientMutationId: String
+
+  """The `PartnerProgram` that was deleted by this mutation."""
+  partnerProgram: PartnerProgram
+  deletedPartnerProgramId: ID
+
+  """
+  Our root query field type. Allows us to run any query from our mutation payload.
+  """
+  query: Query
+
+  """An edge for our `PartnerProgram`. May be used by Relay 1."""
+  partnerProgramEdge(
+    """The method to use when ordering `PartnerProgram`."""
+    orderBy: [PartnerProgramOrderBy!]! = [PRIMARY_KEY_ASC]
+  ): PartnerProgramEdge
+}
+
+"""All input for the `deletePartnerProgram` mutation."""
+input DeletePartnerProgramInput {
+  """
+  An arbitrary string value with no semantic meaning. Will be included in the
+  payload verbatim. May be used to track mutations by the client.
+  """
+  clientMutationId: String
+  rowId: UUID!
+}
+
 """The output of our delete `Payment` mutation."""
 type DeletePaymentPayload {
   """
@@ -7244,6 +8440,40 @@ type DeleteQuoteLineItemPayload {
 
 """All input for the `deleteQuoteLineItem` mutation."""
 input DeleteQuoteLineItemInput {
+  """
+  An arbitrary string value with no semantic meaning. Will be included in the
+  payload verbatim. May be used to track mutations by the client.
+  """
+  clientMutationId: String
+  rowId: UUID!
+}
+
+"""The output of our delete `ReferralCode` mutation."""
+type DeleteReferralCodePayload {
+  """
+  The exact same `clientMutationId` that was provided in the mutation input,
+  unchanged and unused. May be used by a client to track mutations.
+  """
+  clientMutationId: String
+
+  """The `ReferralCode` that was deleted by this mutation."""
+  referralCode: ReferralCode
+  deletedReferralCodeId: ID
+
+  """
+  Our root query field type. Allows us to run any query from our mutation payload.
+  """
+  query: Query
+
+  """An edge for our `ReferralCode`. May be used by Relay 1."""
+  referralCodeEdge(
+    """The method to use when ordering `ReferralCode`."""
+    orderBy: [ReferralCodeOrderBy!]! = [PRIMARY_KEY_ASC]
+  ): ReferralCodeEdge
+}
+
+"""All input for the `deleteReferralCode` mutation."""
+input DeleteReferralCodeInput {
   """
   An arbitrary string value with no semantic meaning. Will be included in the
   payload verbatim. May be used to track mutations by the client.
@@ -7566,6 +8796,9 @@ type Query implements Node {
   """Get a single `ChannelOrderLine`."""
   channelOrderLine(rowId: UUID!): ChannelOrderLine
 
+  """Get a single `CommissionRule`."""
+  commissionRule(rowId: UUID!): CommissionRule
+
   """Get a single `Company`."""
   company(rowId: UUID!): Company
 
@@ -7602,6 +8835,12 @@ type Query implements Node {
   """Get a single `OrganizationSetting`."""
   organizationSetting(rowId: UUID!): OrganizationSetting
 
+  """Get a single `Partner`."""
+  partner(rowId: UUID!): Partner
+
+  """Get a single `PartnerProgram`."""
+  partnerProgram(rowId: UUID!): PartnerProgram
+
   """Get a single `Payment`."""
   payment(rowId: UUID!): Payment
 
@@ -7625,6 +8864,9 @@ type Query implements Node {
 
   """Get a single `QuoteLineItem`."""
   quoteLineItem(rowId: UUID!): QuoteLineItem
+
+  """Get a single `ReferralCode`."""
+  referralCode(rowId: UUID!): ReferralCode
 
   """Get a single `SavedView`."""
   savedView(rowId: UUID!): SavedView
@@ -7664,6 +8906,14 @@ type Query implements Node {
     """
     id: ID!
   ): ChannelOrderLine
+
+  """Reads a single `CommissionRule` using its globally unique `ID`."""
+  commissionRuleById(
+    """
+    The globally unique `ID` to be used in selecting a single `CommissionRule`.
+    """
+    id: ID!
+  ): CommissionRule
 
   """Reads a single `Company` using its globally unique `ID`."""
   companyById(
@@ -7759,6 +9009,20 @@ type Query implements Node {
     id: ID!
   ): OrganizationSetting
 
+  """Reads a single `Partner` using its globally unique `ID`."""
+  partnerById(
+    """The globally unique `ID` to be used in selecting a single `Partner`."""
+    id: ID!
+  ): Partner
+
+  """Reads a single `PartnerProgram` using its globally unique `ID`."""
+  partnerProgramById(
+    """
+    The globally unique `ID` to be used in selecting a single `PartnerProgram`.
+    """
+    id: ID!
+  ): PartnerProgram
+
   """Reads a single `Payment` using its globally unique `ID`."""
   paymentById(
     """The globally unique `ID` to be used in selecting a single `Payment`."""
@@ -7814,6 +9078,14 @@ type Query implements Node {
     """
     id: ID!
   ): QuoteLineItem
+
+  """Reads a single `ReferralCode` using its globally unique `ID`."""
+  referralCodeById(
+    """
+    The globally unique `ID` to be used in selecting a single `ReferralCode`.
+    """
+    id: ID!
+  ): ReferralCode
 
   """Reads a single `SavedView` using its globally unique `ID`."""
   savedViewById(
@@ -7962,6 +9234,40 @@ type Query implements Node {
     """The method to use when ordering `ChannelOrderLine`."""
     orderBy: [ChannelOrderLineOrderBy!] = [PRIMARY_KEY_ASC]
   ): ChannelOrderLineConnection
+
+  """Reads and enables pagination through a set of `CommissionRule`."""
+  commissionRules(
+    """Only read the first `n` values of the set."""
+    first: Int
+
+    """Only read the last `n` values of the set."""
+    last: Int
+
+    """
+    Skip the first `n` values from our `after` cursor, an alternative to cursor
+    based pagination. May not be used with `last`.
+    """
+    offset: Int
+
+    """Read all values in the set before (above) this cursor."""
+    before: Cursor
+
+    """Read all values in the set after (below) this cursor."""
+    after: Cursor
+
+    """
+    A condition to be used in determining which values should be returned by the collection.
+    """
+    condition: CommissionRuleCondition
+
+    """
+    A filter to be used in determining which values should be returned by the collection.
+    """
+    filter: CommissionRuleFilter
+
+    """The method to use when ordering `CommissionRule`."""
+    orderBy: [CommissionRuleOrderBy!] = [PRIMARY_KEY_ASC]
+  ): CommissionRuleConnection
 
   """Reads and enables pagination through a set of `Company`."""
   companies(
@@ -8373,6 +9679,74 @@ type Query implements Node {
     orderBy: [OrganizationSettingOrderBy!] = [PRIMARY_KEY_ASC]
   ): OrganizationSettingConnection
 
+  """Reads and enables pagination through a set of `Partner`."""
+  partners(
+    """Only read the first `n` values of the set."""
+    first: Int
+
+    """Only read the last `n` values of the set."""
+    last: Int
+
+    """
+    Skip the first `n` values from our `after` cursor, an alternative to cursor
+    based pagination. May not be used with `last`.
+    """
+    offset: Int
+
+    """Read all values in the set before (above) this cursor."""
+    before: Cursor
+
+    """Read all values in the set after (below) this cursor."""
+    after: Cursor
+
+    """
+    A condition to be used in determining which values should be returned by the collection.
+    """
+    condition: PartnerCondition
+
+    """
+    A filter to be used in determining which values should be returned by the collection.
+    """
+    filter: PartnerFilter
+
+    """The method to use when ordering `Partner`."""
+    orderBy: [PartnerOrderBy!] = [PRIMARY_KEY_ASC]
+  ): PartnerConnection
+
+  """Reads and enables pagination through a set of `PartnerProgram`."""
+  partnerPrograms(
+    """Only read the first `n` values of the set."""
+    first: Int
+
+    """Only read the last `n` values of the set."""
+    last: Int
+
+    """
+    Skip the first `n` values from our `after` cursor, an alternative to cursor
+    based pagination. May not be used with `last`.
+    """
+    offset: Int
+
+    """Read all values in the set before (above) this cursor."""
+    before: Cursor
+
+    """Read all values in the set after (below) this cursor."""
+    after: Cursor
+
+    """
+    A condition to be used in determining which values should be returned by the collection.
+    """
+    condition: PartnerProgramCondition
+
+    """
+    A filter to be used in determining which values should be returned by the collection.
+    """
+    filter: PartnerProgramFilter
+
+    """The method to use when ordering `PartnerProgram`."""
+    orderBy: [PartnerProgramOrderBy!] = [PRIMARY_KEY_ASC]
+  ): PartnerProgramConnection
+
   """Reads and enables pagination through a set of `Payment`."""
   payments(
     """Only read the first `n` values of the set."""
@@ -8645,6 +10019,40 @@ type Query implements Node {
     orderBy: [QuoteLineItemOrderBy!] = [PRIMARY_KEY_ASC]
   ): QuoteLineItemConnection
 
+  """Reads and enables pagination through a set of `ReferralCode`."""
+  referralCodes(
+    """Only read the first `n` values of the set."""
+    first: Int
+
+    """Only read the last `n` values of the set."""
+    last: Int
+
+    """
+    Skip the first `n` values from our `after` cursor, an alternative to cursor
+    based pagination. May not be used with `last`.
+    """
+    offset: Int
+
+    """Read all values in the set before (above) this cursor."""
+    before: Cursor
+
+    """Read all values in the set after (below) this cursor."""
+    after: Cursor
+
+    """
+    A condition to be used in determining which values should be returned by the collection.
+    """
+    condition: ReferralCodeCondition
+
+    """
+    A filter to be used in determining which values should be returned by the collection.
+    """
+    filter: ReferralCodeFilter
+
+    """The method to use when ordering `ReferralCode`."""
+    orderBy: [ReferralCodeOrderBy!] = [PRIMARY_KEY_ASC]
+  ): ReferralCodeConnection
+
   """Reads and enables pagination through a set of `SavedView`."""
   savedViews(
     """Only read the first `n` values of the set."""
@@ -8744,6 +10152,14 @@ type Mutation {
     input: CreateChannelConnectionInput!
   ): CreateChannelConnectionPayload
 
+  """Creates a single `CommissionRule`."""
+  createCommissionRule(
+    """
+    The exclusive input argument for this mutation. An object type, make sure to see documentation for this object’s fields.
+    """
+    input: CreateCommissionRuleInput!
+  ): CreateCommissionRulePayload
+
   """Creates a single `Company`."""
   createCompany(
     """
@@ -8816,6 +10232,22 @@ type Mutation {
     input: CreateOrganizationSettingInput!
   ): CreateOrganizationSettingPayload
 
+  """Creates a single `Partner`."""
+  createPartner(
+    """
+    The exclusive input argument for this mutation. An object type, make sure to see documentation for this object’s fields.
+    """
+    input: CreatePartnerInput!
+  ): CreatePartnerPayload
+
+  """Creates a single `PartnerProgram`."""
+  createPartnerProgram(
+    """
+    The exclusive input argument for this mutation. An object type, make sure to see documentation for this object’s fields.
+    """
+    input: CreatePartnerProgramInput!
+  ): CreatePartnerProgramPayload
+
   """Creates a single `Payment`."""
   createPayment(
     """
@@ -8880,6 +10312,14 @@ type Mutation {
     input: CreateQuoteLineItemInput!
   ): CreateQuoteLineItemPayload
 
+  """Creates a single `ReferralCode`."""
+  createReferralCode(
+    """
+    The exclusive input argument for this mutation. An object type, make sure to see documentation for this object’s fields.
+    """
+    input: CreateReferralCodeInput!
+  ): CreateReferralCodePayload
+
   """Creates a single `SavedView`."""
   createSavedView(
     """
@@ -8903,6 +10343,14 @@ type Mutation {
     """
     input: UpdateChannelConnectionInput!
   ): UpdateChannelConnectionPayload
+
+  """Updates a single `CommissionRule` using a unique key and a patch."""
+  updateCommissionRule(
+    """
+    The exclusive input argument for this mutation. An object type, make sure to see documentation for this object’s fields.
+    """
+    input: UpdateCommissionRuleInput!
+  ): UpdateCommissionRulePayload
 
   """Updates a single `Company` using a unique key and a patch."""
   updateCompany(
@@ -8986,6 +10434,22 @@ type Mutation {
     input: UpdateOrganizationSettingInput!
   ): UpdateOrganizationSettingPayload
 
+  """Updates a single `Partner` using a unique key and a patch."""
+  updatePartner(
+    """
+    The exclusive input argument for this mutation. An object type, make sure to see documentation for this object’s fields.
+    """
+    input: UpdatePartnerInput!
+  ): UpdatePartnerPayload
+
+  """Updates a single `PartnerProgram` using a unique key and a patch."""
+  updatePartnerProgram(
+    """
+    The exclusive input argument for this mutation. An object type, make sure to see documentation for this object’s fields.
+    """
+    input: UpdatePartnerProgramInput!
+  ): UpdatePartnerProgramPayload
+
   """Updates a single `Payment` using a unique key and a patch."""
   updatePayment(
     """
@@ -9050,6 +10514,14 @@ type Mutation {
     input: UpdateQuoteLineItemInput!
   ): UpdateQuoteLineItemPayload
 
+  """Updates a single `ReferralCode` using a unique key and a patch."""
+  updateReferralCode(
+    """
+    The exclusive input argument for this mutation. An object type, make sure to see documentation for this object’s fields.
+    """
+    input: UpdateReferralCodeInput!
+  ): UpdateReferralCodePayload
+
   """Updates a single `SavedView` using a unique key and a patch."""
   updateSavedView(
     """
@@ -9073,6 +10545,14 @@ type Mutation {
     """
     input: DeleteChannelConnectionInput!
   ): DeleteChannelConnectionPayload
+
+  """Deletes a single `CommissionRule` using a unique key."""
+  deleteCommissionRule(
+    """
+    The exclusive input argument for this mutation. An object type, make sure to see documentation for this object’s fields.
+    """
+    input: DeleteCommissionRuleInput!
+  ): DeleteCommissionRulePayload
 
   """Deletes a single `Company` using a unique key."""
   deleteCompany(
@@ -9154,6 +10634,22 @@ type Mutation {
     input: DeleteOrganizationSettingInput!
   ): DeleteOrganizationSettingPayload
 
+  """Deletes a single `Partner` using a unique key."""
+  deletePartner(
+    """
+    The exclusive input argument for this mutation. An object type, make sure to see documentation for this object’s fields.
+    """
+    input: DeletePartnerInput!
+  ): DeletePartnerPayload
+
+  """Deletes a single `PartnerProgram` using a unique key."""
+  deletePartnerProgram(
+    """
+    The exclusive input argument for this mutation. An object type, make sure to see documentation for this object’s fields.
+    """
+    input: DeletePartnerProgramInput!
+  ): DeletePartnerProgramPayload
+
   """Deletes a single `Payment` using a unique key."""
   deletePayment(
     """
@@ -9217,6 +10713,14 @@ type Mutation {
     """
     input: DeleteQuoteLineItemInput!
   ): DeleteQuoteLineItemPayload
+
+  """Deletes a single `ReferralCode` using a unique key."""
+  deleteReferralCode(
+    """
+    The exclusive input argument for this mutation. An object type, make sure to see documentation for this object’s fields.
+    """
+    input: DeleteReferralCodeInput!
+  ): DeleteReferralCodePayload
 
   """Deletes a single `SavedView` using a unique key."""
   deleteSavedView(
