@@ -4507,6 +4507,8 @@ type PartnerProgram implements Node {
   terms: String
   createdAt: Datetime
   updatedAt: Datetime
+  lastImportAt: Datetime
+  lastImportedOrderOn: Date
 
   """Reads and enables pagination through a set of `Partner`."""
   partnersByProgramId(
@@ -11206,6 +11208,12 @@ type Query implements Node {
   Any member of the workspace.
   """
   partnerCodeAlerts(organizationId: String!): PartnerCodeAlerts!
+
+  """
+  When Etsy orders were last imported, and how many coupon orders Etsy
+  has synced since. Any member of the workspace.
+  """
+  partnerImportStatus(organizationId: String!): PartnerImportStatus!
 }
 
 """
@@ -12043,6 +12051,21 @@ type PartnerCodeAlerts {
   confirmed off (and again if orders use it after that)
   """
   codesUsedAfterEnd: [PartnerCodeLateUse!]!
+}
+
+type PartnerImportStatus {
+  """When Etsy orders were last imported into any program; null when never"""
+  lastImportAt: Datetime
+
+  """The latest sale date an imported export covered; null when never"""
+  lastImportedOrderOn: Date
+
+  """
+  Orders synced from Etsy with a coupon discount since that date (or
+  ever, before the first import), not cancelled and not credited yet.
+  Etsy does not say which code, so some may be shop-wide promotions
+  """
+  unimportedCouponOrders: Int!
 }
 
 type PartnerImportReview {

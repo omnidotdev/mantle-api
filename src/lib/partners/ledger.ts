@@ -5,11 +5,11 @@
  * emit once it commits. Callers check who may run them
  */
 
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 
-import { conversionTable } from "lib/db/schema";
+import { conversionTable, partnerProgramTable } from "lib/db/schema";
 import { events as eventsProvider } from "lib/providers";
-import { parseCsv, readEtsyOrders } from "./etsyCsv";
+import { parseCsv, readEtsyOrders, toIsoDate } from "./etsyCsv";
 import { planEtsyImport } from "./importPlan";
 import {
   PartnerLedgerError,
@@ -132,6 +132,15 @@ class DryRunRollback extends Error {
   }
 }
 
+/** A row's sale date, null when it has none Etsy's way (never fails the import) */
+const saleDateOf = (row: Record<string, string>): string | null => {
+  try {
+    return row["Sale Date"] ? toIsoDate(row["Sale Date"]) : null;
+  } catch {
+    return null;
+  }
+};
+
 const readFiles = (files: string[]) => {
   if (!files.length)
     throw new PartnerLedgerError(
@@ -147,6 +156,7 @@ const readFiles = (files: string[]) => {
     );
 
   let parsedRows = 0;
+  let latestSaleDate: string | null = null;
   const orders: EtsyOrder[] = [];
 
   files.forEach((text, index) => {
@@ -154,6 +164,12 @@ const readFiles = (files: string[]) => {
       const rows = parseCsv(text);
       parsedRows += rows.length;
       orders.push(...readEtsyOrders(rows).filter((o) => o.externalOrderId));
+      // Every order counts here, coded or not: the export covers them all
+      for (const row of rows) {
+        const sale = saleDateOf(row);
+        if (sale && (!latestSaleDate || sale > latestSaleDate))
+          latestSaleDate = sale;
+      }
     } catch (err) {
       const reason = err instanceof Error ? err.message : "unreadable file";
       throw new PartnerLedgerError(
@@ -163,7 +179,7 @@ const readFiles = (files: string[]) => {
     }
   });
 
-  return { parsedRows, orders };
+  return { parsedRows, orders, latestSaleDate };
 };
 
 /**
@@ -178,7 +194,7 @@ export const importEtsyOrders = async (
   input: EtsyImportInput,
 ): Promise<{ result: EtsyImportResult; events: CommissionEvent[] }> => {
   const { organizationId, programId } = input;
-  const { parsedRows, orders } = readFiles(input.files);
+  const { parsedRows, orders, latestSaleDate } = readFiles(input.files);
   const orderIds = [...new Set(orders.map((o) => o.externalOrderId))];
 
   try {
@@ -197,6 +213,13 @@ export const importEtsyOrders = async (
 
       const applied = await applyImportPlan(tx, plan, context);
       await recordLateUses(tx, plan.lateUses);
+      await tx
+        .update(partnerProgramTable)
+        .set({
+          lastImportAt: sql`now()`,
+          lastImportedOrderOn: sql`greatest(${partnerProgramTable.lastImportedOrderOn}, ${latestSaleDate}::date)`,
+        })
+        .where(eq(partnerProgramTable.id, programId));
       const events = [...applied.events];
       for (const partner of context.partners)
         events.push(...(await reratePartner(tx, context, partner.id)));

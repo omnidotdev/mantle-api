@@ -26,6 +26,7 @@ import createGraphqlContext from "lib/graphql/createGraphqlContext";
 import { armorPlugin, authenticationPlugin } from "lib/graphql/plugins";
 import idpWebhook from "lib/idp/idpWebhook";
 import { maintenanceMiddleware } from "lib/middleware/maintenance";
+import { startPartnerScheduler } from "lib/partners/scheduler";
 import heraldOptOutWebhook from "lib/people/heraldOptOutWebhook";
 import peopleApi from "lib/people/peopleApi";
 import printFileDownloadRoute from "lib/printFiles/downloadRoute";
@@ -130,6 +131,8 @@ app.listen({
 
 // Pull new paid orders from connected sales channels
 startOrderPoller();
+// Approve partner commissions past their hold, daily
+startPartnerScheduler();
 registerEventSchemas();
 
 // biome-ignore lint/suspicious/noConsole: startup banner
