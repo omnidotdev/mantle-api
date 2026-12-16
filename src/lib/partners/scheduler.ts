@@ -1,13 +1,15 @@
 /**
  * The Partners module's daily jobs, so the owner's only routine work is
  * importing Etsy's Orders export and recording payments: commissions past
- * their hold are approved every day, in every workspace with Partners on
+ * their hold are approved every day, in every workspace with Partners on,
+ * and each such workspace's owner gets a digest at the start of the month
  */
 
 import { sql } from "drizzle-orm";
 
 import { dbPool } from "lib/db/db";
 import { emitCommissionEvents } from "./ledger";
+import { sendOwnerDigests } from "./notify";
 import { approveCommissions } from "./payouts";
 
 import type { ChannelDb } from "lib/channels/store";
@@ -88,6 +90,7 @@ const tick = async () => {
 
   try {
     await approveDueCommissions(dbPool, day);
+    await sendOwnerDigests(dbPool, day);
     lastRunDay = day;
   } catch (err) {
     console.warn(

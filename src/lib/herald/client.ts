@@ -195,3 +195,28 @@ export const outreachAudience = async (
   );
   return { id: data.createAudience.audienceId, created: true };
 };
+
+/** One transactional email, as Herald sends it (no marketing footer) */
+export interface HeraldEmail {
+  to: string;
+  from: string;
+  replyTo?: string;
+  subject: string;
+  html: string;
+  text: string;
+}
+
+/** Send one transactional email from the workspace's Herald, returning its message id */
+export const sendEmail = async (
+  apiKey: string,
+  email: HeraldEmail,
+): Promise<string> =>
+  (
+    await graphql<{ sendMessage: { messageId: string } }>(
+      apiKey,
+      `mutation ($input: SendMessageInput!) {
+        sendMessage(input: $input) { messageId }
+      }`,
+      { input: { ...email, bodyFormat: "html" } },
+    )
+  ).sendMessage.messageId;

@@ -57,6 +57,11 @@ export const partnerProgramTable = pgTable(
      * coupon orders after it are not imported yet (kept by the import)
      */
     lastImportedOrderOn: date("last_imported_order_on", { mode: "string" }),
+    /**
+     * Day the monthly owner digest last went out (or was skipped with nothing
+     * to say) for the program's workspace, so each month sends once
+     */
+    lastDigestOn: date("last_digest_on", { mode: "string" }),
     createdAt: generateDefaultDate(),
     updatedAt: generateDefaultDate(),
   },

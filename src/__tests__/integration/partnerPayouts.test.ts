@@ -109,7 +109,7 @@ describe("partner payouts", () => {
       [ORG],
     );
     const partnerId = await one(
-      "insert into partner (organization_id, program_id, person_id, started_on, tax_form_status) values ($1, $2, $3, '2026-10-01', 'received') returning id",
+      "insert into partner (organization_id, program_id, person_id, started_on, tax_form_status, agreement_signed_on) values ($1, $2, $3, '2026-10-01', 'received', '2026-10-01') returning id",
       [ORG, programId, personId],
     );
     await ctx.pool.query(
@@ -528,6 +528,19 @@ describe("partner payouts", () => {
       await pay(partnerId, { amount: "6.20" });
       expect((await paidRows()).map((r) => r.status)).toEqual(["paid", "paid"]);
       expect(await owed(programId)).toBe("0.00");
+    });
+
+    test("is refused until they signed the partner agreement", async () => {
+      const { partnerId } = await seedOwed();
+      await ctx.pool.query(
+        "update partner set agreement_signed_on = null where id = $1",
+        [partnerId],
+      );
+
+      await expect(pay(partnerId)).rejects.toThrow(
+        "Record when they signed the partner agreement before paying",
+      );
+      expect((await ctx.pool.query("select 1 from payout")).rowCount).toBe(0);
     });
 
     test("is refused until their tax form is received", async () => {

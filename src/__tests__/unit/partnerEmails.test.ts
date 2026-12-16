@@ -1,0 +1,138 @@
+import { describe, expect, test } from "bun:test";
+
+import { formatMoney, ownerDigest, payoutStatement } from "lib/partners/emails";
+
+import type { DigestFacts, StatementFacts } from "lib/partners/emails";
+
+/**
+ * The Partners module's emails, built from plain facts: the owner's monthly
+ * digest and the partner's payment statement
+ */
+
+const quiet: DigestFacts = {
+  day: "2026-12-01",
+  currency: "USD",
+  due: [],
+  unsigned: [],
+  reviewCount: 0,
+  unimportedCouponOrders: 0,
+  lastImportedOrderOn: null,
+  couponsToTurnOff: [],
+  codesUsedAfterEnd: [],
+  taxForms: null,
+};
+
+describe("ownerDigest", () => {
+  test("is skipped when there is nothing to do", () => {
+    expect(ownerDigest(quiet, "MatterForge")).toBeNull();
+    expect(
+      ownerDigest(
+        { ...quiet, day: "2027-01-01", taxForms: { year: 2026, partners: [] } },
+        "MatterForge",
+      ),
+    ).toBeNull();
+  });
+
+  test("lists what the program needs, with what still blocks each payment", () => {
+    const email = ownerDigest(
+      {
+        ...quiet,
+        due: [
+          { name: "Jane Doe", owedCents: 6200, agreementSigned: true, taxFormReceived: true },
+          { name: "Ann", owedCents: 2500, agreementSigned: false, taxFormReceived: false },
+        ],
+        unsigned: ["Ann"],
+        reviewCount: 3,
+        unimportedCouponOrders: 1,
+        lastImportedOrderOn: "2026-11-20",
+        couponsToTurnOff: [{ code: "ANN10", partnerName: "Ann", reason: "partner_paused" }],
+        codesUsedAfterEnd: [{ code: "OLD10", orders: 2, latestOn: "2026-11-28" }],
+      },
+      "MatterForge",
+    )!;
+
+    expect(email.subject).toBe("Partner program to-do for December 2026");
+    expect(email.text).toContain("- Jane Doe: $62.00");
+    expect(email.text).toContain(
+      "- Ann: $25.00 (waiting on: signed agreement, tax form)",
+    );
+    expect(email.text).toContain("Agreements not signed yet\n- Ann");
+    expect(email.text).toContain("3 orders are held for review");
+    expect(email.text).toContain(
+      "1 order with a coupon came in after Nov 20, 2026, the last day you imported",
+    );
+    expect(email.text).toContain("- ANN10 (Ann, partner paused)");
+    expect(email.text).toContain("- OLD10: 2 orders, latest Nov 28, 2026");
+    expect(email.text).not.toContain("1099");
+    expect(email.html).toContain("<h3>Ready to pay</h3>");
+  });
+
+  test("lists 1099-NEC partners in January and escapes names in html", () => {
+    const email = ownerDigest(
+      {
+        ...quiet,
+        day: "2027-01-01",
+        taxForms: {
+          year: 2026,
+          partners: [{ name: "Tom <& Co>", paidCents: 61000 }],
+        },
+      },
+      "MatterForge",
+    )!;
+
+    expect(email.subject).toBe("Partner program to-do for January 2027");
+    expect(email.text).toContain("1099-NEC forms for 2026\n- Tom <& Co>: $610.00 paid");
+    expect(email.html).toContain("Tom &lt;&amp; Co&gt;");
+    expect(email.html).not.toContain("Tom <& Co>");
+  });
+});
+
+describe("payoutStatement", () => {
+  const facts: StatementFacts = {
+    partnerName: "Jane Doe",
+    workspaceName: "MatterForge",
+    currency: "USD",
+    paidOn: "2026-12-05",
+    amountCents: 2650,
+    method: "PayPal",
+    reference: "TX-1",
+    orders: [
+      { occurredOn: "2026-11-02", orderNumber: "1001", saleCents: 10000, rate: 0.15, commissionCents: 1500 },
+      { occurredOn: "2026-11-03", orderNumber: "1002", saleCents: 9000, rate: 0.125, commissionCents: 1125 },
+    ],
+    clawbacks: [],
+  };
+
+  test("lists the orders the payment covers", () => {
+    const email = payoutStatement(facts);
+
+    expect(email.subject).toBe("Your partner payment from MatterForge");
+    expect(email.text).toStartWith(
+      "Hi Jane Doe, MatterForge sent you $26.50 on Dec 5, 2026 (PayPal, reference TX-1).",
+    );
+    expect(email.text).toContain(
+      "- Nov 2, 2026, order 1001: $100.00 sale, 15% = $15.00",
+    );
+    expect(email.text).toContain("12.5% = $11.25");
+    expect(email.text).not.toContain("Refunded after");
+  });
+
+  test("shows commissions taken off for refunds after an earlier payment", () => {
+    const email = payoutStatement({
+      ...facts,
+      method: null,
+      reference: null,
+      clawbacks: [{ occurredOn: "2026-10-10", orderNumber: "0990", commissionCents: 300 }],
+    });
+
+    expect(email.text).toContain("sent you $26.50 on Dec 5, 2026.");
+    expect(email.text).toContain(
+      "Refunded after an earlier payment\n- Oct 10, 2026, order 0990: -$3.00",
+    );
+  });
+});
+
+test("formatMoney writes the currency", () => {
+  expect(formatMoney(620, "USD")).toBe("$6.20");
+  expect(formatMoney(100000, "EUR")).toBe("€1,000.00");
+});

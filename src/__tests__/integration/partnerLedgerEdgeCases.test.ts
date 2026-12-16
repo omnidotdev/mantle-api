@@ -66,7 +66,7 @@ describe("partner ledger edge cases", () => {
       [ORG],
     );
     const partnerId = await one(
-      "insert into partner (organization_id, program_id, person_id, started_on, tax_form_status) values ($1, $2, $3, '2026-10-01', 'received') returning id",
+      "insert into partner (organization_id, program_id, person_id, started_on, tax_form_status, agreement_signed_on) values ($1, $2, $3, '2026-10-01', 'received', '2026-10-01') returning id",
       [ORG, programId, personId],
     );
     await ctx.pool.query(
