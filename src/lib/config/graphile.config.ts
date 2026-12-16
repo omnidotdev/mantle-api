@@ -6,6 +6,7 @@ import { PostGraphileConnectionFilterPreset } from "postgraphile-plugin-connecti
 import ApiKeysPlugin from "lib/graphql/plugins/apiKeys.plugin";
 import ApplyInvoiceCreditPlugin from "lib/graphql/plugins/applyInvoiceCredit.plugin";
 import {
+  ModuleGatePlugin,
   OrgMutationGuardPlugin,
   OrganizationScopeNestedPlugin,
   OrganizationScopePlugin,
@@ -54,6 +55,7 @@ const graphilePreset: GraphileConfig.Preset = {
     RemoveQueryNodePlugin,
     ShippingAddressGuardPlugin,
     OrgMutationGuardPlugin,
+    ModuleGatePlugin,
     PlanLimitsPlugin,
     ValidatePaymentLinkPlugin,
     CustomFieldsPlugin,
