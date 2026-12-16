@@ -122,6 +122,54 @@ const resolvePartnerConversion = EXPORTABLE(
   [],
 );
 
+type ApproveInput = {
+  organizationId: string;
+  programId: string;
+  asOf?: string | null;
+};
+
+/**
+ * Authorize, then approve a program's commissions past their hold. Owners
+ * and admins of a workspace with Partners on only. Events go out once the
+ * approvals committed
+ */
+const approvePartnerCommissions = EXPORTABLE(
+  () =>
+    async (
+      input: ApproveInput,
+      caller: Caller,
+    ): Promise<{ approvedCount: number; approvedAmount: string }> => {
+      const { GraphQLError } = await import("graphql");
+      const { dbPool } = await import("lib/db/db");
+      const { assertWorkspaceAdmin } = await import("lib/authz");
+      const { assertWorkspaceAccess } = await import(
+        "lib/graphql/workspaceAccess"
+      );
+      const { assertModuleEnabled } = await import("lib/modules");
+      const { emitCommissionEvents } = await import("lib/partners/ledger");
+      const { approveCommissions } = await import("lib/partners/payouts");
+      const { PartnerLedgerError } = await import("lib/partners/store");
+
+      assertWorkspaceAccess(caller, input.organizationId);
+      await assertWorkspaceAdmin(caller, input.organizationId);
+      await assertModuleEnabled(dbPool, input.organizationId, "partners");
+
+      try {
+        const { result, events } = await approveCommissions(dbPool, input);
+        emitCommissionEvents(events);
+
+        return result;
+      } catch (err) {
+        if (err instanceof PartnerLedgerError)
+          throw new GraphQLError(err.message, {
+            extensions: { code: err.code },
+          });
+        throw err;
+      }
+    },
+  [],
+);
+
 /**
  * Partners module mutations that write the money ledger (conversions and
  * commissions), which the generated CRUD only reads. Each is for workspace
@@ -210,6 +258,20 @@ const PartnersPlugin = makeExtendSchemaPlugin((build) => {
 				conversion: Conversion
 			}
 
+			input ApprovePartnerCommissionsInput {
+				organizationId: String!
+				programId: UUID!
+				"""Approve what is past its hold on this day (UTC); today when omitted"""
+				asOf: Date
+			}
+
+			type ApprovePartnerCommissionsPayload {
+				"""Commissions this run approved"""
+				approvedCount: Int!
+				"""Their total"""
+				approvedAmount: BigFloat!
+			}
+
 			extend type Mutation {
 				"""
 				Import Etsy Orders exports into a partner program. Orders whose
@@ -231,6 +293,17 @@ const PartnersPlugin = makeExtendSchemaPlugin((build) => {
 				resolvePartnerConversion(
 					input: ResolvePartnerConversionInput!
 				): ResolvePartnerConversionPayload
+
+				"""
+				Approve every pending commission in a program whose hold has ended,
+				in sale order: each earns the level its partner reached by the
+				sales approved before it, and keeps that rate from then on.
+				Approving again approves nothing new. Owners and admins, with
+				Partners on.
+				"""
+				approvePartnerCommissions(
+					input: ApprovePartnerCommissionsInput!
+				): ApprovePartnerCommissionsPayload
 			}
 		`,
     plans: {
@@ -269,6 +342,23 @@ const PartnersPlugin = makeExtendSchemaPlugin((build) => {
               return object({ conversionId: $id });
             },
           [context, object, resolvePartnerConversion, sideEffect],
+        ),
+        approvePartnerCommissions: EXPORTABLE(
+          (approvePartnerCommissions, context, object, sideEffect) =>
+            (_: unknown, fieldArgs: { getRaw: (name: string) => Step }) => {
+              const $caller = object({
+                observer: context().get("observer"),
+                organizationIds: context().get("organizationIds"),
+                organizations: context().get("organizations"),
+              }) as Step<Caller>;
+
+              return sideEffect(
+                [fieldArgs.getRaw("input"), $caller],
+                ([input, caller]) =>
+                  approvePartnerCommissions(input as ApproveInput, caller),
+              );
+            },
+          [approvePartnerCommissions, context, object, sideEffect],
         ),
       },
       ResolvePartnerConversionPayload: {

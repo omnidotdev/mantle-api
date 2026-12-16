@@ -11909,6 +11909,20 @@ type Mutation {
     """
     input: ResolvePartnerConversionInput!
   ): ResolvePartnerConversionPayload
+
+  """
+  Approve every pending commission in a program whose hold has ended,
+  in sale order: each earns the level its partner reached by the
+  sales approved before it, and keeps that rate from then on.
+  Approving again approves nothing new. Owners and admins, with
+  Partners on.
+  """
+  approvePartnerCommissions(
+    """
+    The exclusive input argument for this mutation. An object type, make sure to see documentation for this object’s fields.
+    """
+    input: ApprovePartnerCommissionsInput!
+  ): ApprovePartnerCommissionsPayload
 }
 
 input ImportEtsyPartnerOrdersInput {
@@ -11999,4 +12013,20 @@ input ResolvePartnerConversionInput {
 type ResolvePartnerConversionPayload {
   """The conversion after the decision"""
   conversion: Conversion
+}
+
+input ApprovePartnerCommissionsInput {
+  organizationId: String!
+  programId: UUID!
+
+  """Approve what is past its hold on this day (UTC); today when omitted"""
+  asOf: Date
+}
+
+type ApprovePartnerCommissionsPayload {
+  """Commissions this run approved"""
+  approvedCount: Int!
+
+  """Their total"""
+  approvedAmount: BigFloat!
 }
