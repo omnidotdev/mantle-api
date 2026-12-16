@@ -63,6 +63,8 @@ const CASES: TableCase[] = [
   { table: "commission_rule", collection: "commissionRules", single: "commissionRule", type: "CommissionRule", column: "kind", field: "kind" },
   { table: "partner", collection: "partners", single: "partner", type: "Partner", column: "notes", field: "notes" },
   { table: "referral_code", collection: "referralCodes", single: "referralCode", type: "ReferralCode", column: "channel", field: "channel" },
+  { table: "conversion", collection: "conversions", single: "conversion", type: "Conversion", column: "note", field: "note" },
+  { table: "commission", collection: "commissions", single: "commission", type: "Commission", column: "note", field: "note" },
 ];
 
 /** Seed one row of every table into `org`, returning each row's id by table */
@@ -104,6 +106,14 @@ const seedWorkspace = async (
   const partner = await one(
     "insert into partner (organization_id, program_id, person_id, notes) values ($1, $2, $3, 'seed') returning id",
     [org, partnerProgram, person],
+  );
+  const referralCode = await one(
+    "insert into referral_code (organization_id, partner_id, code) values ($1, $2, 'SEED') returning id",
+    [org, partner],
+  );
+  const conversion = await one(
+    "insert into conversion (organization_id, program_id, partner_id, referral_code_id, code, external_order_id, occurred_on, base_amount, currency, state, note) values ($1, $2, $3, $4, 'SEED', $5, '2026-11-01', 27, 'USD', 'counted', 'seed') returning id",
+    [org, partnerProgram, partner, referralCode, `order-${org}`],
   );
   const channelOrder = await one(
     "insert into channel_order (organization_id, provider, external_id, status, placed_at, shipping_address) values ($1, 'etsy', $2, 'paid', now(), '{\"name\":\"Seed\"}') returning id",
@@ -192,9 +202,11 @@ const seedWorkspace = async (
       "insert into commission_rule (organization_id, program_id, rate) values ($1, $2, 0.15) returning id",
       [org, partnerProgram],
     ),
-    referral_code: await one(
-      "insert into referral_code (organization_id, partner_id, code) values ($1, $2, 'SEED') returning id",
-      [org, partner],
+    referral_code: referralCode,
+    conversion,
+    commission: await one(
+      "insert into commission (organization_id, conversion_id, partner_id, amount, rate, currency, hold_until, note) values ($1, $2, $3, 4.05, 0.15, 'USD', '2026-12-01', 'seed') returning id",
+      [org, conversion, partner],
     ),
     quote_line_item: await one(
       "insert into quote_line_item (quote_id, description, quantity, unit_price, amount) values ($1, 'seed', 1, 1, 1) returning id",
