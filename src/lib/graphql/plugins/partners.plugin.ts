@@ -18,6 +18,13 @@ type ImportInput = {
   dryRun: boolean;
 };
 
+type ResolveInput = {
+  conversionId: string;
+  decision: "COUNT" | "EXCLUDE";
+  baseAmount?: string | null;
+  note?: string | null;
+};
+
 /**
  * Authorize, then import Etsy Orders exports into a program. Owners and
  * admins of a workspace with Partners on only. Commission events go out once
@@ -59,13 +66,74 @@ const importEtsyPartnerOrders = EXPORTABLE(
 );
 
 /**
+ * Authorize, then record a human's decision on a conversion, returning its
+ * id. Owners and admins of the conversion's workspace with Partners on only;
+ * anyone else learns nothing about whether it exists
+ */
+const resolvePartnerConversion = EXPORTABLE(
+  () =>
+    async (input: ResolveInput, caller: Caller): Promise<string> => {
+      const { GraphQLError } = await import("graphql");
+      const { dbPool } = await import("lib/db/db");
+      const { assertWorkspaceAdmin } = await import("lib/authz");
+      const { assertWorkspaceAccess } = await import(
+        "lib/graphql/workspaceAccess"
+      );
+      const { assertModuleEnabled } = await import("lib/modules");
+      const {
+        conversionOrganization,
+        emitCommissionEvents,
+        resolveConversion,
+      } = await import("lib/partners/ledger");
+      const { PartnerLedgerError } = await import("lib/partners/store");
+
+      if (!caller.observer) assertWorkspaceAccess(caller, null);
+
+      const organizationId = await conversionOrganization(
+        dbPool,
+        input.conversionId,
+      );
+      if (!organizationId) {
+        assertWorkspaceAccess(caller, null);
+        throw new GraphQLError("Conversion not found", {
+          extensions: { code: "NOT_FOUND" },
+        });
+      }
+      assertWorkspaceAccess(caller, organizationId);
+      await assertWorkspaceAdmin(caller, organizationId);
+      await assertModuleEnabled(dbPool, organizationId, "partners");
+
+      try {
+        const events = await resolveConversion(dbPool, organizationId, {
+          ...input,
+          decidedBy: caller.observer?.id ?? null,
+        });
+        emitCommissionEvents(events);
+
+        return input.conversionId;
+      } catch (err) {
+        if (err instanceof PartnerLedgerError)
+          throw new GraphQLError(err.message, {
+            extensions: { code: err.code },
+          });
+        throw err;
+      }
+    },
+  [],
+);
+
+/**
  * Partners module mutations that write the money ledger (conversions and
  * commissions), which the generated CRUD only reads. Each is for workspace
  * owners and admins with Partners on, and runs under the workspace's partner
  * ledger lock (lib/partners/store)
  */
-const PartnersPlugin = makeExtendSchemaPlugin(() => ({
-  typeDefs: gql`
+const PartnersPlugin = makeExtendSchemaPlugin((build) => {
+  const conversions = build.input.pgRegistry.pgResources.conversion;
+  if (!conversions) throw new Error("conversion resource not found");
+
+  return {
+    typeDefs: gql`
 			input ImportEtsyPartnerOrdersInput {
 				organizationId: String!
 				programId: UUID!
@@ -124,6 +192,24 @@ const PartnersPlugin = makeExtendSchemaPlugin(() => ({
 				missingCommissionRule: Boolean!
 			}
 
+			enum PartnerConversionDecision {
+				COUNT
+				EXCLUDE
+			}
+
+			input ResolvePartnerConversionInput {
+				conversionId: UUID!
+				decision: PartnerConversionDecision!
+				"""Corrected base for COUNT, required for an order in another currency"""
+				baseAmount: BigFloat
+				note: String
+			}
+
+			type ResolvePartnerConversionPayload {
+				"""The conversion after the decision"""
+				conversion: Conversion
+			}
+
 			extend type Mutation {
 				"""
 				Import Etsy Orders exports into a partner program. Orders whose
@@ -135,29 +221,65 @@ const PartnersPlugin = makeExtendSchemaPlugin(() => ({
 				importEtsyPartnerOrders(
 					input: ImportEtsyPartnerOrdersInput!
 				): ImportEtsyPartnerOrdersPayload
+
+				"""
+				Count or exclude a conversion, usually one held for review. Counting
+				may correct its base. Excluding reverses its commission. Deciding
+				the same way again changes nothing. Owners and admins, with Partners
+				on.
+				"""
+				resolvePartnerConversion(
+					input: ResolvePartnerConversionInput!
+				): ResolvePartnerConversionPayload
 			}
 		`,
-  plans: {
-    Mutation: {
-      importEtsyPartnerOrders: EXPORTABLE(
-        (context, importEtsyPartnerOrders, object, sideEffect) =>
-          (_: unknown, fieldArgs: { getRaw: (name: string) => Step }) => {
-            const $caller = object({
-              observer: context().get("observer"),
-              organizationIds: context().get("organizationIds"),
-              organizations: context().get("organizations"),
-            }) as Step<Caller>;
+    plans: {
+      Mutation: {
+        importEtsyPartnerOrders: EXPORTABLE(
+          (context, importEtsyPartnerOrders, object, sideEffect) =>
+            (_: unknown, fieldArgs: { getRaw: (name: string) => Step }) => {
+              const $caller = object({
+                observer: context().get("observer"),
+                organizationIds: context().get("organizationIds"),
+                organizations: context().get("organizations"),
+              }) as Step<Caller>;
 
-            return sideEffect(
-              [fieldArgs.getRaw("input"), $caller],
-              ([input, caller]) =>
-                importEtsyPartnerOrders(input as ImportInput, caller),
-            );
-          },
-        [context, importEtsyPartnerOrders, object, sideEffect],
-      ),
+              return sideEffect(
+                [fieldArgs.getRaw("input"), $caller],
+                ([input, caller]) =>
+                  importEtsyPartnerOrders(input as ImportInput, caller),
+              );
+            },
+          [context, importEtsyPartnerOrders, object, sideEffect],
+        ),
+        resolvePartnerConversion: EXPORTABLE(
+          (context, object, resolvePartnerConversion, sideEffect) =>
+            (_: unknown, fieldArgs: { getRaw: (name: string) => Step }) => {
+              const $caller = object({
+                observer: context().get("observer"),
+                organizationIds: context().get("organizationIds"),
+                organizations: context().get("organizations"),
+              }) as Step<Caller>;
+              const $id = sideEffect(
+                [fieldArgs.getRaw("input"), $caller],
+                ([input, caller]) =>
+                  resolvePartnerConversion(input as ResolveInput, caller),
+              );
+
+              return object({ conversionId: $id });
+            },
+          [context, object, resolvePartnerConversion, sideEffect],
+        ),
+      },
+      ResolvePartnerConversionPayload: {
+        conversion: EXPORTABLE(
+          (conversions) => ($payload: { get: (key: string) => Step }) =>
+            conversions.get({ id: $payload.get("conversionId") }),
+          [conversions],
+        ),
+      },
     },
-  },
-}));
+  };
+});
 
 export default PartnersPlugin;

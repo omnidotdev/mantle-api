@@ -207,6 +207,19 @@ interface ResolveInput {
   decidedBy: string | null;
 }
 
+/** The workspace a conversion belongs to, or null when there is none */
+export const conversionOrganization = async (
+  db: ChannelDb,
+  conversionId: string,
+): Promise<string | null> => {
+  const [row] = await db
+    .select({ organizationId: conversionTable.organizationId })
+    .from(conversionTable)
+    .where(eq(conversionTable.id, conversionId));
+
+  return row?.organizationId ?? null;
+};
+
 const parseBase = (value: string | null | undefined): number | null => {
   if (value === null || value === undefined || value === "") return null;
   if (!/^\d{1,10}(\.\d{1,2})?$/.test(value.trim()))
@@ -219,8 +232,9 @@ const parseBase = (value: string | null | undefined): number | null => {
 };
 
 /**
- * A human's decision on a conversion. EXCLUDE stops it counting and reverses
- * its commission (a paid one too, which lowers what is owed). COUNT counts it,
+ * A human's decision on a conversion. EXCLUDE stops it counting, reverses
+ * its commission (a paid one too, which lowers what is owed) and re-rates the
+ * partner's pending commissions. COUNT counts it,
  * optionally with a corrected base, reopens a reversed commission that was
  * never paid, and re-rates the partner. Deciding the same way again changes
  * nothing
@@ -265,7 +279,7 @@ export const resolveConversion = (
         })
         .where(eq(conversionTable.id, conversion.id));
 
-      return reverseCommission(
+      const reversed = await reverseCommission(
         tx,
         conversion.id,
         conversion.reviewReason
@@ -273,6 +287,16 @@ export const resolveConversion = (
           : "other",
         ["pending", "approved", "paid"],
       );
+      const context = await loadProgramContext(
+        tx,
+        organizationId,
+        conversion.programId,
+      );
+
+      return [
+        ...reversed,
+        ...(await reratePartner(tx, context, conversion.partnerId)),
+      ];
     }
 
     const context = await loadProgramContext(

@@ -11610,6 +11610,19 @@ type Mutation {
     """
     input: ImportEtsyPartnerOrdersInput!
   ): ImportEtsyPartnerOrdersPayload
+
+  """
+  Count or exclude a conversion, usually one held for review. Counting
+  may correct its base. Excluding reverses its commission. Deciding
+  the same way again changes nothing. Owners and admins, with Partners
+  on.
+  """
+  resolvePartnerConversion(
+    """
+    The exclusive input argument for this mutation. An object type, make sure to see documentation for this object’s fields.
+    """
+    input: ResolvePartnerConversionInput!
+  ): ResolvePartnerConversionPayload
 }
 
 input ImportEtsyPartnerOrdersInput {
@@ -11681,4 +11694,23 @@ type ImportEtsyPartnerOrdersPayload {
   nothing until a rule is added and the orders are imported again
   """
   missingCommissionRule: Boolean!
+}
+
+enum PartnerConversionDecision {
+  COUNT
+  EXCLUDE
+}
+
+input ResolvePartnerConversionInput {
+  conversionId: UUID!
+  decision: PartnerConversionDecision!
+
+  """Corrected base for COUNT, required for an order in another currency"""
+  baseAmount: BigFloat
+  note: String
+}
+
+type ResolvePartnerConversionPayload {
+  """The conversion after the decision"""
+  conversion: Conversion
 }

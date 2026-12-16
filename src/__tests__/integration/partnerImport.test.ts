@@ -294,4 +294,166 @@ describe("importEtsyPartnerOrders", () => {
     expect(stored).not.toContain('"b1"');
     expect(served).not.toContain('"b1"');
   });
+
+  describe("resolvePartnerConversion", () => {
+    const RESOLVE = /* GraphQL */ `
+      mutation ($input: ResolvePartnerConversionInput!) {
+        resolvePartnerConversion(input: $input) {
+          conversion { rowId state baseAmount decidedBy decidedAt note }
+        }
+      }
+    `;
+
+    type Resolved = {
+      resolvePartnerConversion: {
+        conversion: {
+          rowId: string;
+          state: string;
+          baseAmount: string;
+          decidedBy: string | null;
+          decidedAt: string | null;
+          note: string | null;
+        } | null;
+      };
+    };
+
+    const conversionId = async (externalOrderId: string) =>
+      (
+        await ctx.pool.query<{ id: string }>(
+          "select id from conversion where external_order_id = $1",
+          [externalOrderId],
+        )
+      ).rows[0]!.id;
+
+    const commissionOf = async (externalOrderId: string) =>
+      (
+        await ctx.pool.query(
+          `select c.status, c.rate, c.amount, c.reversal_reason
+             from commission c join conversion v on v.id = c.conversion_id
+            where v.external_order_id = $1`,
+          [externalOrderId],
+        )
+      ).rows[0];
+
+    const resolve = async (
+      externalOrderId: string,
+      values: Record<string, unknown>,
+      client = asOwner(),
+    ) =>
+      client.execute<Resolved>(RESOLVE, {
+        input: { conversionId: await conversionId(externalOrderId), ...values },
+      });
+
+    test("EXCLUDE reverses the commission and the sale stops counting toward levels", async () => {
+      const { programId } = await seed();
+      await ctx.pool.query(
+        "update commission_rule set rate = null, levels = $1",
+        [JSON.stringify([{ from: 0, rate: 0.1 }, { from: 20, rate: 0.15 }])],
+      );
+      await importOrders(programId);
+      // 1001 ($27) cleared its hold, so 1002 earns the next level
+      await ctx.pool.query(
+        `update commission set status = 'approved', approved_at = now()
+          where conversion_id = (select id from conversion where external_order_id = '1001')`,
+      );
+      await importOrders(programId);
+      expect(await commissionOf("1002")).toMatchObject({ rate: "0.1500" });
+
+      const result = await resolve("1001", { decision: "EXCLUDE", note: "Returned" });
+      expect(result.errors).toBeUndefined();
+      expect(result.data?.resolvePartnerConversion.conversion).toMatchObject({
+        state: "excluded",
+        decidedBy: owner.id,
+        note: "Returned",
+      });
+      expect(await commissionOf("1001")).toMatchObject({
+        status: "reversed",
+        reversal_reason: "other",
+      });
+      expect(await commissionOf("1002")).toMatchObject({
+        rate: "0.1000",
+        amount: "4.50",
+      });
+    });
+
+    test("COUNT with a base amount corrects the base and earns commission; repeating it changes nothing", async () => {
+      const { programId } = await seed();
+      await importOrders(programId);
+
+      const result = await resolve("1003", {
+        decision: "COUNT",
+        baseAmount: "10.00",
+      });
+      expect(result.errors).toBeUndefined();
+      const resolved = result.data?.resolvePartnerConversion.conversion;
+      expect(resolved).toMatchObject({
+        state: "counted",
+        baseAmount: "10.00",
+        decidedBy: owner.id,
+      });
+      expect(resolved?.decidedAt).toBeTruthy();
+      expect(await commissionOf("1003")).toMatchObject({
+        status: "pending",
+        rate: "0.1500",
+        amount: "1.50",
+      });
+
+      const again = await resolve("1003", {
+        decision: "COUNT",
+        baseAmount: "10.00",
+      });
+      expect(again.data?.resolvePartnerConversion.conversion?.decidedAt).toBe(
+        resolved?.decidedAt,
+      );
+
+      // The decision stands when the same export is imported again
+      const reimport = await importOrders(programId);
+      expect(
+        reimport.data?.importEtsyPartnerOrders.unchangedConversions,
+      ).toBe(4);
+      expect(await commissionOf("1003")).toMatchObject({ amount: "1.50" });
+    });
+
+    test("an unreadable base amount is refused in plain words", async () => {
+      const { programId } = await seed();
+      await importOrders(programId);
+
+      const result = await resolve("1003", {
+        decision: "COUNT",
+        baseAmount: "-1",
+      });
+      expect(code(result)).toBe("INVALID_AMOUNT");
+      expect(result.errors?.[0]?.message).toBe(
+        "Enter the base amount in dollars and cents, 0 or more",
+      );
+    });
+
+    test("a member, another workspace and a workspace with Partners off are refused", async () => {
+      const { programId } = await seed();
+      await importOrders(programId);
+
+      const asMemberResult = await resolve(
+        "1003",
+        { decision: "COUNT" },
+        asMember(),
+      );
+      expect(asMemberResult.errors).toBeDefined();
+
+      const elsewhere = await resolve(
+        "1003",
+        { decision: "COUNT" },
+        ctx.graphqlAs(owner, ["org-elsewhere"]),
+      );
+      expect(elsewhere.errors).toBeDefined();
+
+      await setModule(ctx.db, ORG, "partners", false);
+      const off = await resolve("1003", { decision: "COUNT" });
+      expect(code(off)).toBe("MODULE_DISABLED");
+
+      const { rows } = await ctx.pool.query(
+        "select state, decided_at from conversion where external_order_id = '1003'",
+      );
+      expect(rows[0]).toEqual({ state: "review", decided_at: null });
+    });
+  });
 });
