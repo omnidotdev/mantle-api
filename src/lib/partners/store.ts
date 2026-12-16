@@ -1,0 +1,658 @@
+/**
+ * The partner ledger's reads and writes: conversions and commissions are
+ * written only here, so every write runs under one workspace lock and
+ * persists what the engine (./engine) and the import planner (./importPlan)
+ * decided
+ */
+
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
+
+import {
+  channelOrderTable,
+  commissionRuleTable,
+  commissionTable,
+  companyTable,
+  conversionTable,
+  partnerProgramTable,
+  partnerTable,
+  personTable,
+  referralCodeTable,
+} from "lib/db/schema";
+import { rateConversions } from "./engine";
+
+import type { ChannelDb } from "lib/channels/store";
+import type { ConversionFacts } from "lib/db/schema";
+import type { EngineConversion, Level } from "./engine";
+import type {
+  ExistingConversion,
+  ImportPlan,
+  ReviewReason,
+} from "./importPlan";
+
+/** A transaction on the partner ledger, holding the workspace's lock */
+export type LedgerTx = Parameters<Parameters<ChannelDb["transaction"]>[0]>[0];
+
+type ReversalReason = NonNullable<
+  (typeof commissionTable.$inferSelect)["reversalReason"]
+>;
+
+/** A refused ledger change, with a plain message and a GraphQL error code */
+export class PartnerLedgerError extends Error {
+  readonly code: string;
+
+  constructor(message: string, code: string) {
+    super(message);
+    this.name = "PartnerLedgerError";
+    this.code = code;
+  }
+}
+
+/** How a partner's commission is figured: a fixed rate, or levels */
+interface Rule {
+  fixedRate: number | null;
+  levels: Level[];
+}
+
+interface ContextPartner {
+  id: string;
+  name: string;
+  startedOn: string;
+  endedOn: string | null;
+  ownBuyerIds: string[];
+  /** Highest approved sales the partner reached (level_sales), in cents */
+  levelSalesCents: number;
+}
+
+export interface ProgramContext {
+  program: {
+    id: string;
+    organizationId: string;
+    currency: string;
+    holdDays: number;
+  };
+  /** The program's default rule; null when it has none yet */
+  defaultRule: Rule | null;
+  /** Partners' own rules in this program, by partner id */
+  partnerRules: Map<string, Rule>;
+  partners: ContextPartner[];
+  /** Active Etsy codes of the program's partners */
+  codes: { code: string; referralCodeId: string; partnerId: string }[];
+}
+
+/** A commission change to announce once the transaction commits */
+export interface CommissionEvent {
+  type: "mantle.commission.created" | "mantle.commission.reversed";
+  data: {
+    id: string;
+    organizationId: string;
+    partnerId: string;
+    conversionId: string;
+    payoutId: string | null;
+    amount: string;
+    currency: string;
+    rate: string;
+    status: string;
+    reversalReason: string | null;
+  };
+}
+
+/** How an import or a human's exclusion reverses a commission, by review reason */
+export const REVERSAL_REASON: Record<ReviewReason, ReversalReason> = {
+  adjusted: "adjusted",
+  cancelled: "refund",
+  refunded: "refund",
+  self_referral: "self_referral",
+  currency: "other",
+};
+
+/** Largest id list sent in one statement */
+const CHUNK = 1000;
+
+const chunks = <T>(items: T[]): T[][] => {
+  const out: T[][] = [];
+  for (let i = 0; i < items.length; i += CHUNK)
+    out.push(items.slice(i, i + CHUNK));
+  return out;
+};
+
+/** Numeric text from Postgres to whole cents */
+export const toCents = (amount: string | number): number =>
+  Math.round(Number(amount) * 100);
+
+/** Whole cents to numeric(12,2) text */
+export const fromCents = (cents: number): string => (cents / 100).toFixed(2);
+
+const rateText = (rate: number) => rate.toFixed(4);
+
+const DAY_MS = 86_400_000;
+
+const addDays = (isoDate: string, days: number) =>
+  new Date(Date.parse(`${isoDate}T00:00:00Z`) + days * DAY_MS)
+    .toISOString()
+    .slice(0, 10);
+
+const now = () => new Date().toISOString();
+
+const commissionEvent = (
+  type: CommissionEvent["type"],
+  row: typeof commissionTable.$inferSelect,
+): CommissionEvent => ({
+  type,
+  data: {
+    id: row.id,
+    organizationId: row.organizationId,
+    partnerId: row.partnerId,
+    conversionId: row.conversionId,
+    payoutId: null,
+    amount: row.amount,
+    currency: row.currency,
+    rate: row.rate,
+    status: row.status,
+    reversalReason: row.reversalReason ?? null,
+  },
+});
+
+/**
+ * Run `fn` in one transaction holding the workspace's partner ledger lock, so
+ * imports, decisions, approvals and payouts of one workspace never interleave
+ */
+export const withPartnersLock = <T>(
+  db: ChannelDb,
+  organizationId: string,
+  fn: (tx: LedgerTx) => Promise<T>,
+): Promise<T> =>
+  db.transaction(async (tx) => {
+    await tx.execute(
+      sql`select pg_advisory_xact_lock(hashtext(${`partners:${organizationId}`}))`,
+    );
+    return fn(tx);
+  });
+
+const toRule = (
+  row: { rate: string | null; levels: Level[] | null } | undefined,
+): Rule | null => {
+  if (!row) return null;
+  if (row.rate !== null) return { fixedRate: Number(row.rate), levels: [] };
+
+  const levels = [...(row.levels ?? [])]
+    .map((l) => ({ from: Number(l.from), rate: Number(l.rate) }))
+    .sort((a, b) => a.from - b.from);
+  const valid =
+    levels[0]?.from === 0 &&
+    levels.every((l) => Number.isFinite(l.from) && l.rate > 0 && l.rate <= 1);
+
+  if (!valid)
+    throw new PartnerLedgerError(
+      "This program's commission levels must start at 0 and each rate must be above 0% and at most 100%",
+      "INVALID_COMMISSION_RULE",
+    );
+
+  return { fixedRate: null, levels };
+};
+
+/**
+ * A program with everything an import needs: its default rule, its partners'
+ * own rules, its partners and their active codes. A partner's rule counts only
+ * when it belongs to the partner's own program
+ */
+export const loadProgramContext = async (
+  tx: LedgerTx,
+  organizationId: string,
+  programId: string,
+): Promise<ProgramContext> => {
+  const [program] = await tx
+    .select()
+    .from(partnerProgramTable)
+    .where(
+      and(
+        eq(partnerProgramTable.id, programId),
+        eq(partnerProgramTable.organizationId, organizationId),
+      ),
+    );
+
+  if (!program)
+    throw new PartnerLedgerError("Partner program not found", "NOT_FOUND");
+
+  const partners = await tx
+    .select({
+      id: partnerTable.id,
+      startedOn: partnerTable.startedOn,
+      endedOn: partnerTable.endedOn,
+      ownBuyerIds: partnerTable.ownBuyerIds,
+      levelSales: partnerTable.levelSales,
+      firstName: personTable.firstName,
+      lastName: personTable.lastName,
+      companyName: companyTable.name,
+    })
+    .from(partnerTable)
+    .leftJoin(personTable, eq(personTable.id, partnerTable.personId))
+    .leftJoin(companyTable, eq(companyTable.id, partnerTable.companyId))
+    .where(
+      and(
+        eq(partnerTable.programId, programId),
+        eq(partnerTable.organizationId, organizationId),
+      ),
+    );
+
+  const rules = await tx
+    .select()
+    .from(commissionRuleTable)
+    .where(
+      and(
+        eq(commissionRuleTable.programId, programId),
+        eq(commissionRuleTable.organizationId, organizationId),
+      ),
+    );
+
+  const partnerIds = new Set(partners.map((p) => p.id));
+  const partnerRules = new Map<string, Rule>();
+
+  for (const rule of rules) {
+    if (rule.partnerId && partnerIds.has(rule.partnerId)) {
+      const parsed = toRule(rule);
+      if (parsed) partnerRules.set(rule.partnerId, parsed);
+    }
+  }
+
+  const codes = partnerIds.size
+    ? await tx
+        .select({
+          code: referralCodeTable.code,
+          referralCodeId: referralCodeTable.id,
+          partnerId: referralCodeTable.partnerId,
+        })
+        .from(referralCodeTable)
+        .where(
+          and(
+            eq(referralCodeTable.organizationId, organizationId),
+            eq(referralCodeTable.active, true),
+            eq(referralCodeTable.channel, "etsy"),
+            inArray(referralCodeTable.partnerId, [...partnerIds]),
+          ),
+        )
+    : [];
+
+  return {
+    program: {
+      id: program.id,
+      organizationId,
+      currency: program.currency,
+      holdDays: program.holdDays,
+    },
+    defaultRule: toRule(rules.find((r) => r.partnerId === null)),
+    partnerRules,
+    partners: partners.map((p) => ({
+      id: p.id,
+      name:
+        [p.firstName, p.lastName].filter(Boolean).join(" ").trim() ||
+        p.companyName ||
+        "",
+      startedOn: p.startedOn,
+      endedOn: p.endedOn,
+      ownBuyerIds: p.ownBuyerIds,
+      levelSalesCents: toCents(p.levelSales),
+    })),
+    codes,
+  };
+};
+
+/** The rule a partner earns under: their own, else the program's default */
+const ruleFor = (context: ProgramContext, partnerId: string): Rule | null =>
+  context.partnerRules.get(partnerId) ?? context.defaultRule;
+
+/** The base Etsy reported for a conversion, from its stored facts */
+const importedBaseCents = (facts: ConversionFacts) =>
+  Math.max(0, toCents(facts.orderValue ?? 0) - toCents(facts.discount ?? 0));
+
+/** The workspace's Etsy conversions for these orders, by external order id */
+export const loadExistingConversions = async (
+  tx: LedgerTx,
+  organizationId: string,
+  externalOrderIds: string[],
+): Promise<Map<string, ExistingConversion>> => {
+  const existing = new Map<string, ExistingConversion>();
+
+  for (const ids of chunks(externalOrderIds)) {
+    const rows = await tx
+      .select({
+        id: conversionTable.id,
+        externalOrderId: conversionTable.externalOrderId,
+        partnerId: conversionTable.partnerId,
+        state: conversionTable.state,
+        facts: conversionTable.facts,
+        reviewReason: conversionTable.reviewReason,
+        decidedAt: conversionTable.decidedAt,
+        commissionStatus: commissionTable.status,
+      })
+      .from(conversionTable)
+      .leftJoin(
+        commissionTable,
+        eq(commissionTable.conversionId, conversionTable.id),
+      )
+      .where(
+        and(
+          eq(conversionTable.organizationId, organizationId),
+          eq(conversionTable.channel, "etsy"),
+          inArray(conversionTable.externalOrderId, ids),
+        ),
+      );
+
+    for (const row of rows) {
+      existing.set(row.externalOrderId, {
+        id: row.id,
+        partnerId: row.partnerId,
+        state: row.state,
+        importedBaseCents: importedBaseCents(row.facts),
+        reviewReason: row.reviewReason,
+        decidedAt: row.decidedAt,
+        commissionStatus: row.commissionStatus,
+      });
+    }
+  }
+
+  return existing;
+};
+
+/** Apply an import plan's conversion inserts and updates, returning the new conversion ids */
+export const applyImportPlan = async (
+  tx: LedgerTx,
+  plan: ImportPlan,
+  context: ProgramContext,
+): Promise<{ insertedIds: string[]; events: CommissionEvent[] }> => {
+  const { organizationId, id: programId } = context.program;
+  const insertedIds: string[] = [];
+  const events: CommissionEvent[] = [];
+
+  for (const batch of chunks(plan.inserts)) {
+    const rows = await tx
+      .insert(conversionTable)
+      .values(
+        batch.map((i) => ({
+          organizationId,
+          programId,
+          partnerId: i.partnerId,
+          referralCodeId: i.referralCodeId,
+          code: i.code,
+          channel: "etsy" as const,
+          source: "csv" as const,
+          attribution: "code" as const,
+          externalOrderId: i.externalOrderId,
+          occurredOn: i.occurredOn,
+          baseAmount: fromCents(i.baseCents),
+          currency: i.currency,
+          state: i.state,
+          reviewReason: i.reviewReason,
+          facts: i.facts,
+        })),
+      )
+      .returning({ id: conversionTable.id });
+    insertedIds.push(...rows.map((r) => r.id));
+  }
+
+  for (const u of plan.updates) {
+    await tx
+      .update(conversionTable)
+      .set({
+        state: u.state,
+        reviewReason: u.reviewReason,
+        baseAmount: fromCents(u.baseCents),
+        facts: u.facts,
+        updatedAt: now(),
+        ...(u.clearsDecision ? { decidedBy: null, decidedAt: null } : {}),
+      })
+      .where(eq(conversionTable.id, u.conversionId));
+
+    if (u.commission.action === "reverse")
+      events.push(
+        ...(await reverseCommission(tx, u.conversionId, u.commission.reason, [
+          "pending",
+          "approved",
+        ])),
+      );
+    else if (u.commission.action === "reopen")
+      events.push(...(await reopenCommission(tx, u.conversionId)));
+  }
+
+  return { insertedIds, events };
+};
+
+/** Reverse a conversion's commission when its status is one of `from` */
+export const reverseCommission = async (
+  tx: LedgerTx,
+  conversionId: string,
+  reason: ReversalReason,
+  from: ("pending" | "approved" | "paid")[],
+): Promise<CommissionEvent[]> => {
+  const rows = await tx
+    .update(commissionTable)
+    .set({
+      status: "reversed",
+      reversalReason: reason,
+      reversedAt: now(),
+      updatedAt: now(),
+    })
+    .where(
+      and(
+        eq(commissionTable.conversionId, conversionId),
+        inArray(commissionTable.status, from),
+      ),
+    )
+    .returning();
+
+  return rows.map((row) => commissionEvent("mantle.commission.reversed", row));
+};
+
+/**
+ * Reopen a conversion's reversed, never paid commission as pending; re-rating
+ * then sets its amount. A paid one stays as it is
+ */
+export const reopenCommission = async (
+  tx: LedgerTx,
+  conversionId: string,
+): Promise<CommissionEvent[]> => {
+  const rows = await tx
+    .update(commissionTable)
+    .set({
+      status: "pending",
+      reversalReason: null,
+      reversedAt: null,
+      approvedAt: null,
+      updatedAt: now(),
+    })
+    .where(
+      and(
+        eq(commissionTable.conversionId, conversionId),
+        eq(commissionTable.status, "reversed"),
+        isNull(commissionTable.paidAt),
+      ),
+    )
+    .returning();
+
+  return rows.map((row) => commissionEvent("mantle.commission.created", row));
+};
+
+/**
+ * Re-rate a partner's pending commissions with the engine and create the
+ * commission of every counted conversion that has none. Approved and paid
+ * commissions keep their rate (frozen), and the level never drops below the
+ * partner's level sales. A partner with no rule earns nothing yet
+ */
+export const reratePartner = async (
+  tx: LedgerTx,
+  context: ProgramContext,
+  partnerId: string,
+): Promise<CommissionEvent[]> => {
+  const rule = ruleFor(context, partnerId);
+  const partner = context.partners.find((p) => p.id === partnerId);
+
+  if (!rule || !partner) return [];
+
+  // Level sales may have moved since the context was loaded
+  const [levelRow] = await tx
+    .select({ levelSales: partnerTable.levelSales })
+    .from(partnerTable)
+    .where(eq(partnerTable.id, partnerId));
+
+  const rows = await tx
+    .select({
+      id: conversionTable.id,
+      externalOrderId: conversionTable.externalOrderId,
+      occurredOn: conversionTable.occurredOn,
+      baseAmount: conversionTable.baseAmount,
+      state: conversionTable.state,
+      commission: commissionTable,
+    })
+    .from(conversionTable)
+    .leftJoin(
+      commissionTable,
+      eq(commissionTable.conversionId, conversionTable.id),
+    )
+    .where(
+      and(
+        eq(conversionTable.partnerId, partnerId),
+        eq(conversionTable.organizationId, context.program.organizationId),
+      ),
+    );
+
+  const frozenRates = new Map<string, number>();
+  const input: EngineConversion[] = rows.map((row) => {
+    const status = row.commission?.status;
+    const approved = status === "approved" || status === "paid";
+
+    if (approved && row.commission)
+      frozenRates.set(row.id, Number(row.commission.rate));
+
+    return {
+      id: row.id,
+      externalOrderId: row.externalOrderId,
+      occurredOn: row.occurredOn,
+      baseCents: toCents(row.baseAmount),
+      counted: row.state === "counted",
+      approved,
+    };
+  });
+
+  const rated = rateConversions(
+    input,
+    {
+      fixedRate: rule.fixedRate,
+      frozenRates,
+      floorSalesCents: levelRow
+        ? toCents(levelRow.levelSales)
+        : partner.levelSalesCents,
+    },
+    rule.levels,
+  );
+
+  const byId = new Map(rows.map((row) => [row.id, row]));
+  const events: CommissionEvent[] = [];
+
+  for (const c of rated.conversions) {
+    const row = byId.get(c.id);
+    const amount = fromCents(c.commissionCents);
+    const rate = rateText(c.rate);
+
+    if (!row?.commission) {
+      const [created] = await tx
+        .insert(commissionTable)
+        .values({
+          organizationId: context.program.organizationId,
+          conversionId: c.id,
+          partnerId,
+          amount,
+          rate,
+          currency: context.program.currency,
+          status: "pending",
+          holdUntil: addDays(c.occurredOn, context.program.holdDays),
+        })
+        .returning();
+      if (created)
+        events.push(commissionEvent("mantle.commission.created", created));
+      continue;
+    }
+
+    const current = row.commission;
+    if (
+      current.status === "pending" &&
+      (toCents(current.amount) !== c.commissionCents ||
+        rateText(Number(current.rate)) !== rate)
+    ) {
+      await tx
+        .update(commissionTable)
+        .set({ amount, rate, updatedAt: now() })
+        .where(
+          and(
+            eq(commissionTable.id, current.id),
+            eq(commissionTable.status, "pending"),
+          ),
+        );
+    }
+  }
+
+  return events;
+};
+
+/** Synced Etsy orders (channel_order) for these receipts, by receipt id */
+export const loadSyncedOrders = async (
+  tx: LedgerTx,
+  organizationId: string,
+  receiptIds: string[],
+): Promise<Map<string, { status: string; etsyStatus: string | null }>> => {
+  const synced = new Map<
+    string,
+    { status: string; etsyStatus: string | null }
+  >();
+
+  for (const ids of chunks(receiptIds)) {
+    const rows = await tx
+      .select({
+        externalId: channelOrderTable.externalId,
+        status: channelOrderTable.status,
+        etsyStatus: sql<
+          string | null
+        >`${channelOrderTable.metadata}->>'etsyStatus'`,
+      })
+      .from(channelOrderTable)
+      .where(
+        and(
+          eq(channelOrderTable.organizationId, organizationId),
+          eq(channelOrderTable.provider, "etsy"),
+          inArray(channelOrderTable.externalId, ids),
+        ),
+      );
+
+    for (const row of rows)
+      synced.set(row.externalId, {
+        status: row.status,
+        etsyStatus: row.etsyStatus,
+      });
+  }
+
+  return synced;
+};
+
+/** Commissions of these conversions, summed per partner in cents */
+export const commissionCentsByPartner = async (
+  tx: LedgerTx,
+  conversionIds: string[],
+): Promise<Map<string, number>> => {
+  const totals = new Map<string, number>();
+
+  for (const ids of chunks(conversionIds)) {
+    const rows = await tx
+      .select({
+        partnerId: commissionTable.partnerId,
+        amount: commissionTable.amount,
+      })
+      .from(commissionTable)
+      .where(inArray(commissionTable.conversionId, ids));
+
+    for (const row of rows)
+      totals.set(
+        row.partnerId,
+        (totals.get(row.partnerId) ?? 0) + toCents(row.amount),
+      );
+  }
+
+  return totals;
+};
