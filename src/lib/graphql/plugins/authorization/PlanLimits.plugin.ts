@@ -57,6 +57,24 @@ interface LimitedCount {
   ) => Promise<number>;
   /** Remove a just-created row that pushed the count over the limit */
   undo: (query: Query, organizationId: string, rowId: string) => Promise<void>;
+  /**
+   * For a count of rows in some states: how an update brings a row back into
+   * the count (see withRejoinLimit)
+   */
+  rejoin?: Rejoin;
+}
+
+/** An update that can move a row back into a limited count */
+interface Rejoin {
+  /** The row's workspace and whether it is in the count now, or null when it does not exist */
+  current: (
+    query: Query,
+    rowId: string,
+  ) => Promise<{ organizationId: string; counted: boolean } | null>;
+  /** Whether this patch puts the row in the count */
+  joins: (patch: Record<string, unknown>) => boolean;
+  /** Take a just-updated row back out of the count */
+  revert: (query: Query, rowId: string) => Promise<void>;
 }
 
 const MONTH_START =
@@ -135,6 +153,75 @@ const MONTHLY_INVOICES: LimitedCount = {
       [organizationId],
     );
     await query("DELETE FROM invoice WHERE id = $1", [rowId]);
+  },
+};
+
+/** Partner programs: every program in the workspace counts */
+const PARTNER_PROGRAMS: LimitedCount = {
+  key: "max_partner_programs",
+  lockKey: (organizationId) => `partner_program_created:${organizationId}`,
+  count: async (query, organizationId) =>
+    (
+      await query(
+        "SELECT count(*)::int AS n FROM partner_program WHERE organization_id = $1",
+        [organizationId],
+      )
+    )[0]?.n ?? 0,
+  record: async (query, organizationId) =>
+    (
+      await query(
+        "SELECT count(*)::int AS n FROM partner_program WHERE organization_id = $1",
+        [organizationId],
+      )
+    )[0]?.n ?? 0,
+  undo: async (query, _organizationId, rowId) => {
+    await query("DELETE FROM partner_program WHERE id = $1", [rowId]);
+  },
+};
+
+/**
+ * Partners: every partner who is not removed counts, so removing one frees
+ * its slot, and bringing a removed one back (to any other status) takes a
+ * slot again
+ */
+const countPartners = async (query: Query, organizationId: string) =>
+  (
+    await query(
+      "SELECT count(*)::int AS n FROM partner WHERE organization_id = $1 AND status <> 'removed'",
+      [organizationId],
+    )
+  )[0]?.n ?? 0;
+
+const PARTNERS: LimitedCount = {
+  key: "max_partners",
+  lockKey: (organizationId) => `partner_created:${organizationId}`,
+  count: countPartners,
+  record: countPartners,
+  undo: async (query, _organizationId, rowId) => {
+    await query("DELETE FROM partner WHERE id = $1", [rowId]);
+  },
+  rejoin: {
+    current: async (query, rowId) => {
+      const row = (
+        (await query(
+          "SELECT organization_id, status FROM partner WHERE id = $1",
+          [rowId],
+        )) as readonly Record<string, unknown>[]
+      )[0];
+      return row
+        ? {
+            organizationId: String(row.organization_id),
+            counted: row.status !== "removed",
+          }
+        : null;
+    },
+    joins: (patch) =>
+      typeof patch.status === "string" && patch.status !== "removed",
+    revert: async (query, rowId) => {
+      await query("UPDATE partner SET status = 'removed' WHERE id = $1", [
+        rowId,
+      ]);
+    },
   },
 };
 
@@ -237,8 +324,8 @@ const refuse =
 
 /**
  * Wrap a create so the plan limit is checked before the write and again after
- * it. Updates never add to a count: a record's workspace cannot change
- * (OrgMutationGuardPlugin)
+ * it. Updates add to a count only by moving a row back into it (see
+ * withRejoinLimit): a record's workspace cannot change (OrgMutationGuardPlugin)
  */
 const withLimit = (limited: LimitedCount, inputPath: string[]): PlanWrapperFn =>
   EXPORTABLE(
@@ -298,12 +385,134 @@ const withLimit = (limited: LimitedCount, inputPath: string[]): PlanWrapperFn =>
   );
 
 /**
+ * Before an update: when it brings a row back into the count (a removed
+ * partner made active again), check the limit as a create would. Returns the
+ * limit for the check after the write, or null when the update adds nothing
+ * to the count or no limit applies
+ */
+const precheckRejoin = async (
+  limited: LimitedCount,
+  db: Db,
+  organizationIds: unknown,
+  input: Record<string, unknown> | null,
+): Promise<number | null> => {
+  const rejoin = limited.rejoin;
+  const patch = input?.patch as Record<string, unknown> | undefined;
+  if (!rejoin || !patch || typeof input?.rowId !== "string") return null;
+  if (!rejoin.joins(patch)) return null;
+
+  const query: Query = async (text, values) =>
+    (await db.$client.query(text, values)).rows;
+  const current = await rejoin.current(query, input.rowId);
+  if (!current || current.counted) return null;
+
+  return precheck(limited, db, organizationIds, current.organizationId);
+};
+
+/**
+ * After an update that brought a row back into the count: re-count under the
+ * same lock as creates, and take the row back out when it went over (see
+ * postcheck)
+ */
+const postcheckRejoin =
+  (limited: LimitedCount) =>
+  async (
+    pgClient: PgClient,
+    input: { rowId: unknown; organizationId: unknown; limit: unknown },
+  ): Promise<number | null> => {
+    const { rowId, organizationId, limit } = input;
+    if (
+      typeof limit !== "number" ||
+      typeof rowId !== "string" ||
+      typeof organizationId !== "string" ||
+      !limited.rejoin
+    )
+      return null;
+
+    const query: Query = async (text, values) =>
+      (await pgClient.query<Record<string, number>>({ text, values })).rows;
+    await query("SELECT pg_advisory_xact_lock(hashtext($1))", [
+      limited.lockKey(organizationId),
+    ]);
+
+    if ((await limited.count(query, organizationId)) > limit) {
+      await limited.rejoin.revert(query, rowId);
+      return limit;
+    }
+
+    return null;
+  };
+
+/**
+ * Wrap an update so a row it brings back into a limited count (a removed
+ * partner re-activated) is held to the limit, checked before and after the
+ * write like a create. Other edits are never limited
+ */
+const withRejoinLimit = (limited: LimitedCount): PlanWrapperFn =>
+  EXPORTABLE(
+    (
+      context,
+      sideEffect,
+      sideEffectWithPgClient,
+      precheckRejoin,
+      postcheckRejoin,
+      refuse,
+      limited,
+    ): PlanWrapperFn =>
+      (plan, _, fieldArgs: FieldArgs) => {
+        const $input = fieldArgs.getRaw("input");
+        const $organizationIds = context().get("organizationIds");
+        const $db = context().get("db");
+
+        const $limit = sideEffect(
+          [$input, $organizationIds, $db],
+          ([input, organizationIds, db]) =>
+            precheckRejoin(
+              limited,
+              db as Db,
+              organizationIds,
+              input as Record<string, unknown> | null,
+            ),
+        );
+
+        const $payload = plan();
+        if (!$payload) return $payload;
+        const $mutation = ($payload as unknown as PayloadStep).get("result");
+
+        const $refused = sideEffectWithPgClient(
+          $mutation.resource.executor,
+          {
+            rowId: $mutation.get("id"),
+            organizationId: $mutation.get("organization_id"),
+            limit: $limit,
+          },
+          postcheckRejoin(limited),
+        );
+        sideEffect($refused, refuse(limited));
+
+        return $payload;
+      },
+    [
+      context,
+      sideEffect,
+      sideEffectWithPgClient,
+      precheckRejoin,
+      postcheckRejoin,
+      refuse,
+      limited,
+    ],
+  );
+
+/**
  * Enforce the Mantle plan limits from Aether (see lib/entitlements) on every
  * GraphQL path that adds to a limited count:
  *
  * - `max_contacts`: creating a person
  * - `max_invoices_per_month`: creating an invoice (converting a quote into an
  *   invoice counts too; convertQuoteToInvoice checks it in its own transaction)
+ * - `max_partner_programs`: creating a partner program
+ * - `max_partners`: creating a partner, or bringing a removed partner back.
+ *   Removed partners do not count
  *
  * Limits apply to every caller, a trusted service included, so another Omni
  * product cannot add past a workspace's plan on its behalf. Limits only ever
@@ -315,6 +524,12 @@ const PlanLimitsPlugin = wrapPlans({
   Mutation: {
     createPerson: withLimit(CONTACTS, ["input", "person"]),
     createInvoice: withLimit(MONTHLY_INVOICES, ["input", "invoice"]),
+    createPartnerProgram: withLimit(PARTNER_PROGRAMS, [
+      "input",
+      "partnerProgram",
+    ]),
+    createPartner: withLimit(PARTNERS, ["input", "partner"]),
+    updatePartner: withRejoinLimit(PARTNERS),
   },
 });
 

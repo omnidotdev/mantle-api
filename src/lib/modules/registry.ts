@@ -53,7 +53,7 @@ export const MODULES = [
     id: "partners",
     label: "Partners",
     mode: "optional",
-    tables: [],
+    tables: ["partner_program", "commission_rule", "partner", "referral_code"],
     entitlementKey: "max_partner_programs",
     dependsOn: ["people"],
   },

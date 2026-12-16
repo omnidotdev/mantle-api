@@ -39,6 +39,13 @@ import { jsonPgSmartTags } from "postgraphile/utils";
  * are written only by setWorkspaceModule, which checks the caller's role, the
  * plan and each module's dependencies (`-attribute:insert -attribute:update`)
  *
+ * Partners: a partner's program, a referral code's partner and value, and a
+ * commission rule's program and partner are set once (`-update`); a code
+ * already shared with buyers is switched off and a new one added instead. A
+ * partner's level sales (`partner.level_sales`, the high-water mark of
+ * approved sales its level is figured from) are kept by the partner ledger
+ * only (`-attribute:insert -attribute:update`)
+ *
  * Channel orders and their lines are read-only (`-insert -update -delete`):
  * the order sync (lib/channels/orders) and markOrderShipped are the only
  * writes. An order's link to its channel connection is hidden (`-*`), so a
@@ -86,6 +93,7 @@ const RECIPIENT_SERVER_COLUMNS = [
 const WORKSPACE_TABLES = [
   "channel_connection",
   "channel_order",
+  "commission_rule",
   "company",
   "credit_transaction",
   "custom_field",
@@ -94,10 +102,13 @@ const WORKSPACE_TABLES = [
   "invoice",
   "listing_template",
   "organization_settings",
+  "partner",
+  "partner_program",
   "person",
   "product",
   "product_variant",
   "quote",
+  "referral_code",
   "saved_view",
   "supplier",
 ];
@@ -132,6 +143,12 @@ const HideInternalDataPlugin = jsonPgSmartTags(
         "custom_field.type": { tags: CREATE_ONLY },
         "inventory_adjustment.product_id": { tags: CREATE_ONLY },
         "inventory_adjustment.quantity_change": { tags: CREATE_ONLY },
+        "partner.program_id": { tags: CREATE_ONLY },
+        "partner.level_sales": { tags: SERVER_ONLY },
+        "referral_code.partner_id": { tags: CREATE_ONLY },
+        "referral_code.code": { tags: CREATE_ONLY },
+        "commission_rule.program_id": { tags: CREATE_ONLY },
+        "commission_rule.partner_id": { tags: CREATE_ONLY },
         ...Object.fromEntries(
           RECIPIENT_SERVER_COLUMNS.map((column) => [
             `email_recipient.${column}`,

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 
 import { EMITTING_MUTATIONS } from "lib/graphql/plugins/events/EventEmission.plugin";
+import { setModule } from "lib/modules";
 import { events } from "lib/providers";
 import { setupTestContext } from "test/setup/testContext";
 
@@ -25,10 +26,14 @@ interface Emitted {
 const pascal = (entity: string) =>
   entity.charAt(0).toUpperCase() + entity.slice(1);
 
-/** Create input for each entity (payment gets its invoice id at run time) */
+/**
+ * Create input for each entity (payment gets its invoice id, and partner its
+ * program and contact, at run time)
+ */
 const createInput = (
   entity: string,
   invoiceId: string,
+  refs: Record<string, string> = {},
 ): Record<string, unknown> =>
   ({
     company: { organizationId: ORG, name: "Acme" },
@@ -49,6 +54,12 @@ const createInput = (
     },
     payment: { invoiceId, amount: "40.00", paidAt: "2026-11-02" },
     product: { organizationId: ORG, name: "Widget", unitPrice: "9.50" },
+    partner: {
+      organizationId: ORG,
+      programId: refs.programId,
+      personId: refs.personId,
+      startedOn: "2026-12-01",
+    },
   })[entity] ?? {};
 
 /** A harmless patch for each entity */
@@ -61,6 +72,7 @@ const patch = (entity: string): Record<string, unknown> =>
     quote: { title: "Website v2" },
     payment: { reference: "wire-1" },
     product: { name: "Widget Pro" },
+    partner: { status: "paused" },
   })[entity] ?? {};
 
 describe("event emission", () => {
@@ -92,6 +104,22 @@ describe("event emission", () => {
       )
     ).rows[0]!.id;
 
+  /** A program and contact for a partner, with Partners on */
+  const seedPartnerRefs = async (): Promise<Record<string, string>> => {
+    await setModule(ctx.db, ORG, "partners", true);
+    const one = async (text: string) =>
+      (await ctx.pool.query<{ id: string }>(text, [ORG])).rows[0]!.id;
+
+    return {
+      programId: await one(
+        "insert into partner_program (organization_id, name) values ($1, 'Creators') returning id",
+      ),
+      personId: await one(
+        "insert into person (organization_id, first_name) values ($1, 'Audrey') returning id",
+      ),
+    };
+  };
+
   const run = async (query: string, variables: Record<string, unknown>) => {
     const result = await client().execute<Record<string, unknown>>(
       query,
@@ -108,13 +136,14 @@ describe("event emission", () => {
   for (const entity of entities) {
     test(`${entity}: create, update and delete each emit with the saved row`, async () => {
       const invoiceId = await seedInvoice();
+      const refs = entity === "partner" ? await seedPartnerRefs() : {};
       const type = pascal(entity);
 
       const created = await run(
         `mutation ($input: Create${type}Input!) {
            create${type}(input: $input) { ${entity} { rowId } }
          }`,
-        { input: { [entity]: createInput(entity, invoiceId) } },
+        { input: { [entity]: createInput(entity, invoiceId, refs) } },
       );
       const rowId = (
         created[`create${type}`] as Record<string, { rowId: string }>
@@ -147,6 +176,41 @@ describe("event emission", () => {
       }
     });
   }
+
+  test("a partner event carries its program, contact, status and dates", async () => {
+    const refs = await seedPartnerRefs();
+    await run(
+      `mutation ($input: CreatePartnerInput!) {
+         createPartner(input: $input) { partner { rowId } }
+       }`,
+      { input: { partner: createInput("partner", "", refs) } },
+    );
+
+    const [event] = (await emitted()).filter(
+      (e) => e.type === "mantle.partner.created",
+    );
+    expect(Object.keys(event?.data ?? {}).sort()).toEqual(
+      [
+        "id",
+        "organizationId",
+        "programId",
+        "personId",
+        "companyId",
+        "status",
+        "startedOn",
+        "endedOn",
+      ].sort(),
+    );
+    expect(event?.data).toMatchObject({
+      organizationId: ORG,
+      programId: refs.programId,
+      personId: refs.personId,
+      companyId: null,
+      status: "approved",
+      startedOn: "2026-12-01",
+      endedOn: null,
+    });
+  });
 
   test("a payment carries its amount and its invoice's workspace and currency", async () => {
     const invoiceId = await seedInvoice();

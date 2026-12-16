@@ -51,6 +51,17 @@ Mantle's modules are listed in `src/lib/modules/registry.ts`. Core modules (Peop
 
 A module is included in a plan unless its plan limit is 0 (Partners: `max_partner_programs`). With billing not configured (self-hosting), every module is available. Turning a module off refuses new writes to its data and keeps everything it already has; reads stay open. The list of modules a workspace turned on is stored in `organization_settings.enabled_modules`, which only `setWorkspaceModule` writes.
 
+### Partners
+
+The Partners module (`partners`, off until a workspace turns it on) runs a creator partner program: partners earn commission on the sales their referral codes bring.
+
+- `partnerPrograms`: a program's terms (status, currency, hold days, minimum payout, Etsy shop, buyer discount percent, agreement). Owners and admins only
+- `commissionRules`: how commission is figured, as a fixed `rate` (a fraction, `0.1500` for 15%) or `levels` (`[{ "from": 0, "rate": 0.1 }, ...]`, by approved sales in dollars). Each program has one default rule; a partner's own rule overrides it. Owners and admins only
+- `partners`: a contact (person and/or company) in a program, with status (`applied`, `approved`, `paused`, `removed`), start and end dates, payout method label, tax form status and their own buyer ids. Any member
+- `referralCodes`: a partner's codes, uppercase letters and digits (up to 20), unique in the workspace. Any member
+
+A partner's program, and a code's partner and value, are set once; switch a code off and add a new one instead. A contact who is a partner cannot be deleted. `partner.levelSales` (the highest approved sales the partner reached, which sets their level) is kept by the server only. Plan limits: `max_partner_programs` counts every program, `max_partners` counts partners who are not removed (re-activating a removed partner counts too). Creating, updating or deleting a partner emits `mantle.partner.created|updated|deleted`.
+
 ## Machine API
 
 Services that read a workspace's people (e.g. Herald resolving an audience at send time) use a workspace API key instead of a user token. A workspace owner or admin creates one with the `createApiKey` mutation, which returns the `mk_...` secret once; `revokeApiKey` refuses it from then on, and any member can list keys (never their secrets) with `apiKeys`. Keys need `API_KEY_PEPPER` set.
