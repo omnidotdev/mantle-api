@@ -78,6 +78,8 @@ export interface ProgramContext {
   partners: ContextPartner[];
   /** Active Etsy codes of the program's partners */
   codes: { code: string; referralCodeId: string; partnerId: string }[];
+  /** Active Etsy codes of partners in the workspace's other programs */
+  otherProgramCodes: Set<string>;
 }
 
 /** A commission change to announce once the transaction commits */
@@ -261,23 +263,23 @@ export const loadProgramContext = async (
     }
   }
 
-  const codes = partnerIds.size
-    ? await tx
-        .select({
-          code: referralCodeTable.code,
-          referralCodeId: referralCodeTable.id,
-          partnerId: referralCodeTable.partnerId,
-        })
-        .from(referralCodeTable)
-        .where(
-          and(
-            eq(referralCodeTable.organizationId, organizationId),
-            eq(referralCodeTable.active, true),
-            eq(referralCodeTable.channel, "etsy"),
-            inArray(referralCodeTable.partnerId, [...partnerIds]),
-          ),
-        )
-    : [];
+  // Every active Etsy code in the workspace: this program's partners' codes
+  // attribute, and other programs' are not mistaken for shop-wide promos
+  const workspaceCodes = await tx
+    .select({
+      code: referralCodeTable.code,
+      referralCodeId: referralCodeTable.id,
+      partnerId: referralCodeTable.partnerId,
+    })
+    .from(referralCodeTable)
+    .where(
+      and(
+        eq(referralCodeTable.organizationId, organizationId),
+        eq(referralCodeTable.active, true),
+        eq(referralCodeTable.channel, "etsy"),
+      ),
+    );
+  const codes = workspaceCodes.filter((c) => partnerIds.has(c.partnerId));
 
   return {
     program: {
@@ -301,6 +303,11 @@ export const loadProgramContext = async (
       levelSalesCents: toCents(p.levelSales),
     })),
     codes,
+    otherProgramCodes: new Set(
+      workspaceCodes
+        .filter((c) => !partnerIds.has(c.partnerId))
+        .map((c) => c.code.toUpperCase()),
+    ),
   };
 };
 

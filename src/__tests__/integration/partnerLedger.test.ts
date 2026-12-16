@@ -312,4 +312,31 @@ describe("partner ledger", () => {
       amount: "7.50",
     });
   });
+
+  test("another program's partner code is not reported as a shop-wide promo", async () => {
+    const { programId } = await seed();
+    const otherProgram = await one(
+      "insert into partner_program (organization_id, name) values ($1, 'Wholesale') returning id",
+      [ORG],
+    );
+    const personId = await one(
+      "insert into person (organization_id, first_name) values ($1, 'Sam') returning id",
+      [ORG],
+    );
+    const samId = await one(
+      "insert into partner (organization_id, program_id, person_id, started_on) values ($1, $2, $3, '2026-11-01') returning id",
+      [ORG, otherProgram, personId],
+    );
+    await ctx.pool.query(
+      "insert into referral_code (organization_id, partner_id, code) values ($1, $2, 'SAM5')",
+      [ORG, samId],
+    );
+
+    const { result } = await run(programId, [
+      { date: "11/02/26", id: "8001", value: 30, code: "SAM5" },
+      { date: "11/02/26", id: "8002", value: 30, code: "SPRING" },
+    ]);
+    expect(result.unmatchedCodes).toEqual([{ code: "SPRING", orders: 1 }]);
+    expect(result.newConversions).toBe(0);
+  });
 });
