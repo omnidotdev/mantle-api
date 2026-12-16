@@ -4,6 +4,7 @@ import { dbPool } from "lib/db/db";
 import {
   apiKeyTable,
   channelConnectionTable,
+  commissionRuleTable,
   companyTable,
   creditTransactionTable,
   customFieldTable,
@@ -13,10 +14,13 @@ import {
   invoiceTable,
   listingTemplateTable,
   organizationSettingsTable,
+  partnerProgramTable,
+  partnerTable,
   personTable,
   productTable,
   productVariantTable,
   quoteTable,
+  referralCodeTable,
   savedViewTable,
   supplierTable,
   usageEventTable,
@@ -30,14 +34,16 @@ type OrganizationDeletionCounts = Record<string, number>;
  * organization): its credit ledger, quotes, invoices (with their line items
  * and payments), document numbering, products (with their variants, external
  * links and inventory adjustments), listing templates, suppliers, companies and
- * people (with their memberships and external links), custom field definitions, email campaigns (with their recipients), saved views, sales channel connections (and the
+ * people (with their memberships and external links), partner programs (with
+ * their partners, referral codes and commission rules), custom field definitions, email campaigns (with their recipients), saved views, sales channel connections (and the
  * credentials they hold), API keys, its settings (including the workspace profile), its
  * plan usage ledger, and its last known plan.
  *
  * The records are the workspace's own, kept on its behalf, so they go with it.
  * One transaction, ordered so no row is left pointing at a deleted one: a
  * line item references its product without a cascade, so invoices and quotes
- * go before products, and quotes and invoices reference companies and people.
+ * go before products, and quotes and invoices reference companies and people,
+ * as partners do (without a cascade).
  * Idempotent: a workspace with nothing left is a no-op
  */
 export const deleteOrganizationData = async (
@@ -55,6 +61,10 @@ export const deleteOrganizationData = async (
       ["products", productTable],
       ["listingTemplates", listingTemplateTable],
       ["suppliers", supplierTable],
+      ["referralCodes", referralCodeTable],
+      ["commissionRules", commissionRuleTable],
+      ["partners", partnerTable],
+      ["partnerPrograms", partnerProgramTable],
       ["companies", companyTable],
       ["people", personTable],
       ["emailCampaigns", emailCampaignTable],

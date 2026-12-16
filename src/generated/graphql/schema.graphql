@@ -5663,7 +5663,6 @@ input PartnerInput {
   payoutMethod: String
   taxFormStatus: String
   ownBuyerIds: [String]
-  levelSales: BigFloat
   notes: String
   createdAt: Datetime
   updatedAt: Datetime
@@ -6400,9 +6399,6 @@ Represents an update to a `CommissionRule`. Fields that are set will be updated.
 """
 input CommissionRulePatch {
   rowId: UUID
-  organizationId: String
-  programId: UUID
-  partnerId: UUID
   kind: String
   rate: BigFloat
   levels: JSON
@@ -6995,8 +6991,6 @@ Represents an update to a `Partner`. Fields that are set will be updated.
 """
 input PartnerPatch {
   rowId: UUID
-  organizationId: String
-  programId: UUID
   personId: UUID
   companyId: UUID
   status: String
@@ -7005,7 +6999,6 @@ input PartnerPatch {
   payoutMethod: String
   taxFormStatus: String
   ownBuyerIds: [String]
-  levelSales: BigFloat
   notes: String
   createdAt: Datetime
   updatedAt: Datetime
@@ -7054,7 +7047,6 @@ Represents an update to a `PartnerProgram`. Fields that are set will be updated.
 """
 input PartnerProgramPatch {
   rowId: UUID
-  organizationId: String
   name: String
   status: String
   currency: String
@@ -7586,9 +7578,6 @@ Represents an update to a `ReferralCode`. Fields that are set will be updated.
 """
 input ReferralCodePatch {
   rowId: UUID
-  organizationId: String
-  partnerId: UUID
-  code: String
   channel: String
   active: Boolean
   createdAt: Datetime

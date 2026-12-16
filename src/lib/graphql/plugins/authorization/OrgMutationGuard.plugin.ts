@@ -20,6 +20,7 @@ export const TABLE_OWNERSHIP: Record<string, Ownership> = {
   api_key: { kind: "org" },
   channel_connection: { kind: "org" },
   channel_order: { kind: "org" },
+  commission_rule: { kind: "org" },
   company: { kind: "org" },
   credit_transaction: { kind: "org" },
   custom_field: { kind: "org" },
@@ -28,10 +29,13 @@ export const TABLE_OWNERSHIP: Record<string, Ownership> = {
   invoice: { kind: "org" },
   listing_template: { kind: "org" },
   organization_settings: { kind: "org" },
+  partner: { kind: "org" },
+  partner_program: { kind: "org" },
   person: { kind: "org" },
   product: { kind: "org" },
   product_variant: { kind: "org" },
   quote: { kind: "org" },
+  referral_code: { kind: "org" },
   saved_view: { kind: "org" },
   supplier: { kind: "org" },
   channel_order_line: {
@@ -79,15 +83,18 @@ export const TABLE_OWNERSHIP: Record<string, Ownership> = {
 
 /**
  * Tables only a workspace owner or admin may write: workspace-wide settings,
- * custom field definitions and sales channel connections. `channel_connection` reads are admin-only too
+ * custom field definitions, sales channel connections, and partner programs
+ * and commission rules (what partners are paid). `channel_connection` reads are admin-only too
  * (OrganizationScopePlugin)
  */
 const ADMIN_TABLES: ReadonlySet<string> = new Set([
   "api_key",
   "channel_connection",
+  "commission_rule",
   "custom_field",
   "document_numbering_config",
   "organization_settings",
+  "partner_program",
 ]);
 
 /**
@@ -105,8 +112,10 @@ const REFERENCES: Record<string, string> = {
   convertedInvoiceId: "invoice",
   invoiceId: "invoice",
   listingTemplateId: "listing_template",
+  partnerId: "partner",
   paymentId: "payment",
   personId: "person",
+  programId: "partner_program",
   productId: "product",
   quoteId: "quote",
   referredById: "person",
