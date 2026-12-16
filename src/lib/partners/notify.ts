@@ -12,7 +12,7 @@ import { sql } from "drizzle-orm";
 import { heraldCredentials } from "lib/emailCampaigns";
 import { sendEmail, verifiedDomains } from "lib/herald/client";
 import { codeAlerts } from "./codes";
-import { ownerDigest, payoutStatement } from "./emails";
+import { brandName, ownerDigest, payoutStatement } from "./emails";
 import { partnerImportStatus } from "./importStatus";
 import { partnerStatements } from "./payouts";
 import { toCents } from "./store";
@@ -77,8 +77,11 @@ const workspaceSender = async (
   return {
     apiKey: credentials.apiKey,
     address,
+    // The brand, not the legal entity: "MatterForge LLC" sends as "MatterForge"
     name:
-      typeof settings?.company_name === "string" ? settings.company_name : "",
+      typeof settings?.company_name === "string"
+        ? brandName(settings.company_name)
+        : "",
   };
 };
 

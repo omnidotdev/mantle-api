@@ -18,6 +18,20 @@ const escapeHtml = (value: string) =>
     .replaceAll(">", "&gt;")
     .replaceAll('"', "&quot;");
 
+/** A legal-entity suffix at the end of a company name, e.g. ", LLC" or " Inc." */
+const ENTITY_SUFFIX =
+  /[\s,]+(?:L\.?L\.?C|L\.?L\.?P|Inc|Corp|Corporation|Co|Ltd|Limited|PBC|GmbH|S\.?A|B\.?V)\.?$/i;
+
+/**
+ * The name a workspace's email goes out under: its company name without the
+ * legal-entity suffix, e.g. "MatterForge LLC" sends as "MatterForge". A name
+ * that is only a suffix is kept as is
+ */
+export const brandName = (companyName: string) => {
+  const name = companyName.trim();
+  return name.replace(ENTITY_SUFFIX, "").trim() || name;
+};
+
 /** Money for an email, e.g. $6.20 */
 export const formatMoney = (cents: number, currency: string) =>
   new Intl.NumberFormat("en-US", { style: "currency", currency }).format(
