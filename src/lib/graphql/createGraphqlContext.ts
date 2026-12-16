@@ -30,6 +30,8 @@ export interface GraphQLContext {
   organizationIds: string[];
   /** The caller's workspaces with their roles, from the JWT claims. */
   organizations: OrganizationClaim[];
+  /** A workspace API key's scopes; unset for people and services. */
+  apiKeyScopes?: string[];
 }
 
 /**

@@ -83,7 +83,7 @@ export const isDeniedByWarden = async ({
 };
 
 type RoleContext = {
-  observer?: { id?: string } | null;
+  observer?: { id?: string; apiKeyId?: string } | null;
   organizationIds?: string[];
   organizations?: OrganizationClaim[];
 };
@@ -112,6 +112,10 @@ export const assertWorkspaceAdmin = async (
   const claim = context.organizations?.find((org) => org.id === organizationId);
   if (!claim || !claim.roles.some((role) => ADMIN_ROLES.includes(role)))
     throw forbidden();
+
+  // A workspace API key is no Warden subject: a workspace admin minted it for
+  // this workspace, its scopes bound what it reaches, and revoking it ends it
+  if (context.observer.apiKeyId) return;
 
   if (
     await isDeniedByWarden({

@@ -2,10 +2,18 @@ import { createHmac, randomBytes } from "node:crypto";
 
 import { sql } from "drizzle-orm";
 
+import {
+  CATALOG_READ_SCOPE,
+  CHANNELS_READ_SCOPE,
+  ORDERS_READ_SCOPE,
+  ORDERS_WRITE_SCOPE,
+  PARTNERS_READ_SCOPE,
+} from "./graphqlAccess";
+
 import type { dbPool } from "lib/db/db";
 
 /**
- * Workspace API keys for machine readers. A key is `mk_` plus 43 random
+ * Workspace API keys for machines (Herald, a fulfillment service). A key is `mk_` plus 43 random
  * base64url characters (32 bytes), shown once when it is created. Only an
  * HMAC-SHA256 of it under the server pepper (API_KEY_PEPPER) is stored, so the
  * database alone cannot produce or confirm a key
@@ -18,8 +26,19 @@ const API_KEY_PREFIX = "mk_";
 /** Read the workspace's people (GET /v1/people) */
 export const PEOPLE_READ_SCOPE = "people:read";
 
-/** Every scope a key may be given */
-export const API_KEY_SCOPES: readonly string[] = [PEOPLE_READ_SCOPE];
+/**
+ * Every scope a key may be given. `people:read` is the REST people API; the
+ * others reach GraphQL (`Authorization: Bearer mk_...`), each limited to the
+ * surface in `graphqlAccess`
+ */
+export const API_KEY_SCOPES: readonly string[] = [
+  PEOPLE_READ_SCOPE,
+  CATALOG_READ_SCOPE,
+  CHANNELS_READ_SCOPE,
+  ORDERS_READ_SCOPE,
+  ORDERS_WRITE_SCOPE,
+  PARTNERS_READ_SCOPE,
+];
 
 const KEY_PATTERN = /^mk_[A-Za-z0-9_-]{43}$/;
 

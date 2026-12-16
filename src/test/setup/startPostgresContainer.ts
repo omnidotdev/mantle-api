@@ -6,7 +6,9 @@ const CONTAINER_LABEL = "mantle-api-test";
 // One container per test process, so concurrent runs (several worktrees, CI
 // and a local run) never share, or tear down, each other's database
 const CONTAINER_NAME = `mantle-api-test-postgres-${process.pid}`;
-const POSTGRES_IMAGE = "postgres:16-alpine";
+// Docker Hub's official image through Google's mirror: CI runners share IPs,
+// so anonymous Docker Hub pulls there hit its rate limit
+const POSTGRES_IMAGE = "mirror.gcr.io/library/postgres:16-alpine";
 const POSTGRES_USER = "test";
 const POSTGRES_PASSWORD = "test";
 const POSTGRES_DB = "mantle_api_test";

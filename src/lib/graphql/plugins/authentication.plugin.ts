@@ -2,6 +2,8 @@ import { useGenericAuth } from "@envelop/generic-auth";
 import { createOrganizationHydrator } from "@omnidotdev/providers/auth";
 import { createRemoteJWKSet, jwtVerify } from "jose";
 
+import { ApiKeysDisabledError, verifyApiKey } from "lib/apiKeys";
+import { refusedCoordinates, scopeRefusal } from "lib/apiKeys/graphqlAccess";
 import {
   OMNI_CLAIMS_ORGANIZATIONS,
   personalWorkspaceId,
@@ -10,6 +12,7 @@ import {
 } from "lib/auth/workspaceClaims";
 import { adminOrganizationIds, withHydratedRoles } from "lib/authz";
 import {
+  API_KEY_PEPPER,
   AUTH_AUDIENCE,
   AUTH_ISSUER,
   AUTH_JWKS_URL,
@@ -17,8 +20,10 @@ import {
   SERVICE_KEY,
   personalWorkspaceFallback,
 } from "lib/config/env.config";
+import { dbPool } from "lib/db/db";
 
 import type { ResolveUserFn } from "@envelop/generic-auth";
+import type { Plugin } from "graphql-yoga";
 import type { JWTPayload } from "jose";
 import type { OrganizationClaim } from "lib/authz";
 import type { GraphQLContext } from "lib/graphql/createGraphqlContext";
@@ -37,6 +42,8 @@ export interface Observer {
   id: string;
   email?: string;
   name?: string;
+  /** Set when the caller is a workspace API key rather than a person */
+  apiKeyId?: string;
 }
 
 /**
@@ -98,13 +105,63 @@ const roleHydrator = userinfoUrl
   ? createOrganizationHydrator({ userinfoUrl, logPrefix: "[auth]" })
   : null;
 
+/** Answer the request as anonymous: no workspaces, so no org-scoped rows */
+const asAnonymous = (ctx: GraphQLContext): null => {
+  ctx.organizationIds = [];
+  ctx.organizations = [];
+  ctx.apiKeyScopes = undefined;
+  ctx.pgSettings = ANONYMOUS_PG_SETTINGS;
+
+  return null;
+};
+
+/** Workspace API keys are `mk_` bearer tokens; access tokens are JWTs */
+const isApiKey = (token: string): boolean => token.startsWith("mk_");
+
+/**
+ * Authenticate a workspace API key. It acts as an admin of its own workspace
+ * only, and the scope gate below limits every operation it sends to the
+ * fields its scopes grant. An unknown or revoked key, or a server without
+ * API_KEY_PEPPER, is anonymous
+ */
+const resolveApiKey = async (
+  ctx: GraphQLContext,
+  token: string,
+): Promise<Observer | null> => {
+  let key: Awaited<ReturnType<typeof verifyApiKey>> = null;
+  try {
+    key = await verifyApiKey(dbPool, API_KEY_PEPPER, token);
+  } catch (err) {
+    if (!(err instanceof ApiKeysDisabledError)) throw err;
+  }
+  if (!key) return asAnonymous(ctx);
+
+  const workspace = toPgTextArray([key.organizationId]);
+  ctx.organizationIds = [key.organizationId];
+  ctx.organizations = [{ id: key.organizationId, roles: ["admin"] }];
+  ctx.apiKeyScopes = key.scopes;
+  ctx.pgSettings = {
+    "app.user_id": `api_key:${key.id}`,
+    "app.service_auth": "false",
+    "app.organization_ids": workspace,
+    "app.admin_organization_ids": workspace,
+  };
+
+  return { id: `api_key:${key.id}`, name: "API key", apiKeyId: key.id };
+};
+
 /**
  * Validate user session via JWKS token or service key.
  * Sets pgSettings and organizationIds on the GraphQL context
  * for SQL-level organization scoping.
  * @see https://the-guild.dev/graphql/envelop/plugins/use-generic-auth#getting-started
  */
-const resolveUser: ResolveUserFn<Observer, GraphQLContext> = async (ctx) => {
+const resolveCaller = async (
+  ctx: GraphQLContext,
+  { allowApiKeys }: { allowApiKeys: boolean },
+): Promise<Observer | null> => {
+  ctx.apiKeyScopes = undefined;
+
   // Check for service-to-service auth via x-service-key header
   const serviceKey = ctx.request.headers.get("x-service-key");
   if (serviceKey && SERVICE_KEY && serviceKey === SERVICE_KEY) {
@@ -136,6 +193,11 @@ const resolveUser: ResolveUserFn<Observer, GraphQLContext> = async (ctx) => {
   const accessToken = ctx.request.headers
     .get("authorization")
     ?.split("Bearer ")[1];
+
+  if (accessToken && isApiKey(accessToken)) {
+    // Only GraphQL enforces a key's scopes; other routes refuse keys
+    return allowApiKeys ? resolveApiKey(ctx, accessToken) : asAnonymous(ctx);
+  }
 
   if (!accessToken || !jwks) {
     // Unauthenticated: set empty org IDs (blocks all org-scoped reads)
@@ -196,6 +258,9 @@ const resolveUser: ResolveUserFn<Observer, GraphQLContext> = async (ctx) => {
   }
 };
 
+const resolveUser: ResolveUserFn<Observer, GraphQLContext> = (ctx) =>
+  resolveCaller(ctx, { allowApiKeys: true });
+
 /** Who a plain HTTP request is, authenticated exactly as GraphQL does it */
 export interface RequestCaller {
   observer: Observer | null;
@@ -205,27 +270,64 @@ export interface RequestCaller {
 
 /**
  * Authenticate a non-GraphQL route's request with the same rules as GraphQL:
- * the service key header, else a verified `Authorization: Bearer` access token
+ * the service key header, else a verified `Authorization: Bearer` access
+ * token. A workspace API key is anonymous here: its scopes are enforced on
+ * GraphQL operations only
  */
 export const authenticateRequest = async (
   request: Request,
 ): Promise<RequestCaller> => {
   const ctx = { request } as GraphQLContext;
-  const observer = (await resolveUser(ctx)) ?? null;
+  const observer = await resolveCaller(ctx, { allowApiKeys: false });
 
   return { observer, organizationIds: ctx.organizationIds ?? [] };
 };
 
 /**
+ * Refuse an API key's operation, before it runs, unless its scopes grant
+ * every field it selects (lib/apiKeys/graphqlAccess). People and services
+ * are not affected
+ */
+const apiKeyScopeGate: Plugin<GraphQLContext> = {
+  onExecute({ args, setResultAndStopExecution }) {
+    const scopes = args.contextValue.apiKeyScopes;
+    if (!scopes) return;
+    const refused = refusedCoordinates(
+      args.schema,
+      args.document,
+      scopes,
+      args.variableValues as Record<string, unknown> | null | undefined,
+    );
+    if (refused.length > 0)
+      setResultAndStopExecution({ errors: [scopeRefusal(refused)] });
+  },
+  onSubscribe({ args, setResultAndStopExecution }) {
+    if (!args.contextValue.apiKeyScopes) return;
+    setResultAndStopExecution({
+      errors: [scopeRefusal(["Subscription"])],
+    });
+  },
+};
+
+/**
  * Authentication plugin.
  * Uses "resolve-only" mode to allow unauthenticated queries.
- * Organization scoping is enforced by the OrganizationScope plugin.
+ * Organization scoping is enforced by the OrganizationScope plugin; a
+ * workspace API key is also held to its scopes by the gate, which always
+ * comes with it so a key can never run ungated.
  * @see https://the-guild.dev/graphql/envelop/plugins/use-generic-auth
  */
-const authenticationPlugin = useGenericAuth({
-  contextFieldName: "observer",
-  resolveUserFn: resolveUser,
-  mode: "resolve-only",
-});
+const authenticationPlugin: Plugin<GraphQLContext> = {
+  onPluginInit({ addPlugin }) {
+    addPlugin(
+      useGenericAuth({
+        contextFieldName: "observer",
+        resolveUserFn: resolveUser,
+        mode: "resolve-only",
+      }) as Plugin<GraphQLContext>,
+    );
+    addPlugin(apiKeyScopeGate);
+  },
+};
 
 export default authenticationPlugin;
