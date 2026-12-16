@@ -1,8 +1,9 @@
 import { EXPORTABLE } from "graphile-export";
 import { gql, makeExtendSchemaPlugin } from "graphile-utils";
-import { context, object, sideEffect } from "postgraphile/grafast";
+import { context, lambda, object, sideEffect } from "postgraphile/grafast";
 
 import type { EtsyImportResult } from "lib/partners/ledger";
+import type { PartnerStatement } from "lib/partners/payouts";
 import type { Step } from "postgraphile/grafast";
 
 type Caller = {
@@ -170,11 +171,57 @@ const approvePartnerCommissions = EXPORTABLE(
   [],
 );
 
+type StatementsArgs = {
+  organizationId: string;
+  programId: string;
+  asOf?: string | null;
+};
+
 /**
- * Partners module mutations that write the money ledger (conversions and
- * commissions), which the generated CRUD only reads. Each is for workspace
- * owners and admins with Partners on, and runs under the workspace's partner
- * ledger lock (lib/partners/store)
+ * Authorize, then read every partner's statement in a program. Any member
+ * of the workspace; it stays readable with Partners off, since turning a
+ * module off never hides its data
+ */
+const readPartnerStatements = EXPORTABLE(
+  () =>
+    async (
+      args: StatementsArgs,
+      caller: Caller,
+    ): Promise<PartnerStatement[]> => {
+      const { GraphQLError } = await import("graphql");
+      const { dbPool } = await import("lib/db/db");
+      const { assertWorkspaceAccess } = await import(
+        "lib/graphql/workspaceAccess"
+      );
+      const { partnerStatements } = await import("lib/partners/payouts");
+      const { PartnerLedgerError } = await import("lib/partners/store");
+
+      assertWorkspaceAccess(caller, args.organizationId);
+
+      try {
+        return await partnerStatements(
+          dbPool,
+          args.organizationId,
+          args.programId,
+          args.asOf,
+        );
+      } catch (err) {
+        if (err instanceof PartnerLedgerError)
+          throw new GraphQLError(err.message, {
+            extensions: { code: err.code },
+          });
+        throw err;
+      }
+    },
+  [],
+);
+
+/**
+ * Partners module mutations that write the money ledger (conversions,
+ * commissions and payouts), which the generated CRUD only reads, and the
+ * partner statements read from it. Each mutation is for workspace owners and
+ * admins with Partners on, and runs under the workspace's partner ledger lock
+ * (lib/partners/store). Statements are for any member
  */
 const PartnersPlugin = makeExtendSchemaPlugin((build) => {
   const conversions = build.input.pgRegistry.pgResources.conversion;
@@ -272,6 +319,45 @@ const PartnersPlugin = makeExtendSchemaPlugin((build) => {
 				approvedAmount: BigFloat!
 			}
 
+			type PartnerStatement {
+				partnerId: UUID!
+				partnerName: String!
+				"""Every counted sale"""
+				lifetimeSales: BigFloat!
+				"""The highest approved sales reached, which sets the partner's level"""
+				levelSales: BigFloat!
+				"""The rate the partner's next order earns, as a fraction"""
+				currentRate: BigFloat!
+				"""Approved and paid commissions"""
+				earned: BigFloat!
+				"""Payouts, not counting voided ones"""
+				paid: BigFloat!
+				"""Earned less paid; negative when a paid commission was reversed"""
+				owed: BigFloat!
+				"""Owed reaches the program's minimum payout"""
+				payNow: Boolean!
+				pendingCount: Int!
+				pendingAmount: BigFloat!
+				"""Pending commissions past their hold, waiting to be approved"""
+				dueCount: Int!
+				"""Conversions held for review"""
+				reviewCount: Int!
+				"""Counted conversions"""
+				conversionCount: Int!
+			}
+
+			extend type Query {
+				"""
+				What each partner in a program earned, was paid and is owed, as of a
+				day (UTC; today when omitted). Any member of the workspace.
+				"""
+				partnerStatements(
+					organizationId: String!
+					programId: UUID!
+					asOf: Date
+				): [PartnerStatement!]!
+			}
+
 			extend type Mutation {
 				"""
 				Import Etsy Orders exports into a partner program. Orders whose
@@ -307,6 +393,28 @@ const PartnersPlugin = makeExtendSchemaPlugin((build) => {
 			}
 		`,
     plans: {
+      Query: {
+        partnerStatements: EXPORTABLE(
+          (context, lambda, object, readPartnerStatements) =>
+            (_: unknown, fieldArgs: { getRaw: (name: string) => Step }) => {
+              const $caller = object({
+                observer: context().get("observer"),
+                organizationIds: context().get("organizationIds"),
+                organizations: context().get("organizations"),
+              }) as Step<Caller>;
+              const $args = object({
+                organizationId: fieldArgs.getRaw("organizationId"),
+                programId: fieldArgs.getRaw("programId"),
+                asOf: fieldArgs.getRaw("asOf"),
+              }) as Step<StatementsArgs>;
+
+              return lambda([$args, $caller], ([args, caller]) =>
+                readPartnerStatements(args, caller),
+              );
+            },
+          [context, lambda, object, readPartnerStatements],
+        ),
+      },
       Mutation: {
         importEtsyPartnerOrders: EXPORTABLE(
           (context, importEtsyPartnerOrders, object, sideEffect) =>

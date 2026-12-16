@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 
 import { setModule } from "lib/modules";
+import { buildStatement } from "lib/partners/engine";
+import { parseCsv, readEtsyOrders } from "lib/partners/etsyCsv";
 import { importEtsyOrders } from "lib/partners/ledger";
-import { approveCommissions } from "lib/partners/payouts";
+import { approveCommissions, partnerStatements } from "lib/partners/payouts";
 import { events } from "lib/providers";
 import { setupTestContext } from "test/setup/testContext";
 
@@ -39,6 +41,20 @@ const LEVELS = [
   { from: 0, rate: 0.1 },
   { from: 500, rate: 0.15 },
 ];
+
+/** Phase 0's conversions for JANE10 in ETSY_CSV, as the engine reads them */
+const phase0Conversions = () =>
+  readEtsyOrders(parseCsv(ETSY_CSV))
+    .filter((o) => o.code === "JANE10")
+    .map((o) => ({
+      id: o.externalOrderId,
+      externalOrderId: o.externalOrderId,
+      occurredOn: o.saleDate,
+      baseCents: o.baseCents,
+      counted: !o.adjusted,
+    }));
+
+const dollars = (cents: number) => (cents / 100).toFixed(2);
 
 const code = (result: ExecutionResult<unknown>) =>
   (result.errors?.[0] as { extensions?: { code?: string } } | undefined)
@@ -271,6 +287,137 @@ describe("partner payouts", () => {
         "mantle.commission.approved",
       ]);
       expect(JSON.stringify(sent)).not.toContain("buyer");
+    });
+  });
+
+  describe("partner statements", () => {
+    const settings = { holdDays: 30, minimumPayoutCents: 2500, levels: LEVELS };
+
+    test("equal the engine's statement for phase 0's orders", async () => {
+      const { programId, partnerId } = await seed({ levels: LEVELS });
+      await importFiles(programId, [ETSY_CSV]);
+      await ctx.pool.query(
+        "insert into payout (organization_id, partner_id, amount, currency, paid_on) values ($1, $2, 1.00, 'USD', '2026-12-08')",
+        [ORG, partnerId],
+      );
+      // A voided payout does not count
+      await ctx.pool.query(
+        "insert into payout (organization_id, partner_id, amount, currency, paid_on, voided_at) values ($1, $2, 5.00, 'USD', '2026-12-08', now())",
+        [ORG, partnerId],
+      );
+
+      for (const asOf of ["2026-12-07", "2027-01-15"]) {
+        await approve(programId, asOf);
+        const expected = buildStatement(
+          phase0Conversions(),
+          {},
+          [100],
+          settings,
+          asOf,
+        );
+
+        const [statement] = await partnerStatements(ctx.db, ORG, programId, asOf);
+        expect(statement).toEqual({
+          partnerId,
+          partnerName: "Jane Doe",
+          lifetimeSales: dollars(expected.lifetimeSalesCents),
+          levelSales: dollars(expected.levelSalesCents),
+          currentRate: expected.currentRate.toFixed(4),
+          earned: dollars(expected.earnedCents),
+          paid: dollars(expected.paidCents),
+          owed: dollars(expected.owedCents),
+          payNow: expected.payNow,
+          pendingCount: expected.pending.length,
+          pendingAmount: dollars(
+            expected.pending.reduce((sum, p) => sum + p.commissionCents, 0),
+          ),
+          dueCount: 0,
+          reviewCount: expected.review.length,
+          conversionCount: expected.eligible.length + expected.pending.length,
+        });
+      }
+
+      const [last] = await partnerStatements(ctx.db, ORG, programId, "2027-01-15");
+      expect(last).toMatchObject({
+        earned: "7.20",
+        paid: "1.00",
+        owed: "6.20",
+        payNow: false,
+        pendingCount: 0,
+        reviewCount: 1,
+        conversionCount: 2,
+      });
+    });
+
+    test("count what is past its hold but not approved yet as due", async () => {
+      const { programId } = await seed();
+      await importFiles(programId, [ETSY_CSV]);
+
+      const [statement] = await partnerStatements(ctx.db, ORG, programId, "2027-01-15");
+      expect(statement).toMatchObject({
+        earned: "0.00",
+        pendingCount: 2,
+        pendingAmount: "10.80",
+        dueCount: 2,
+        lifetimeSales: "72.00",
+        levelSales: "0.00",
+        currentRate: "0.1500",
+      });
+    });
+
+    test("keep the level reached after an approved sale is reversed", async () => {
+      const { programId, partnerId } = await seed({ levels: LEVELS });
+      await importRows(programId, [{ date: "11/01/26", id: "a", value: 600 }]);
+      await approve(programId, "2026-12-07");
+      // Refunded after approval
+      await importRows(programId, [
+        { date: "11/01/26", id: "a", value: 600, adjusted: 0 },
+      ]);
+
+      const [statement] = await partnerStatements(ctx.db, ORG, programId, "2026-12-08");
+      expect(statement).toMatchObject({
+        lifetimeSales: "0.00",
+        levelSales: "600.00",
+        currentRate: "0.1500",
+        earned: "0.00",
+        reviewCount: 1,
+      });
+      expect(await levelSales(partnerId)).toBe("600.00");
+    });
+
+    test("any member reads them through GraphQL, with Partners off too", async () => {
+      const { programId } = await seed();
+      await importFiles(programId, [ETSY_CSV]);
+      await approve(programId, "2027-01-15");
+      await setModule(ctx.db, ORG, "partners", false);
+
+      const STATEMENTS = /* GraphQL */ `
+        query ($organizationId: String!, $programId: UUID!, $asOf: Date) {
+          partnerStatements(organizationId: $organizationId, programId: $programId, asOf: $asOf) {
+            partnerName earned owed payNow currentRate
+          }
+        }
+      `;
+      const variables = { organizationId: ORG, programId, asOf: "2027-01-15" };
+
+      const result = await asMember().execute(STATEMENTS, variables);
+      expect(result.errors).toBeUndefined();
+      expect(result.data).toEqual({
+        partnerStatements: [
+          {
+            partnerName: "Jane Doe",
+            earned: "10.80",
+            owed: "10.80",
+            payNow: false,
+            currentRate: "0.1500",
+          },
+        ],
+      });
+
+      const outsider = await ctx
+        .graphqlAs({ id: "user-outsider", name: "Outsider" }, ["org-other"])
+        .execute(STATEMENTS, variables);
+      expect(code(outsider)).toBe("FORBIDDEN");
     });
   });
 });

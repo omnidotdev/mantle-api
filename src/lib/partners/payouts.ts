@@ -1,14 +1,15 @@
 /**
  * Partner ledger operations after a sale is attributed: approving
- * commissions once their hold ends. Each runs in one transaction under the
+ * commissions once their hold ends, and statements of what each partner
+ * earned, was paid and is owed. Each runs in one transaction under the
  * workspace's partner lock (./store), and returns the commission events to
  * emit once it commits. Callers check who may run them
  */
 
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 
-import { commissionTable, partnerTable } from "lib/db/schema";
-import { isDue, rateConversions } from "./engine";
+import { commissionTable, partnerTable, payoutTable } from "lib/db/schema";
+import { buildStatement, isDue, rateConversions } from "./engine";
 import {
   PartnerLedgerError,
   commissionEvent,
@@ -181,5 +182,128 @@ export const approveCommissions = (
       },
       events,
     };
+  });
+};
+
+/** What a partner earned, was paid and is owed, in dollars */
+export interface PartnerStatement {
+  partnerId: string;
+  partnerName: string;
+  /** Every counted sale */
+  lifetimeSales: string;
+  /** The highest approved sales reached, which sets the level */
+  levelSales: string;
+  /** The rate the partner's next order earns, as a fraction */
+  currentRate: string;
+  /** Approved and paid commissions */
+  earned: string;
+  /** Payouts, not counting voided ones */
+  paid: string;
+  /** Earned less paid; negative when a paid commission was reversed */
+  owed: string;
+  /** Owed reaches the program's minimum payout */
+  payNow: boolean;
+  pendingCount: number;
+  pendingAmount: string;
+  /** Pending commissions past their hold, waiting to be approved */
+  dueCount: number;
+  reviewCount: number;
+  /** Counted conversions */
+  conversionCount: number;
+}
+
+/**
+ * One partner's statement as of a day, from the engine (./engine) over the
+ * ledger: a commission is approved when its status is approved or paid, and
+ * the partner's level sales are the floor of their level. Excluded
+ * conversions are left out. A partner with no commission rule earns nothing
+ */
+const statementFor = async (
+  tx: LedgerTx,
+  context: ProgramContext,
+  partner: ProgramContext["partners"][number],
+  asOf: string,
+) => {
+  const rule = ruleFor(context, partner.id);
+  const { rows, input, frozenRates, levelSalesCents } = await loadPartnerLedger(
+    tx,
+    context.program.organizationId,
+    partner.id,
+  );
+  const excluded = new Set(
+    rows.filter((row) => row.state === "excluded").map((row) => row.id),
+  );
+
+  const payouts = await tx
+    .select({ amount: payoutTable.amount })
+    .from(payoutTable)
+    .where(
+      and(eq(payoutTable.partnerId, partner.id), isNull(payoutTable.voidedAt)),
+    );
+
+  const statement = buildStatement(
+    input.filter((c) => !excluded.has(c.id)),
+    {
+      fixedRate: rule ? rule.fixedRate : 0,
+      frozenRates,
+      floorSalesCents: levelSalesCents ?? partner.levelSalesCents,
+    },
+    payouts.map((p) => toCents(p.amount)),
+    {
+      holdDays: context.program.holdDays,
+      minimumPayoutCents: context.program.minimumPayoutCents,
+      levels: rule?.levels ?? [],
+    },
+    asOf,
+  );
+
+  const summary: PartnerStatement = {
+    partnerId: partner.id,
+    partnerName: partner.name,
+    lifetimeSales: fromCents(statement.lifetimeSalesCents),
+    levelSales: fromCents(statement.levelSalesCents),
+    currentRate: rateText(statement.currentRate),
+    earned: fromCents(statement.earnedCents),
+    paid: fromCents(statement.paidCents),
+    owed: fromCents(statement.owedCents),
+    payNow: statement.payNow,
+    pendingCount: statement.pending.length,
+    pendingAmount: fromCents(
+      statement.pending.reduce((sum, c) => sum + c.commissionCents, 0),
+    ),
+    dueCount: statement.pending.filter((c) =>
+      isDue(c.occurredOn, asOf, context.program.holdDays),
+    ).length,
+    reviewCount: statement.review.length,
+    conversionCount: statement.eligible.length + statement.pending.length,
+  };
+
+  return { summary, owedCents: statement.owedCents };
+};
+
+/**
+ * Every partner's statement in a program as of a day (today when omitted),
+ * by partner name. Reads only, so it needs no lock
+ */
+export const partnerStatements = (
+  db: ChannelDb,
+  organizationId: string,
+  programId: string,
+  asOf?: string | null,
+): Promise<PartnerStatement[]> => {
+  const day = parseDay(asOf, "statement date");
+
+  return db.transaction(async (tx) => {
+    const context = await loadProgramContext(tx, organizationId, programId);
+    const statements: PartnerStatement[] = [];
+
+    for (const partner of context.partners)
+      statements.push((await statementFor(tx, context, partner, day)).summary);
+
+    return statements.sort(
+      (a, b) =>
+        a.partnerName.localeCompare(b.partnerName) ||
+        a.partnerId.localeCompare(b.partnerId),
+    );
   });
 };

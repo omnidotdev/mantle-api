@@ -11187,6 +11187,12 @@ type Query implements Node {
 
   """Every module, with whether it is on and available in the workspace"""
   workspaceModules(organizationId: String!): [WorkspaceModule!]!
+
+  """
+  What each partner in a program earned, was paid and is owed, as of a
+  day (UTC; today when omitted). Any member of the workspace.
+  """
+  partnerStatements(organizationId: String!, programId: UUID!, asOf: Date): [PartnerStatement!]!
 }
 
 """
@@ -12029,4 +12035,41 @@ type ApprovePartnerCommissionsPayload {
 
   """Their total"""
   approvedAmount: BigFloat!
+}
+
+type PartnerStatement {
+  partnerId: UUID!
+  partnerName: String!
+
+  """Every counted sale"""
+  lifetimeSales: BigFloat!
+
+  """The highest approved sales reached, which sets the partner's level"""
+  levelSales: BigFloat!
+
+  """The rate the partner's next order earns, as a fraction"""
+  currentRate: BigFloat!
+
+  """Approved and paid commissions"""
+  earned: BigFloat!
+
+  """Payouts, not counting voided ones"""
+  paid: BigFloat!
+
+  """Earned less paid; negative when a paid commission was reversed"""
+  owed: BigFloat!
+
+  """Owed reaches the program's minimum payout"""
+  payNow: Boolean!
+  pendingCount: Int!
+  pendingAmount: BigFloat!
+
+  """Pending commissions past their hold, waiting to be approved"""
+  dueCount: Int!
+
+  """Conversions held for review"""
+  reviewCount: Int!
+
+  """Counted conversions"""
+  conversionCount: Int!
 }

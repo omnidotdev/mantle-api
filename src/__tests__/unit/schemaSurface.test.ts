@@ -43,6 +43,8 @@ const POLICY: SchemaSurfacePolicy = {
     invoiceHtml: "invoice's workspace membership (invoicePdf plugin)",
     workspacePlan: "member of the workspace (assertWorkspaceAccess)",
     workspaceModules: "member of the workspace (assertWorkspaceAccess)",
+    partnerStatements:
+      "member of the workspace (assertWorkspaceAccess); readable with Partners off",
     emailSending: "member of the workspace (assertWorkspaceAccess)",
     heraldEmailActivity:
       "member of the workspace (assertWorkspaceAccess); read from Herald with that workspace's key",
