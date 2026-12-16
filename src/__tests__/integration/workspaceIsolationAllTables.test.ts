@@ -65,6 +65,7 @@ const CASES: TableCase[] = [
   { table: "referral_code", collection: "referralCodes", single: "referralCode", type: "ReferralCode", column: "channel", field: "channel" },
   { table: "conversion", collection: "conversions", single: "conversion", type: "Conversion", column: "note", field: "note" },
   { table: "commission", collection: "commissions", single: "commission", type: "Commission", column: "note", field: "note" },
+  { table: "payout", collection: "payouts", single: "payout", type: "Payout", column: "note", field: "note" },
 ];
 
 /** Seed one row of every table into `org`, returning each row's id by table */
@@ -204,6 +205,10 @@ const seedWorkspace = async (
     ),
     referral_code: referralCode,
     conversion,
+    payout: await one(
+      "insert into payout (organization_id, partner_id, amount, currency, paid_on, note) values ($1, $2, 4.05, 'USD', '2027-01-02', 'seed') returning id",
+      [org, partner],
+    ),
     commission: await one(
       "insert into commission (organization_id, conversion_id, partner_id, amount, rate, currency, hold_until, note) values ($1, $2, $3, 4.05, 0.15, 'USD', '2026-12-01', 'seed') returning id",
       [org, conversion, partner],

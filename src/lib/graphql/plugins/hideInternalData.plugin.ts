@@ -44,8 +44,8 @@ import { jsonPgSmartTags } from "postgraphile/utils";
  * already shared with buyers is switched off and a new one added instead. A
  * partner's level sales (`partner.level_sales`, the high-water mark of
  * approved sales its level is figured from) are kept by the partner ledger
- * only (`-attribute:insert -attribute:update`). Conversions and commissions
- * (the money ledger) are read-only (`-insert -update -delete`): the partner
+ * only (`-attribute:insert -attribute:update`). Conversions, commissions
+ * and payouts (the money ledger) are read-only (`-insert -update -delete`): the partner
  * ledger (lib/partners/store) is their only writer, through the Partners
  * mutations
  *
@@ -109,6 +109,7 @@ const WORKSPACE_TABLES = [
   "organization_settings",
   "partner",
   "partner_program",
+  "payout",
   "person",
   "product",
   "product_variant",
@@ -131,6 +132,7 @@ const HideInternalDataPlugin = jsonPgSmartTags(
         channel_order_line: { tags: READ_ONLY },
         conversion: { tags: READ_ONLY },
         commission: { tags: READ_ONLY },
+        payout: { tags: READ_ONLY },
         email_campaign: { tags: CAMPAIGN_HISTORY },
         email_recipient: { tags: RECIPIENT_HISTORY },
       },

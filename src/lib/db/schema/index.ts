@@ -21,6 +21,7 @@ export * from "./organizationSettings.table";
 export * from "./partner.table";
 export * from "./partnerProgram.table";
 export * from "./payment.table";
+export * from "./payout.table";
 export * from "./person.table";
 export * from "./personExternalLink.table";
 export * from "./product.table";

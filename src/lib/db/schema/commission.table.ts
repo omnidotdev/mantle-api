@@ -14,6 +14,7 @@ import {
 import { generateDefaultDate, generateDefaultId } from "lib/db/util";
 import { conversionTable } from "./conversion.table";
 import { partnerTable } from "./partner.table";
+import { payoutTable } from "./payout.table";
 
 import type { InferInsertModel, InferSelectModel } from "drizzle-orm";
 
@@ -63,6 +64,10 @@ export const commissionTable = pgTable(
     holdUntil: date("hold_until", { mode: "string" }).notNull(),
     approvedAt: timestamptz("approved_at"),
     paidAt: timestamptz("paid_at"),
+    /** The payout that paid it; kept when a paid commission is reversed */
+    payoutId: uuid("payout_id").references(() => payoutTable.id, {
+      onDelete: "restrict",
+    }),
     reversedAt: timestamptz("reversed_at"),
     reversalReason:
       text("reversal_reason").$type<
@@ -79,6 +84,7 @@ export const commissionTable = pgTable(
     index("commission_partner_id_idx").on(table.partnerId),
     index("commission_status_idx").on(table.status),
     index("commission_hold_until_idx").on(table.holdUntil),
+    index("commission_payout_id_idx").on(table.payoutId),
     check(
       "commission_status_check",
       sql`${table.status} in ('pending','approved','paid','reversed')`,
@@ -90,6 +96,10 @@ export const commissionTable = pgTable(
     check(
       "commission_reversed_has_reason_check",
       sql`${table.status} <> 'reversed' or ${table.reversalReason} is not null`,
+    ),
+    check(
+      "commission_paid_has_payout_check",
+      sql`${table.status} <> 'paid' or ${table.payoutId} is not null`,
     ),
     check("commission_amount_check", sql`${table.amount} >= 0`),
     check(

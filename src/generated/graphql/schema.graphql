@@ -1420,12 +1420,16 @@ type Commission implements Node {
   note: String
   createdAt: Datetime
   updatedAt: Datetime
+  payoutId: UUID
 
   """Reads a single `Conversion` that is related to this `Commission`."""
   conversion: Conversion
 
   """Reads a single `Partner` that is related to this `Commission`."""
   partner: Partner
+
+  """Reads a single `Payout` that is related to this `Commission`."""
+  payout: Payout
 }
 
 """A calendar date in YYYY-MM-DD format."""
@@ -1633,6 +1637,40 @@ type Partner implements Node {
     """The method to use when ordering `Commission`."""
     orderBy: [CommissionOrderBy!] = [PRIMARY_KEY_ASC]
   ): CommissionConnection!
+
+  """Reads and enables pagination through a set of `Payout`."""
+  payouts(
+    """Only read the first `n` values of the set."""
+    first: Int
+
+    """Only read the last `n` values of the set."""
+    last: Int
+
+    """
+    Skip the first `n` values from our `after` cursor, an alternative to cursor
+    based pagination. May not be used with `last`.
+    """
+    offset: Int
+
+    """Read all values in the set before (above) this cursor."""
+    before: Cursor
+
+    """Read all values in the set after (below) this cursor."""
+    after: Cursor
+
+    """
+    A condition to be used in determining which values should be returned by the collection.
+    """
+    condition: PayoutCondition
+
+    """
+    A filter to be used in determining which values should be returned by the collection.
+    """
+    filter: PayoutFilter
+
+    """The method to use when ordering `Payout`."""
+    orderBy: [PayoutOrderBy!] = [PRIMARY_KEY_ASC]
+  ): PayoutConnection!
 }
 
 type Company implements Node {
@@ -2764,6 +2802,12 @@ input PartnerFilter {
   """Some related `commissions` exist."""
   commissionsExist: Boolean
 
+  """Filter by the object’s `payouts` relation."""
+  payouts: PartnerToManyPayoutFilter
+
+  """Some related `payouts` exist."""
+  payoutsExist: Boolean
+
   """Filter by the object’s `company` relation."""
   company: CompanyFilter
 
@@ -3007,11 +3051,20 @@ input CommissionFilter {
   """Filter by the object’s `holdUntil` field."""
   holdUntil: DateFilter
 
+  """Filter by the object’s `payoutId` field."""
+  payoutId: UUIDFilter
+
   """Filter by the object’s `conversion` relation."""
   conversion: ConversionFilter
 
   """Filter by the object’s `partner` relation."""
   partner: PartnerFilter
+
+  """Filter by the object’s `payout` relation."""
+  payout: PayoutFilter
+
+  """A related `payout` exists."""
+  payoutExists: Boolean
 
   """Checks for all expressions in this list."""
   and: [CommissionFilter!]
@@ -3021,6 +3074,58 @@ input CommissionFilter {
 
   """Negates the expression."""
   not: CommissionFilter
+}
+
+"""
+A filter to be used against `Payout` object types. All fields are combined with a logical ‘and.’
+"""
+input PayoutFilter {
+  """Filter by the object’s `rowId` field."""
+  rowId: UUIDFilter
+
+  """Filter by the object’s `organizationId` field."""
+  organizationId: StringFilter
+
+  """Filter by the object’s `partnerId` field."""
+  partnerId: UUIDFilter
+
+  """Filter by the object’s `commissions` relation."""
+  commissions: PayoutToManyCommissionFilter
+
+  """Some related `commissions` exist."""
+  commissionsExist: Boolean
+
+  """Filter by the object’s `partner` relation."""
+  partner: PartnerFilter
+
+  """Checks for all expressions in this list."""
+  and: [PayoutFilter!]
+
+  """Checks for any expressions in this list."""
+  or: [PayoutFilter!]
+
+  """Negates the expression."""
+  not: PayoutFilter
+}
+
+"""
+A filter to be used against many `Commission` object types. All fields are combined with a logical ‘and.’
+"""
+input PayoutToManyCommissionFilter {
+  """
+  Every related `Commission` matches the filter criteria. All fields are combined with a logical ‘and.’
+  """
+  every: CommissionFilter
+
+  """
+  Some related `Commission` matches the filter criteria. All fields are combined with a logical ‘and.’
+  """
+  some: CommissionFilter
+
+  """
+  No related `Commission` matches the filter criteria. All fields are combined with a logical ‘and.’
+  """
+  none: CommissionFilter
 }
 
 """
@@ -3133,6 +3238,26 @@ input PartnerToManyCommissionFilter {
   No related `Commission` matches the filter criteria. All fields are combined with a logical ‘and.’
   """
   none: CommissionFilter
+}
+
+"""
+A filter to be used against many `Payout` object types. All fields are combined with a logical ‘and.’
+"""
+input PartnerToManyPayoutFilter {
+  """
+  Every related `Payout` matches the filter criteria. All fields are combined with a logical ‘and.’
+  """
+  every: PayoutFilter
+
+  """
+  Some related `Payout` matches the filter criteria. All fields are combined with a logical ‘and.’
+  """
+  some: PayoutFilter
+
+  """
+  No related `Payout` matches the filter criteria. All fields are combined with a logical ‘and.’
+  """
+  none: PayoutFilter
 }
 
 """
@@ -4694,6 +4819,9 @@ input CommissionCondition {
 
   """Checks for equality with the object’s `holdUntil` field."""
   holdUntil: Date
+
+  """Checks for equality with the object’s `payoutId` field."""
+  payoutId: UUID
 }
 
 """Methods to use when ordering `Commission`."""
@@ -4713,6 +4841,121 @@ enum CommissionOrderBy {
   STATUS_DESC
   HOLD_UNTIL_ASC
   HOLD_UNTIL_DESC
+  PAYOUT_ID_ASC
+  PAYOUT_ID_DESC
+}
+
+"""A connection to a list of `Payout` values."""
+type PayoutConnection {
+  """A list of `Payout` objects."""
+  nodes: [Payout]!
+
+  """
+  A list of edges which contains the `Payout` and cursor to aid in pagination.
+  """
+  edges: [PayoutEdge]!
+
+  """Information to aid in pagination."""
+  pageInfo: PageInfo!
+
+  """The count of *all* `Payout` you could get from the connection."""
+  totalCount: Int!
+}
+
+type Payout implements Node {
+  """
+  A globally unique identifier. Can be used in various places throughout the system to identify this single value.
+  """
+  id: ID!
+  rowId: UUID!
+  organizationId: String!
+  partnerId: UUID!
+  amount: BigFloat!
+  currency: String!
+  paidOn: Date!
+  method: String
+  reference: String
+  note: String
+  recordedBy: String
+  origin: String!
+  disclosureChecked: Boolean!
+  voidedAt: Datetime
+  voidReason: String
+  createdAt: Datetime
+  updatedAt: Datetime
+
+  """Reads a single `Partner` that is related to this `Payout`."""
+  partner: Partner
+
+  """Reads and enables pagination through a set of `Commission`."""
+  commissions(
+    """Only read the first `n` values of the set."""
+    first: Int
+
+    """Only read the last `n` values of the set."""
+    last: Int
+
+    """
+    Skip the first `n` values from our `after` cursor, an alternative to cursor
+    based pagination. May not be used with `last`.
+    """
+    offset: Int
+
+    """Read all values in the set before (above) this cursor."""
+    before: Cursor
+
+    """Read all values in the set after (below) this cursor."""
+    after: Cursor
+
+    """
+    A condition to be used in determining which values should be returned by the collection.
+    """
+    condition: CommissionCondition
+
+    """
+    A filter to be used in determining which values should be returned by the collection.
+    """
+    filter: CommissionFilter
+
+    """The method to use when ordering `Commission`."""
+    orderBy: [CommissionOrderBy!] = [PRIMARY_KEY_ASC]
+  ): CommissionConnection!
+}
+
+"""A `Payout` edge in the connection."""
+type PayoutEdge {
+  """A cursor for use in pagination."""
+  cursor: Cursor
+
+  """The `Payout` at the end of the edge."""
+  node: Payout
+}
+
+"""
+A condition to be used against `Payout` object types. All fields are tested for equality and combined with a logical ‘and.’
+"""
+input PayoutCondition {
+  """Checks for equality with the object’s `rowId` field."""
+  rowId: UUID
+
+  """Checks for equality with the object’s `organizationId` field."""
+  organizationId: String
+
+  """Checks for equality with the object’s `partnerId` field."""
+  partnerId: UUID
+}
+
+"""Methods to use when ordering `Payout`."""
+enum PayoutOrderBy {
+  NATURAL
+  PRIMARY_KEY_ASC
+  PRIMARY_KEY_DESC
+  ROW_ID_ASC
+  ROW_ID_DESC
+  ORGANIZATION_ID_ASC
+  ORGANIZATION_ID_DESC
+  PARTNER_ID_ASC
+  PARTNER_ID_DESC
 }
 
 type CommissionRule implements Node {
@@ -9523,6 +9766,9 @@ type Query implements Node {
   """Get a single `Payment`."""
   payment(rowId: UUID!): Payment
 
+  """Get a single `Payout`."""
+  payout(rowId: UUID!): Payout
+
   """Get a single `Person`."""
   person(rowId: UUID!): Person
 
@@ -9723,6 +9969,12 @@ type Query implements Node {
     """The globally unique `ID` to be used in selecting a single `Payment`."""
     id: ID!
   ): Payment
+
+  """Reads a single `Payout` using its globally unique `ID`."""
+  payoutById(
+    """The globally unique `ID` to be used in selecting a single `Payout`."""
+    id: ID!
+  ): Payout
 
   """Reads a single `Person` using its globally unique `ID`."""
   personById(
@@ -10543,6 +10795,40 @@ type Query implements Node {
     """The method to use when ordering `Payment`."""
     orderBy: [PaymentOrderBy!] = [PRIMARY_KEY_ASC]
   ): PaymentConnection
+
+  """Reads and enables pagination through a set of `Payout`."""
+  payouts(
+    """Only read the first `n` values of the set."""
+    first: Int
+
+    """Only read the last `n` values of the set."""
+    last: Int
+
+    """
+    Skip the first `n` values from our `after` cursor, an alternative to cursor
+    based pagination. May not be used with `last`.
+    """
+    offset: Int
+
+    """Read all values in the set before (above) this cursor."""
+    before: Cursor
+
+    """Read all values in the set after (below) this cursor."""
+    after: Cursor
+
+    """
+    A condition to be used in determining which values should be returned by the collection.
+    """
+    condition: PayoutCondition
+
+    """
+    A filter to be used in determining which values should be returned by the collection.
+    """
+    filter: PayoutFilter
+
+    """The method to use when ordering `Payout`."""
+    orderBy: [PayoutOrderBy!] = [PRIMARY_KEY_ASC]
+  ): PayoutConnection
 
   """Reads and enables pagination through a set of `Person`."""
   people(
