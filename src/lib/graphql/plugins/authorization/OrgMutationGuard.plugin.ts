@@ -113,7 +113,7 @@ const REFERENCES: Record<string, string> = {
   supplierId: "supplier",
 };
 
-type Db = {
+export type Db = {
   execute: (
     query: ReturnType<typeof sql>,
   ) => Promise<{ rows: Record<string, unknown>[] }>;
@@ -123,7 +123,7 @@ type Db = {
  * Resolve the organization that owns `table` row `id`, following the parent
  * chain for child tables. Returns null when the row does not exist
  */
-const orgOfRow = async (
+export const orgOfRow = async (
   db: Db,
   table: string,
   id: string,

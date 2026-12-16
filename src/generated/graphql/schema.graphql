@@ -3607,6 +3607,7 @@ type OrganizationSetting implements Node {
   logoUrl: String
   registrationState: String
   hiddenFields: JSON!
+  enabledModules: [String]!
 }
 
 type SavedView implements Node {
@@ -7516,6 +7517,30 @@ type CancelManualOrderPayload {
   channelOrder: ChannelOrder
 }
 
+type WorkspacePlanLimit {
+  """Catalog limit key, e.g. max_contacts"""
+  key: String!
+
+  """The limit; -1 means unlimited"""
+  limit: Int!
+
+  """Current usage, when Mantle counts it"""
+  used: Int
+}
+
+type WorkspacePlan {
+  organizationId: String!
+  tier: String!
+
+  """
+  How the tier was resolved: plan, cached (billing unreachable, last
+  known plan), free, unavailable (billing unreachable, free tier), or
+  bypass
+  """
+  source: String!
+  limits: [WorkspacePlanLimit!]!
+}
+
 """The root query type which gives access points into the data universe."""
 type Query implements Node {
   """
@@ -8702,6 +8727,9 @@ type Query implements Node {
   """
   invoiceHtml(invoiceId: UUID!): InvoiceHtmlPayload
   workspacePlan(organizationId: String!): WorkspacePlan
+
+  """Every module, with whether it is on and available in the workspace"""
+  workspaceModules(organizationId: String!): [WorkspaceModule!]!
 }
 
 """
@@ -9288,28 +9316,49 @@ type Mutation {
     """
     input: MarkOrderShippedInput!
   ): MarkOrderShippedPayload
+
+  """
+  Turn an optional module on or off. Owners and admins only. Turning on
+  needs the plan to include the module and the modules it depends on to
+  be on. Turning off keeps the module's data. Repeating a change changes
+  nothing.
+  """
+  setWorkspaceModule(
+    """
+    The exclusive input argument for this mutation. An object type, make sure to see documentation for this object’s fields.
+    """
+    input: SetWorkspaceModuleInput!
+  ): SetWorkspaceModulePayload
 }
 
-type WorkspacePlanLimit {
-  """Catalog limit key, e.g. max_contacts"""
-  key: String!
+type WorkspaceModule {
+  """Module id, e.g. partners"""
+  id: String!
+  label: String!
 
-  """The limit; -1 means unlimited"""
-  limit: Int!
+  """core (always on) or optional (each workspace turns it on)"""
+  mode: String!
 
-  """Current usage, when Mantle counts it"""
-  used: Int
+  """Whether the module is on in this workspace"""
+  enabled: Boolean!
+
+  """Whether the workspace can turn the module on"""
+  available: Boolean!
+
+  """
+  Why it cannot: plan (the workspace's plan does not include it) or
+  dependency (a module it needs is off); null when available
+  """
+  unavailableReason: String
 }
 
-type WorkspacePlan {
+input SetWorkspaceModuleInput {
   organizationId: String!
-  tier: String!
+  moduleId: String!
+  enabled: Boolean!
+}
 
-  """
-  How the tier was resolved: plan, cached (billing unreachable, last
-  known plan), free, unavailable (billing unreachable, free tier), or
-  bypass
-  """
-  source: String!
-  limits: [WorkspacePlanLimit!]!
+type SetWorkspaceModulePayload {
+  """The module after the change"""
+  module: WorkspaceModule!
 }

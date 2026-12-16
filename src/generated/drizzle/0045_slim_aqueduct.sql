@@ -1,0 +1,1 @@
+ALTER TABLE "organization_settings" ADD COLUMN "enabled_modules" text[] DEFAULT '{}'::text[] NOT NULL;

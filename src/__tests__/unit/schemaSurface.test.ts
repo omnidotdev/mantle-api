@@ -42,6 +42,7 @@ const POLICY: SchemaSurfacePolicy = {
     mantleNormalizePhone: "pure function over its arguments (no data)",
     invoiceHtml: "invoice's workspace membership (invoicePdf plugin)",
     workspacePlan: "member of the workspace (assertWorkspaceAccess)",
+    workspaceModules: "member of the workspace (assertWorkspaceAccess)",
     emailSending: "member of the workspace (assertWorkspaceAccess)",
     heraldEmailActivity:
       "member of the workspace (assertWorkspaceAccess); read from Herald with that workspace's key",
@@ -69,6 +70,8 @@ const POLICY: SchemaSurfacePolicy = {
       "trusted service, or owner or admin of the target workspace (assertWorkspaceAdmin); SKUs resolve only within it",
     cancelManualOrder:
       "trusted service, or owner or admin of the order's workspace (assertWorkspaceAdmin)",
+    setWorkspaceModule:
+      "owner or admin of the workspace (assertWorkspaceAdmin)",
   },
 };
 

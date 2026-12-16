@@ -142,6 +142,8 @@ export const limitReached = (key: LimitKey, limit: number) => {
   const messages: Partial<Record<LimitKey, string>> = {
     max_contacts: `Your plan includes up to ${limit} contacts. Upgrade your plan to add more`,
     max_invoices_per_month: `Your plan includes ${limit} invoices per month. Upgrade your plan to create more`,
+    max_partner_programs: `Your plan includes ${limit} partner program. Upgrade to Team for more`,
+    max_partners: `Your plan includes up to ${limit} partners, not counting removed ones. Upgrade to Pro for unlimited partners`,
   };
 
   return new GraphQLError(

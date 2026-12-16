@@ -35,6 +35,10 @@ import { jsonPgSmartTags } from "postgraphile/utils";
  * revokeApiKey are the only writes, owner or admin only, and `key_hash` is
  * hidden so no caller ever reads it back
  *
+ * A workspace's switched-on modules (`organization_settings.enabled_modules`)
+ * are written only by setWorkspaceModule, which checks the caller's role, the
+ * plan and each module's dependencies (`-attribute:insert -attribute:update`)
+ *
  * Channel orders and their lines are read-only (`-insert -update -delete`):
  * the order sync (lib/channels/orders) and markOrderShipped are the only
  * writes. An order's link to its channel connection is hidden (`-*`), so a
@@ -123,6 +127,7 @@ const HideInternalDataPlugin = jsonPgSmartTags(
         "api_key.key_hash": { tags: HIDDEN },
         "channel_order.shipping_address": { tags: UNSEARCHABLE },
         "channel_order.ship_claimed_at": { tags: HIDDEN },
+        "organization_settings.enabled_modules": { tags: SERVER_ONLY },
         "custom_field.entity": { tags: CREATE_ONLY },
         "custom_field.type": { tags: CREATE_ONLY },
         "inventory_adjustment.product_id": { tags: CREATE_ONLY },

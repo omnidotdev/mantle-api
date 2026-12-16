@@ -42,6 +42,14 @@ export const organizationSettingsTable = pgTable(
       .$type<{ person?: string[]; company?: string[] }>()
       .default({})
       .notNull(),
+    /**
+     * Optional modules this workspace switched on (lib/modules/registry). Core
+     * modules are always on and never listed
+     */
+    enabledModules: text("enabled_modules")
+      .array()
+      .notNull()
+      .default(sql`'{}'::text[]`),
     createdAt: generateDefaultDate(),
     updatedAt: generateDefaultDate(),
   },
