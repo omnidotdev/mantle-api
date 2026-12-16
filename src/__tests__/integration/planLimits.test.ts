@@ -4,6 +4,7 @@ import { HttpResponse, http } from "msw";
 import { createBillingProvider } from "@omnidotdev/providers/billing";
 
 import { clearLimitsCache } from "lib/entitlements";
+import { setModule } from "lib/modules";
 import { APP_ID, providers } from "lib/providers";
 import { mswServer } from "test/setup/mswServer";
 import { setupTestContext } from "test/setup/testContext";
@@ -440,16 +441,27 @@ describe("plan limits", () => {
       limit: 10,
       used: 1,
     });
-    // Partner limits come from the tier default; their usage is not counted yet
-    expect(byKey.max_partner_programs).toEqual({
+    // Partner limits come from the tier default; removed partners do not count
+    const programId = await seedProgram();
+    await seedPartner(programId);
+    await seedPartner(programId, "removed");
+    const withPartners = await asOwner().execute<{
+      workspacePlan: {
+        limits: Array<{ key: string; limit: number; used: number | null }>;
+      };
+    }>(QUERY, { organizationId: ORG });
+    const partnerLimits = Object.fromEntries(
+      withPartners.data?.workspacePlan.limits.map((l) => [l.key, l]) ?? [],
+    );
+    expect(partnerLimits.max_partner_programs).toEqual({
       key: "max_partner_programs",
       limit: 1,
-      used: null,
+      used: 1,
     });
-    expect(byKey.max_partners).toEqual({
+    expect(partnerLimits.max_partners).toEqual({
       key: "max_partners",
       limit: 5,
-      used: null,
+      used: 1,
     });
     // seats are unlimited on every tier, so they are not a reported limit
     expect(byKey.max_team_members).toBeUndefined();
@@ -458,6 +470,161 @@ describe("plan limits", () => {
       .graphqlAs({ id: "x", name: "X" }, ["elsewhere"])
       .execute(QUERY, { organizationId: ORG });
     expect(outsider.errors).toBeDefined();
+  });
+
+  const seedProgram = async (org = ORG) =>
+    (
+      await ctx.pool.query<{ id: string }>(
+        "insert into partner_program (organization_id, name) values ($1, 'Creators') returning id",
+        [org],
+      )
+    ).rows[0]!.id;
+
+  const seedPartner = async (programId: string, status = "approved") => {
+    const person = await ctx.pool.query<{ id: string }>(
+      "insert into person (organization_id, first_name) values ($1, 'P') returning id",
+      [ORG],
+    );
+    return (
+      await ctx.pool.query<{ id: string }>(
+        "insert into partner (organization_id, program_id, person_id, status) values ($1, $2, $3, $4) returning id",
+        [ORG, programId, person.rows[0]!.id, status],
+      )
+    ).rows[0]!.id;
+  };
+
+  const createProgram = () =>
+    asOwner().execute(
+      /* GraphQL */ `
+        mutation ($input: CreatePartnerProgramInput!) {
+          createPartnerProgram(input: $input) { partnerProgram { rowId } }
+        }
+      `,
+      { input: { partnerProgram: { organizationId: ORG, name: "Creators" } } },
+    );
+
+  const createPartner = async (programId: string) => {
+    const person = await ctx.pool.query<{ id: string }>(
+      "insert into person (organization_id, first_name) values ($1, 'P') returning id",
+      [ORG],
+    );
+    return asOwner().execute<{ createPartner: { partner: { rowId: string } } }>(
+      /* GraphQL */ `
+        mutation ($input: CreatePartnerInput!) {
+          createPartner(input: $input) { partner { rowId } }
+        }
+      `,
+      {
+        input: {
+          partner: {
+            organizationId: ORG,
+            programId,
+            personId: person.rows[0]!.id,
+          },
+        },
+      },
+    );
+  };
+
+  const setPartnerStatus = (rowId: string, status: string) =>
+    asOwner().execute(
+      /* GraphQL */ `
+        mutation ($input: UpdatePartnerInput!) {
+          updatePartner(input: $input) { partner { status } }
+        }
+      `,
+      { input: { rowId, patch: { status } } },
+    );
+
+  const activePartners = async () =>
+    (
+      await ctx.pool.query(
+        "select count(*)::int as n from partner where organization_id = $1 and status <> 'removed'",
+        [ORG],
+      )
+    ).rows[0]?.n as number;
+
+  test("the free tier offers one partner program", async () => {
+    useAether();
+    answer(ORG, { tier: "free" });
+    await setModule(ctx.db, ORG, "partners", true);
+
+    expect((await createProgram()).errors).toBeUndefined();
+
+    const second = await createProgram();
+    expect(limitCode(second)).toEqual({
+      code: "PLAN_LIMIT_REACHED",
+      limit: "max_partner_programs",
+    });
+    expect(second.errors?.[0]?.message).toBe(
+      "Your plan includes 1 partner program. Upgrade to Team for more",
+    );
+    expect(await count("partner_program")).toBe(1);
+  });
+
+  test("the free tier stops at 5 partners, not counting removed ones", async () => {
+    useAether();
+    answer(ORG, { tier: "free" });
+    await setModule(ctx.db, ORG, "partners", true);
+    const programId = await seedProgram();
+    await seedPartner(programId, "removed");
+
+    for (let i = 0; i < 5; i++)
+      expect((await createPartner(programId)).errors).toBeUndefined();
+
+    const sixth = await createPartner(programId);
+    expect(limitCode(sixth)).toEqual({
+      code: "PLAN_LIMIT_REACHED",
+      limit: "max_partners",
+    });
+    expect(sixth.errors?.[0]?.message).toBe(
+      "Your plan includes up to 5 partners, not counting removed ones. Upgrade to Pro for unlimited partners",
+    );
+    expect(await activePartners()).toBe(5);
+    expect(await count("partner")).toBe(6);
+  });
+
+  test("removing a partner frees a slot, and re-activating one past the limit is refused", async () => {
+    useAether();
+    answer(ORG, { tier: "free" });
+    await setModule(ctx.db, ORG, "partners", true);
+    const programId = await seedProgram();
+    const partners: string[] = [];
+    for (let i = 0; i < 5; i++) partners.push(await seedPartner(programId));
+    const removed = await seedPartner(programId, "removed");
+
+    // At the limit: the removed partner cannot come back, in any status
+    for (const status of ["approved", "paused", "applied"]) {
+      const result = await setPartnerStatus(removed, status);
+      expect(limitCode(result)).toEqual({
+        code: "PLAN_LIMIT_REACHED",
+        limit: "max_partners",
+      });
+      expect(result.errors?.[0]?.message).toBe(
+        "Your plan includes up to 5 partners, not counting removed ones. Upgrade to Pro for unlimited partners",
+      );
+    }
+    expect(await activePartners()).toBe(5);
+
+    // Edits that do not re-activate are never limited
+    expect((await setPartnerStatus(partners[0]!, "paused")).errors).toBeUndefined();
+    expect((await setPartnerStatus(removed, "removed")).errors).toBeUndefined();
+
+    // Removing one frees its slot for the other
+    expect((await setPartnerStatus(partners[0]!, "removed")).errors).toBeUndefined();
+    expect((await setPartnerStatus(removed, "approved")).errors).toBeUndefined();
+    expect(await activePartners()).toBe(5);
+  });
+
+  test("Pro has unlimited partners", async () => {
+    useAether();
+    answer(ORG, { tier: "pro" });
+    await setModule(ctx.db, ORG, "partners", true);
+    const programId = await seedProgram();
+
+    for (let i = 0; i < 7; i++)
+      expect((await createPartner(programId)).errors).toBeUndefined();
+    expect(await activePartners()).toBe(7);
   });
 
   test("linking contacts to a company is not limited by the seat limit", async () => {

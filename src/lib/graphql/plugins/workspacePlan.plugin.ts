@@ -8,8 +8,8 @@ import { gql, makeExtendSchemaPlugin } from "graphile-utils";
  * themselves are enforced server-side by PlanLimitsPlugin.
  *
  * `used` is null for limits Mantle does not count (workspace seats are managed
- * in the Omni account hub, and the feature flags have no usage). The partner
- * limits report no usage until the Partners tables exist
+ * in the Omni account hub, and the feature flags have no usage). Partners
+ * count only those who are not removed, as PlanLimitsPlugin does
  */
 const WorkspacePlanPlugin = makeExtendSchemaPlugin({
   typeDefs: gql`
@@ -74,7 +74,12 @@ const WorkspacePlanPlugin = makeExtendSchemaPlugin({
                           AND created_at >= period.start) AS invoice_events,
                       (SELECT count(*)::int FROM invoice, period
                         WHERE organization_id = ${organizationId}
-                          AND created_at >= period.start) AS invoices_live`,
+                          AND created_at >= period.start) AS invoices_live,
+                      (SELECT count(*)::int FROM partner_program
+                        WHERE organization_id = ${organizationId}) AS partner_programs,
+                      (SELECT count(*)::int FROM partner
+                        WHERE organization_id = ${organizationId}
+                          AND status <> 'removed') AS partners`,
               ),
             ]);
 
@@ -83,6 +88,8 @@ const WorkspacePlanPlugin = makeExtendSchemaPlugin({
                   contacts: number;
                   invoice_events: number;
                   invoices_live: number;
+                  partner_programs: number;
+                  partners: number;
                 }
               | undefined;
             const used: Record<string, number | null> = {
@@ -91,8 +98,8 @@ const WorkspacePlanPlugin = makeExtendSchemaPlugin({
                 row?.invoice_events ?? 0,
                 row?.invoices_live ?? 0,
               ),
-              max_partner_programs: null,
-              max_partners: null,
+              max_partner_programs: row?.partner_programs ?? 0,
+              max_partners: row?.partners ?? 0,
             };
 
             return {
