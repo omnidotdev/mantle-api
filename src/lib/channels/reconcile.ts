@@ -100,10 +100,7 @@ const sharedSku = (skus: Array<string | null>): string | null => {
  * Whether a product SKU is the design SKU its variants extend (every variant
  * SKU is it, or it plus a `-` suffix such as a color or size code)
  */
-const isDesignSku = (
-  productSku: string,
-  skus: Array<string | null>,
-): boolean =>
+const isDesignSku = (productSku: string, skus: Array<string | null>): boolean =>
   skus.length > 0 &&
   skus.every(
     (variantSku) =>
