@@ -329,4 +329,14 @@ describe("Etsy import planner", () => {
       { code: "OTHER", orders: 1 },
     ]);
   });
+
+  test("codes of partners in another program are not reported as shop-wide promos", () => {
+    const result = plan({ otherProgramCodes: new Set(["OTHER"]) });
+    expect(result.unmatchedCodes).toEqual([]);
+    expect(result.inserts.map((i) => i.code)).toEqual([
+      "JANE10",
+      "JANE10",
+      "JANE10",
+    ]);
+  });
 });

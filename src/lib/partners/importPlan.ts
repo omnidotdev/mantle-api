@@ -67,6 +67,8 @@ interface SyncedOrder {
 interface ImportInput {
   orders: EtsyOrder[];
   codes: ImportCode[];
+  /** Active codes of partners in the workspace's other programs (uppercased), skipped */
+  otherProgramCodes?: ReadonlySet<string>;
   partners: ImportPartner[];
   /** Keyed by external order id (Etsy receipt id) */
   existing: ReadonlyMap<string, ExistingConversion>;
@@ -118,7 +120,10 @@ export interface ImportPlan {
   unchanged: string[];
   /** External order ids outside their partner's dates */
   beforeStart: string[];
-  /** Codes with no active referral code (shop-wide promos), never stored */
+  /**
+   * Codes that are no active referral code in the workspace (shop-wide
+   * promos), never stored
+   */
   unmatchedCodes: { code: string; orders: number }[];
   /** Conversions this import puts into review */
   review: {
@@ -265,7 +270,9 @@ export const planEtsyImport = (input: ImportInput): ImportPlan => {
     const match = codes.get(order.code);
 
     if (!match) {
-      unmatched.set(order.code, (unmatched.get(order.code) ?? 0) + 1);
+      // Another program's partner code is not a shop-wide promo
+      if (!input.otherProgramCodes?.has(order.code))
+        unmatched.set(order.code, (unmatched.get(order.code) ?? 0) + 1);
       continue;
     }
 

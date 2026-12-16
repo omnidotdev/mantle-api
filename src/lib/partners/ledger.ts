@@ -143,6 +143,7 @@ export const importEtsyOrders = async (
       const plan = planEtsyImport({
         orders,
         codes: context.codes,
+        otherProgramCodes: context.otherProgramCodes,
         partners: context.partners,
         existing: await loadExistingConversions(tx, organizationId, orderIds),
         syncedOrders: await loadSyncedOrders(tx, organizationId, orderIds),

@@ -60,6 +60,7 @@ export const MODULES = [
       "referral_code",
       "conversion",
       "commission",
+      "payout",
     ],
     entitlementKey: "max_partner_programs",
     dependsOn: ["people"],

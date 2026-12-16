@@ -1,8 +1,9 @@
 import { EXPORTABLE } from "graphile-export";
 import { gql, makeExtendSchemaPlugin } from "graphile-utils";
-import { context, object, sideEffect } from "postgraphile/grafast";
+import { context, lambda, object, sideEffect } from "postgraphile/grafast";
 
 import type { EtsyImportResult } from "lib/partners/ledger";
+import type { PartnerStatement } from "lib/partners/payouts";
 import type { Step } from "postgraphile/grafast";
 
 type Caller = {
@@ -122,15 +123,278 @@ const resolvePartnerConversion = EXPORTABLE(
   [],
 );
 
+type ApproveInput = {
+  organizationId: string;
+  programId: string;
+  asOf?: string | null;
+};
+
 /**
- * Partners module mutations that write the money ledger (conversions and
- * commissions), which the generated CRUD only reads. Each is for workspace
- * owners and admins with Partners on, and runs under the workspace's partner
- * ledger lock (lib/partners/store)
+ * Authorize, then approve a program's commissions past their hold. Owners
+ * and admins of a workspace with Partners on only. Events go out once the
+ * approvals committed
+ */
+const approvePartnerCommissions = EXPORTABLE(
+  () =>
+    async (
+      input: ApproveInput,
+      caller: Caller,
+    ): Promise<{ approvedCount: number; approvedAmount: string }> => {
+      const { GraphQLError } = await import("graphql");
+      const { dbPool } = await import("lib/db/db");
+      const { assertWorkspaceAdmin } = await import("lib/authz");
+      const { assertWorkspaceAccess } = await import(
+        "lib/graphql/workspaceAccess"
+      );
+      const { assertModuleEnabled } = await import("lib/modules");
+      const { emitCommissionEvents } = await import("lib/partners/ledger");
+      const { approveCommissions } = await import("lib/partners/payouts");
+      const { PartnerLedgerError } = await import("lib/partners/store");
+
+      assertWorkspaceAccess(caller, input.organizationId);
+      await assertWorkspaceAdmin(caller, input.organizationId);
+      await assertModuleEnabled(dbPool, input.organizationId, "partners");
+
+      try {
+        const { result, events } = await approveCommissions(dbPool, input);
+        emitCommissionEvents(events);
+
+        return result;
+      } catch (err) {
+        if (err instanceof PartnerLedgerError)
+          throw new GraphQLError(err.message, {
+            extensions: { code: err.code },
+          });
+        throw err;
+      }
+    },
+  [],
+);
+
+type StatementsArgs = {
+  organizationId: string;
+  programId: string;
+  asOf?: string | null;
+};
+
+/**
+ * Authorize, then read every partner's statement in a program. Any member
+ * of the workspace; it stays readable with Partners off, since turning a
+ * module off never hides its data
+ */
+const readPartnerStatements = EXPORTABLE(
+  () =>
+    async (
+      args: StatementsArgs,
+      caller: Caller,
+    ): Promise<PartnerStatement[]> => {
+      const { GraphQLError } = await import("graphql");
+      const { dbPool } = await import("lib/db/db");
+      const { assertWorkspaceAccess } = await import(
+        "lib/graphql/workspaceAccess"
+      );
+      const { partnerStatements } = await import("lib/partners/payouts");
+      const { PartnerLedgerError } = await import("lib/partners/store");
+
+      assertWorkspaceAccess(caller, args.organizationId);
+
+      try {
+        return await partnerStatements(
+          dbPool,
+          args.organizationId,
+          args.programId,
+          args.asOf,
+        );
+      } catch (err) {
+        if (err instanceof PartnerLedgerError)
+          throw new GraphQLError(err.message, {
+            extensions: { code: err.code },
+          });
+        throw err;
+      }
+    },
+  [],
+);
+
+type RecordPayoutInput = {
+  partnerId: string;
+  paidOn?: string | null;
+  method?: string | null;
+  reference?: string | null;
+  note?: string | null;
+  amount?: string | null;
+  disclosureChecked: boolean;
+};
+
+type VoidPayoutInput = { payoutId: string; reason?: string | null };
+
+/**
+ * The workspace of a partner, payout or commission, once the caller is shown
+ * to be an owner or admin of it with Partners on. Anyone else learns nothing
+ * about whether the record exists
+ */
+const authorizeLedgerRecord = EXPORTABLE(
+  () =>
+    async (
+      kind: "partner" | "payout" | "commission",
+      id: string,
+      caller: Caller,
+    ): Promise<string> => {
+      const { GraphQLError } = await import("graphql");
+      const { dbPool } = await import("lib/db/db");
+      const { assertWorkspaceAdmin } = await import("lib/authz");
+      const { assertWorkspaceAccess } = await import(
+        "lib/graphql/workspaceAccess"
+      );
+      const { assertModuleEnabled } = await import("lib/modules");
+      const { recordOrganization } = await import("lib/partners/payouts");
+
+      if (!caller.observer) assertWorkspaceAccess(caller, null);
+
+      const organizationId = await recordOrganization(dbPool, kind, id);
+      if (!organizationId) {
+        assertWorkspaceAccess(caller, null);
+        const label = kind[0]?.toUpperCase() + kind.slice(1);
+        throw new GraphQLError(`${label} not found`, {
+          extensions: { code: "NOT_FOUND" },
+        });
+      }
+      assertWorkspaceAccess(caller, organizationId);
+      await assertWorkspaceAdmin(caller, organizationId);
+      await assertModuleEnabled(dbPool, organizationId, "partners");
+
+      return organizationId;
+    },
+  [],
+);
+
+/**
+ * Authorize, then record a payment to a partner, returning the payout's id.
+ * Commission events go out once it committed
+ */
+const recordPartnerPayout = EXPORTABLE(
+  (authorizeLedgerRecord) =>
+    async (input: RecordPayoutInput, caller: Caller): Promise<string> => {
+      const { GraphQLError } = await import("graphql");
+      const { dbPool } = await import("lib/db/db");
+      const { emitCommissionEvents } = await import("lib/partners/ledger");
+      const { recordPayout } = await import("lib/partners/payouts");
+      const { PartnerLedgerError } = await import("lib/partners/store");
+
+      const organizationId = await authorizeLedgerRecord(
+        "partner",
+        input.partnerId,
+        caller,
+      );
+
+      try {
+        const { payoutId, events } = await recordPayout(
+          dbPool,
+          organizationId,
+          { ...input, recordedBy: caller.observer?.id ?? null },
+        );
+        emitCommissionEvents(events);
+
+        return payoutId;
+      } catch (err) {
+        if (err instanceof PartnerLedgerError)
+          throw new GraphQLError(err.message, {
+            extensions: { code: err.code },
+          });
+        throw err;
+      }
+    },
+  [authorizeLedgerRecord],
+);
+
+/** Authorize, then void a payout, returning its id */
+const voidPartnerPayout = EXPORTABLE(
+  (authorizeLedgerRecord) =>
+    async (input: VoidPayoutInput, caller: Caller): Promise<string> => {
+      const { GraphQLError } = await import("graphql");
+      const { dbPool } = await import("lib/db/db");
+      const { emitCommissionEvents } = await import("lib/partners/ledger");
+      const { voidPayout } = await import("lib/partners/payouts");
+      const { PartnerLedgerError } = await import("lib/partners/store");
+
+      const organizationId = await authorizeLedgerRecord(
+        "payout",
+        input.payoutId,
+        caller,
+      );
+
+      try {
+        emitCommissionEvents(await voidPayout(dbPool, organizationId, input));
+
+        return input.payoutId;
+      } catch (err) {
+        if (err instanceof PartnerLedgerError)
+          throw new GraphQLError(err.message, {
+            extensions: { code: err.code },
+          });
+        throw err;
+      }
+    },
+  [authorizeLedgerRecord],
+);
+
+type ReverseInput = {
+  commissionId: string;
+  reason: "FRAUD" | "OTHER";
+  note?: string | null;
+};
+
+/** Authorize, then reverse a commission by hand, returning its id */
+const reversePartnerCommission = EXPORTABLE(
+  (authorizeLedgerRecord) =>
+    async (input: ReverseInput, caller: Caller): Promise<string> => {
+      const { GraphQLError } = await import("graphql");
+      const { dbPool } = await import("lib/db/db");
+      const { emitCommissionEvents } = await import("lib/partners/ledger");
+      const { reverseCommissionByHand } = await import("lib/partners/payouts");
+      const { PartnerLedgerError } = await import("lib/partners/store");
+
+      const organizationId = await authorizeLedgerRecord(
+        "commission",
+        input.commissionId,
+        caller,
+      );
+
+      try {
+        const events = await reverseCommissionByHand(dbPool, organizationId, {
+          commissionId: input.commissionId,
+          reason: input.reason === "FRAUD" ? "fraud" : "other",
+          note: input.note,
+          decidedBy: caller.observer?.id ?? null,
+        });
+        emitCommissionEvents(events);
+
+        return input.commissionId;
+      } catch (err) {
+        if (err instanceof PartnerLedgerError)
+          throw new GraphQLError(err.message, {
+            extensions: { code: err.code },
+          });
+        throw err;
+      }
+    },
+  [authorizeLedgerRecord],
+);
+
+/**
+ * Partners module mutations that write the money ledger (conversions,
+ * commissions and payouts), which the generated CRUD only reads, and the
+ * partner statements read from it. Each mutation is for workspace owners and
+ * admins with Partners on, and runs under the workspace's partner ledger lock
+ * (lib/partners/store). Statements are for any member
  */
 const PartnersPlugin = makeExtendSchemaPlugin((build) => {
   const conversions = build.input.pgRegistry.pgResources.conversion;
   if (!conversions) throw new Error("conversion resource not found");
+  const payouts = build.input.pgRegistry.pgResources.payout;
+  if (!payouts) throw new Error("payout resource not found");
+  const commissions = build.input.pgRegistry.pgResources.commission;
+  if (!commissions) throw new Error("commission resource not found");
 
   return {
     typeDefs: gql`
@@ -210,6 +474,106 @@ const PartnersPlugin = makeExtendSchemaPlugin((build) => {
 				conversion: Conversion
 			}
 
+			input ApprovePartnerCommissionsInput {
+				organizationId: String!
+				programId: UUID!
+				"""Approve what is past its hold on this day (UTC); today when omitted"""
+				asOf: Date
+			}
+
+			type ApprovePartnerCommissionsPayload {
+				"""Commissions this run approved"""
+				approvedCount: Int!
+				"""Their total"""
+				approvedAmount: BigFloat!
+			}
+
+			type PartnerStatement {
+				partnerId: UUID!
+				partnerName: String!
+				"""Every counted sale"""
+				lifetimeSales: BigFloat!
+				"""The highest approved sales reached, which sets the partner's level"""
+				levelSales: BigFloat!
+				"""The rate the partner's next order earns, as a fraction"""
+				currentRate: BigFloat!
+				"""Approved and paid commissions"""
+				earned: BigFloat!
+				"""Payouts, not counting voided ones"""
+				paid: BigFloat!
+				"""Earned less paid; negative when a paid commission was reversed"""
+				owed: BigFloat!
+				"""Owed reaches the program's minimum payout"""
+				payNow: Boolean!
+				pendingCount: Int!
+				pendingAmount: BigFloat!
+				"""Pending commissions past their hold, waiting to be approved"""
+				dueCount: Int!
+				"""Conversions held for review"""
+				reviewCount: Int!
+				"""Counted conversions"""
+				conversionCount: Int!
+			}
+
+			input RecordPartnerPayoutInput {
+				partnerId: UUID!
+				"""The day it was paid (UTC); today when omitted"""
+				paidOn: Date
+				"""How it was paid; the partner's payout method when omitted"""
+				method: String
+				"""The payment's reference, e.g. a transaction id"""
+				reference: String
+				note: String
+				"""
+				The amount paid; the whole amount owed when omitted, which must
+				reach the program's minimum payout
+				"""
+				amount: BigFloat
+				"""Their recent posts say they earn from their code"""
+				disclosureChecked: Boolean!
+			}
+
+			type RecordPartnerPayoutPayload {
+				payout: Payout
+			}
+
+			input VoidPartnerPayoutInput {
+				payoutId: UUID!
+				reason: String
+			}
+
+			type VoidPartnerPayoutPayload {
+				payout: Payout
+			}
+
+			enum PartnerCommissionReversalReason {
+				FRAUD
+				OTHER
+			}
+
+			input ReversePartnerCommissionInput {
+				commissionId: UUID!
+				reason: PartnerCommissionReversalReason!
+				note: String
+			}
+
+			type ReversePartnerCommissionPayload {
+				"""The commission after the reversal"""
+				commission: Commission
+			}
+
+			extend type Query {
+				"""
+				What each partner in a program earned, was paid and is owed, as of a
+				day (UTC; today when omitted). Any member of the workspace.
+				"""
+				partnerStatements(
+					organizationId: String!
+					programId: UUID!
+					asOf: Date
+				): [PartnerStatement!]!
+			}
+
 			extend type Mutation {
 				"""
 				Import Etsy Orders exports into a partner program. Orders whose
@@ -231,9 +595,70 @@ const PartnersPlugin = makeExtendSchemaPlugin((build) => {
 				resolvePartnerConversion(
 					input: ResolvePartnerConversionInput!
 				): ResolvePartnerConversionPayload
+
+				"""
+				Approve every pending commission in a program whose hold has ended,
+				in sale order: each earns the level its partner reached by the
+				sales approved before it, and keeps that rate from then on.
+				Approving again approves nothing new. Owners and admins, with
+				Partners on.
+				"""
+				approvePartnerCommissions(
+					input: ApprovePartnerCommissionsInput!
+				): ApprovePartnerCommissionsPayload
+
+				"""
+				Record a payment made to a partner outside Mantle. Needs their tax
+				form received and their disclosure checked. Pays the whole amount
+				owed unless an amount is given, and marks their oldest approved
+				commissions paid while they fit. Owners and admins, with Partners
+				on.
+				"""
+				recordPartnerPayout(
+					input: RecordPartnerPayoutInput!
+				): RecordPartnerPayoutPayload
+
+				"""
+				Void a payout recorded by mistake: its commissions return to
+				approved. Voiding again changes nothing. Owners and admins, with
+				Partners on.
+				"""
+				voidPartnerPayout(input: VoidPartnerPayoutInput!): VoidPartnerPayoutPayload
+
+				"""
+				Reverse a commission by hand (fraud or another reason); its sale
+				stops counting. A paid one lowers what is owed, and the next payout
+				nets it. Reversing again changes nothing. Owners and admins, with
+				Partners on.
+				"""
+				reversePartnerCommission(
+					input: ReversePartnerCommissionInput!
+				): ReversePartnerCommissionPayload
 			}
 		`,
     plans: {
+      Query: {
+        partnerStatements: EXPORTABLE(
+          (context, lambda, object, readPartnerStatements) =>
+            (_: unknown, fieldArgs: { getRaw: (name: string) => Step }) => {
+              const $caller = object({
+                observer: context().get("observer"),
+                organizationIds: context().get("organizationIds"),
+                organizations: context().get("organizations"),
+              }) as Step<Caller>;
+              const $args = object({
+                organizationId: fieldArgs.getRaw("organizationId"),
+                programId: fieldArgs.getRaw("programId"),
+                asOf: fieldArgs.getRaw("asOf"),
+              }) as Step<StatementsArgs>;
+
+              return lambda([$args, $caller], ([args, caller]) =>
+                readPartnerStatements(args, caller),
+              );
+            },
+          [context, lambda, object, readPartnerStatements],
+        ),
+      },
       Mutation: {
         importEtsyPartnerOrders: EXPORTABLE(
           (context, importEtsyPartnerOrders, object, sideEffect) =>
@@ -269,6 +694,98 @@ const PartnersPlugin = makeExtendSchemaPlugin((build) => {
               return object({ conversionId: $id });
             },
           [context, object, resolvePartnerConversion, sideEffect],
+        ),
+        approvePartnerCommissions: EXPORTABLE(
+          (approvePartnerCommissions, context, object, sideEffect) =>
+            (_: unknown, fieldArgs: { getRaw: (name: string) => Step }) => {
+              const $caller = object({
+                observer: context().get("observer"),
+                organizationIds: context().get("organizationIds"),
+                organizations: context().get("organizations"),
+              }) as Step<Caller>;
+
+              return sideEffect(
+                [fieldArgs.getRaw("input"), $caller],
+                ([input, caller]) =>
+                  approvePartnerCommissions(input as ApproveInput, caller),
+              );
+            },
+          [approvePartnerCommissions, context, object, sideEffect],
+        ),
+        recordPartnerPayout: EXPORTABLE(
+          (context, object, recordPartnerPayout, sideEffect) =>
+            (_: unknown, fieldArgs: { getRaw: (name: string) => Step }) => {
+              const $caller = object({
+                observer: context().get("observer"),
+                organizationIds: context().get("organizationIds"),
+                organizations: context().get("organizations"),
+              }) as Step<Caller>;
+              const $id = sideEffect(
+                [fieldArgs.getRaw("input"), $caller],
+                ([input, caller]) =>
+                  recordPartnerPayout(input as RecordPayoutInput, caller),
+              );
+
+              return object({ payoutId: $id });
+            },
+          [context, object, recordPartnerPayout, sideEffect],
+        ),
+        voidPartnerPayout: EXPORTABLE(
+          (context, object, sideEffect, voidPartnerPayout) =>
+            (_: unknown, fieldArgs: { getRaw: (name: string) => Step }) => {
+              const $caller = object({
+                observer: context().get("observer"),
+                organizationIds: context().get("organizationIds"),
+                organizations: context().get("organizations"),
+              }) as Step<Caller>;
+              const $id = sideEffect(
+                [fieldArgs.getRaw("input"), $caller],
+                ([input, caller]) =>
+                  voidPartnerPayout(input as VoidPayoutInput, caller),
+              );
+
+              return object({ payoutId: $id });
+            },
+          [context, object, sideEffect, voidPartnerPayout],
+        ),
+        reversePartnerCommission: EXPORTABLE(
+          (context, object, reversePartnerCommission, sideEffect) =>
+            (_: unknown, fieldArgs: { getRaw: (name: string) => Step }) => {
+              const $caller = object({
+                observer: context().get("observer"),
+                organizationIds: context().get("organizationIds"),
+                organizations: context().get("organizations"),
+              }) as Step<Caller>;
+              const $id = sideEffect(
+                [fieldArgs.getRaw("input"), $caller],
+                ([input, caller]) =>
+                  reversePartnerCommission(input as ReverseInput, caller),
+              );
+
+              return object({ commissionId: $id });
+            },
+          [context, object, reversePartnerCommission, sideEffect],
+        ),
+      },
+      ReversePartnerCommissionPayload: {
+        commission: EXPORTABLE(
+          (commissions) => ($payload: { get: (key: string) => Step }) =>
+            commissions.get({ id: $payload.get("commissionId") }),
+          [commissions],
+        ),
+      },
+      RecordPartnerPayoutPayload: {
+        payout: EXPORTABLE(
+          (payouts) => ($payload: { get: (key: string) => Step }) =>
+            payouts.get({ id: $payload.get("payoutId") }),
+          [payouts],
+        ),
+      },
+      VoidPartnerPayoutPayload: {
+        payout: EXPORTABLE(
+          (payouts) => ($payload: { get: (key: string) => Step }) =>
+            payouts.get({ id: $payload.get("payoutId") }),
+          [payouts],
         ),
       },
       ResolvePartnerConversionPayload: {

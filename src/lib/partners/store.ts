@@ -48,7 +48,7 @@ export class PartnerLedgerError extends Error {
 }
 
 /** How a partner's commission is figured: a fixed rate, or levels */
-interface Rule {
+export interface Rule {
   fixedRate: number | null;
   levels: Level[];
 }
@@ -69,6 +69,7 @@ export interface ProgramContext {
     organizationId: string;
     currency: string;
     holdDays: number;
+    minimumPayoutCents: number;
   };
   /** The program's default rule; null when it has none yet */
   defaultRule: Rule | null;
@@ -77,11 +78,17 @@ export interface ProgramContext {
   partners: ContextPartner[];
   /** Active Etsy codes of the program's partners */
   codes: { code: string; referralCodeId: string; partnerId: string }[];
+  /** Active Etsy codes of partners in the workspace's other programs */
+  otherProgramCodes: Set<string>;
 }
 
 /** A commission change to announce once the transaction commits */
 export interface CommissionEvent {
-  type: "mantle.commission.created" | "mantle.commission.reversed";
+  type:
+    | "mantle.commission.created"
+    | "mantle.commission.approved"
+    | "mantle.commission.paid"
+    | "mantle.commission.reversed";
   data: {
     id: string;
     organizationId: string;
@@ -122,7 +129,8 @@ export const toCents = (amount: string | number): number =>
 /** Whole cents to numeric(12,2) text */
 export const fromCents = (cents: number): string => (cents / 100).toFixed(2);
 
-const rateText = (rate: number) => rate.toFixed(4);
+/** A rate as numeric(5,4) text */
+export const rateText = (rate: number) => rate.toFixed(4);
 
 const DAY_MS = 86_400_000;
 
@@ -131,9 +139,10 @@ const addDays = (isoDate: string, days: number) =>
     .toISOString()
     .slice(0, 10);
 
-const now = () => new Date().toISOString();
+export const now = () => new Date().toISOString();
 
-const commissionEvent = (
+/** A commission row as its event carries it (no buyer data) */
+export const commissionEvent = (
   type: CommissionEvent["type"],
   row: typeof commissionTable.$inferSelect,
 ): CommissionEvent => ({
@@ -143,7 +152,7 @@ const commissionEvent = (
     organizationId: row.organizationId,
     partnerId: row.partnerId,
     conversionId: row.conversionId,
-    payoutId: null,
+    payoutId: row.payoutId ?? null,
     amount: row.amount,
     currency: row.currency,
     rate: row.rate,
@@ -254,23 +263,23 @@ export const loadProgramContext = async (
     }
   }
 
-  const codes = partnerIds.size
-    ? await tx
-        .select({
-          code: referralCodeTable.code,
-          referralCodeId: referralCodeTable.id,
-          partnerId: referralCodeTable.partnerId,
-        })
-        .from(referralCodeTable)
-        .where(
-          and(
-            eq(referralCodeTable.organizationId, organizationId),
-            eq(referralCodeTable.active, true),
-            eq(referralCodeTable.channel, "etsy"),
-            inArray(referralCodeTable.partnerId, [...partnerIds]),
-          ),
-        )
-    : [];
+  // Every active Etsy code in the workspace: this program's partners' codes
+  // attribute, and other programs' are not mistaken for shop-wide promos
+  const workspaceCodes = await tx
+    .select({
+      code: referralCodeTable.code,
+      referralCodeId: referralCodeTable.id,
+      partnerId: referralCodeTable.partnerId,
+    })
+    .from(referralCodeTable)
+    .where(
+      and(
+        eq(referralCodeTable.organizationId, organizationId),
+        eq(referralCodeTable.active, true),
+        eq(referralCodeTable.channel, "etsy"),
+      ),
+    );
+  const codes = workspaceCodes.filter((c) => partnerIds.has(c.partnerId));
 
   return {
     program: {
@@ -278,6 +287,7 @@ export const loadProgramContext = async (
       organizationId,
       currency: program.currency,
       holdDays: program.holdDays,
+      minimumPayoutCents: toCents(program.minimumPayout),
     },
     defaultRule: toRule(rules.find((r) => r.partnerId === null)),
     partnerRules,
@@ -293,12 +303,19 @@ export const loadProgramContext = async (
       levelSalesCents: toCents(p.levelSales),
     })),
     codes,
+    otherProgramCodes: new Set(
+      workspaceCodes
+        .filter((c) => !partnerIds.has(c.partnerId))
+        .map((c) => c.code.toUpperCase()),
+    ),
   };
 };
 
 /** The rule a partner earns under: their own, else the program's default */
-const ruleFor = (context: ProgramContext, partnerId: string): Rule | null =>
-  context.partnerRules.get(partnerId) ?? context.defaultRule;
+export const ruleFor = (
+  context: ProgramContext,
+  partnerId: string,
+): Rule | null => context.partnerRules.get(partnerId) ?? context.defaultRule;
 
 /** The base Etsy reported for a conversion, from its stored facts */
 const importedBaseCents = (facts: ConversionFacts) =>
@@ -472,22 +489,16 @@ export const reopenCommission = async (
 };
 
 /**
- * Re-rate a partner's pending commissions with the engine and create the
- * commission of every counted conversion that has none. Approved and paid
- * commissions keep their rate (frozen), and the level never drops below the
- * partner's level sales. A partner with no rule earns nothing yet
+ * A partner's conversions with their commissions, as the engine reads them:
+ * approved and paid commissions count toward the level and keep their rate
+ * (frozen). Level sales are read fresh, since they may have moved since the
+ * program context was loaded
  */
-export const reratePartner = async (
+export const loadPartnerLedger = async (
   tx: LedgerTx,
-  context: ProgramContext,
+  organizationId: string,
   partnerId: string,
-): Promise<CommissionEvent[]> => {
-  const rule = ruleFor(context, partnerId);
-  const partner = context.partners.find((p) => p.id === partnerId);
-
-  if (!rule || !partner) return [];
-
-  // Level sales may have moved since the context was loaded
+) => {
   const [levelRow] = await tx
     .select({ levelSales: partnerTable.levelSales })
     .from(partnerTable)
@@ -510,7 +521,7 @@ export const reratePartner = async (
     .where(
       and(
         eq(conversionTable.partnerId, partnerId),
-        eq(conversionTable.organizationId, context.program.organizationId),
+        eq(conversionTable.organizationId, organizationId),
       ),
     );
 
@@ -532,14 +543,42 @@ export const reratePartner = async (
     };
   });
 
+  return {
+    rows,
+    input,
+    frozenRates,
+    levelSalesCents: levelRow ? toCents(levelRow.levelSales) : null,
+  };
+};
+
+/**
+ * Re-rate a partner's pending commissions with the engine and create the
+ * commission of every counted conversion that has none. Approved and paid
+ * commissions keep their rate (frozen), and the level never drops below the
+ * partner's level sales. A partner with no rule earns nothing yet
+ */
+export const reratePartner = async (
+  tx: LedgerTx,
+  context: ProgramContext,
+  partnerId: string,
+): Promise<CommissionEvent[]> => {
+  const rule = ruleFor(context, partnerId);
+  const partner = context.partners.find((p) => p.id === partnerId);
+
+  if (!rule || !partner) return [];
+
+  const { rows, input, frozenRates, levelSalesCents } = await loadPartnerLedger(
+    tx,
+    context.program.organizationId,
+    partnerId,
+  );
+
   const rated = rateConversions(
     input,
     {
       fixedRate: rule.fixedRate,
       frozenRates,
-      floorSalesCents: levelRow
-        ? toCents(levelRow.levelSales)
-        : partner.levelSalesCents,
+      floorSalesCents: levelSalesCents ?? partner.levelSalesCents,
     },
     rule.levels,
   );

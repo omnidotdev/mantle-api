@@ -143,7 +143,9 @@ export const isDue = (
 
 /**
  * Phase 0's statement for one partner as of a date, from all of its
- * conversions and payouts. A counted sale past its hold is approved
+ * conversions and payouts. A counted sale is approved when its `approved`
+ * flag says so (the ledger's commission status), else once it is past its
+ * hold as of `asOf` (phase 0)
  */
 export const buildStatement = (
   conversions: EngineConversion[],
@@ -154,7 +156,7 @@ export const buildStatement = (
 ) => {
   const unique = dedupe(conversions).map((c) => ({
     ...c,
-    approved: isDue(c.occurredOn, asOf, settings.holdDays),
+    approved: c.approved ?? isDue(c.occurredOn, asOf, settings.holdDays),
   }));
   const { conversions: rated, ...level } = rateConversions(
     unique,

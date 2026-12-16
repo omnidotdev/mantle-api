@@ -244,6 +244,22 @@ describe("partner commission engine", () => {
     expect(rated.levelSalesCents).toBe(0);
   });
 
+  test("a statement keeps approved flags it is given over the hold", () => {
+    // Past its hold but not approved yet, and approved early by hand
+    const s = buildStatement(
+      [
+        { ...order("a", "2026-11-01", 100), approved: false },
+        { ...order("b", "2026-12-20", 100), approved: true },
+      ],
+      jane,
+      [],
+      settings,
+      "2027-01-05",
+    );
+    expect(s.pending.map((p) => p.id)).toEqual(["a"]);
+    expect(s.eligible.map((e) => e.id)).toEqual(["b"]);
+  });
+
   test("hold is whole UTC days from the sale date", () => {
     expect(isDue("2026-11-01", "2026-12-01", 30)).toBe(true);
     expect(isDue("2026-11-02", "2026-12-01", 30)).toBe(false);
