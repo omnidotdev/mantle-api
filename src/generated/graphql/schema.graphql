@@ -3607,6 +3607,7 @@ type OrganizationSetting implements Node {
   logoUrl: String
   registrationState: String
   hiddenFields: JSON!
+  enabledModules: [String]!
 }
 
 type SavedView implements Node {
