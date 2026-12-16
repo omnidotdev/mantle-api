@@ -440,6 +440,17 @@ describe("plan limits", () => {
       limit: 10,
       used: 1,
     });
+    // Partner limits come from the tier default; their usage is not counted yet
+    expect(byKey.max_partner_programs).toEqual({
+      key: "max_partner_programs",
+      limit: 1,
+      used: null,
+    });
+    expect(byKey.max_partners).toEqual({
+      key: "max_partners",
+      limit: 5,
+      used: null,
+    });
     // seats are unlimited on every tier, so they are not a reported limit
     expect(byKey.max_team_members).toBeUndefined();
 

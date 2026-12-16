@@ -8,7 +8,8 @@ import { gql, makeExtendSchemaPlugin } from "graphile-utils";
  * themselves are enforced server-side by PlanLimitsPlugin.
  *
  * `used` is null for limits Mantle does not count (workspace seats are managed
- * in the Omni account hub, and the feature flags have no usage)
+ * in the Omni account hub, and the feature flags have no usage). The partner
+ * limits report no usage until the Partners tables exist
  */
 const WorkspacePlanPlugin = makeExtendSchemaPlugin({
   typeDefs: gql`
@@ -90,6 +91,8 @@ const WorkspacePlanPlugin = makeExtendSchemaPlugin({
                 row?.invoice_events ?? 0,
                 row?.invoices_live ?? 0,
               ),
+              max_partner_programs: null,
+              max_partners: null,
             };
 
             return {
