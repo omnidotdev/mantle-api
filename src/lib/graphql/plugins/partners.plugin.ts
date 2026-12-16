@@ -216,6 +216,128 @@ const readPartnerStatements = EXPORTABLE(
   [],
 );
 
+type RecordPayoutInput = {
+  partnerId: string;
+  paidOn?: string | null;
+  method?: string | null;
+  reference?: string | null;
+  note?: string | null;
+  amount?: string | null;
+  disclosureChecked: boolean;
+};
+
+type VoidPayoutInput = { payoutId: string; reason?: string | null };
+
+/**
+ * The workspace of a partner, payout or commission, once the caller is shown
+ * to be an owner or admin of it with Partners on. Anyone else learns nothing
+ * about whether the record exists
+ */
+const authorizeLedgerRecord = EXPORTABLE(
+  () =>
+    async (
+      kind: "partner" | "payout" | "commission",
+      id: string,
+      caller: Caller,
+    ): Promise<string> => {
+      const { GraphQLError } = await import("graphql");
+      const { dbPool } = await import("lib/db/db");
+      const { assertWorkspaceAdmin } = await import("lib/authz");
+      const { assertWorkspaceAccess } = await import(
+        "lib/graphql/workspaceAccess"
+      );
+      const { assertModuleEnabled } = await import("lib/modules");
+      const { recordOrganization } = await import("lib/partners/payouts");
+
+      if (!caller.observer) assertWorkspaceAccess(caller, null);
+
+      const organizationId = await recordOrganization(dbPool, kind, id);
+      if (!organizationId) {
+        assertWorkspaceAccess(caller, null);
+        const label = kind[0]?.toUpperCase() + kind.slice(1);
+        throw new GraphQLError(`${label} not found`, {
+          extensions: { code: "NOT_FOUND" },
+        });
+      }
+      assertWorkspaceAccess(caller, organizationId);
+      await assertWorkspaceAdmin(caller, organizationId);
+      await assertModuleEnabled(dbPool, organizationId, "partners");
+
+      return organizationId;
+    },
+  [],
+);
+
+/**
+ * Authorize, then record a payment to a partner, returning the payout's id.
+ * Commission events go out once it committed
+ */
+const recordPartnerPayout = EXPORTABLE(
+  (authorizeLedgerRecord) =>
+    async (input: RecordPayoutInput, caller: Caller): Promise<string> => {
+      const { GraphQLError } = await import("graphql");
+      const { dbPool } = await import("lib/db/db");
+      const { emitCommissionEvents } = await import("lib/partners/ledger");
+      const { recordPayout } = await import("lib/partners/payouts");
+      const { PartnerLedgerError } = await import("lib/partners/store");
+
+      const organizationId = await authorizeLedgerRecord(
+        "partner",
+        input.partnerId,
+        caller,
+      );
+
+      try {
+        const { payoutId, events } = await recordPayout(
+          dbPool,
+          organizationId,
+          { ...input, recordedBy: caller.observer?.id ?? null },
+        );
+        emitCommissionEvents(events);
+
+        return payoutId;
+      } catch (err) {
+        if (err instanceof PartnerLedgerError)
+          throw new GraphQLError(err.message, {
+            extensions: { code: err.code },
+          });
+        throw err;
+      }
+    },
+  [authorizeLedgerRecord],
+);
+
+/** Authorize, then void a payout, returning its id */
+const voidPartnerPayout = EXPORTABLE(
+  (authorizeLedgerRecord) =>
+    async (input: VoidPayoutInput, caller: Caller): Promise<string> => {
+      const { GraphQLError } = await import("graphql");
+      const { dbPool } = await import("lib/db/db");
+      const { emitCommissionEvents } = await import("lib/partners/ledger");
+      const { voidPayout } = await import("lib/partners/payouts");
+      const { PartnerLedgerError } = await import("lib/partners/store");
+
+      const organizationId = await authorizeLedgerRecord(
+        "payout",
+        input.payoutId,
+        caller,
+      );
+
+      try {
+        emitCommissionEvents(await voidPayout(dbPool, organizationId, input));
+
+        return input.payoutId;
+      } catch (err) {
+        if (err instanceof PartnerLedgerError)
+          throw new GraphQLError(err.message, {
+            extensions: { code: err.code },
+          });
+        throw err;
+      }
+    },
+  [authorizeLedgerRecord],
+);
+
 /**
  * Partners module mutations that write the money ledger (conversions,
  * commissions and payouts), which the generated CRUD only reads, and the
@@ -226,6 +348,8 @@ const readPartnerStatements = EXPORTABLE(
 const PartnersPlugin = makeExtendSchemaPlugin((build) => {
   const conversions = build.input.pgRegistry.pgResources.conversion;
   if (!conversions) throw new Error("conversion resource not found");
+  const payouts = build.input.pgRegistry.pgResources.payout;
+  if (!payouts) throw new Error("payout resource not found");
 
   return {
     typeDefs: gql`
@@ -346,6 +470,37 @@ const PartnersPlugin = makeExtendSchemaPlugin((build) => {
 				conversionCount: Int!
 			}
 
+			input RecordPartnerPayoutInput {
+				partnerId: UUID!
+				"""The day it was paid (UTC); today when omitted"""
+				paidOn: Date
+				"""How it was paid; the partner's payout method when omitted"""
+				method: String
+				"""The payment's reference, e.g. a transaction id"""
+				reference: String
+				note: String
+				"""
+				The amount paid; the whole amount owed when omitted, which must
+				reach the program's minimum payout
+				"""
+				amount: BigFloat
+				"""Their recent posts say they earn from their code"""
+				disclosureChecked: Boolean!
+			}
+
+			type RecordPartnerPayoutPayload {
+				payout: Payout
+			}
+
+			input VoidPartnerPayoutInput {
+				payoutId: UUID!
+				reason: String
+			}
+
+			type VoidPartnerPayoutPayload {
+				payout: Payout
+			}
+
 			extend type Query {
 				"""
 				What each partner in a program earned, was paid and is owed, as of a
@@ -390,6 +545,24 @@ const PartnersPlugin = makeExtendSchemaPlugin((build) => {
 				approvePartnerCommissions(
 					input: ApprovePartnerCommissionsInput!
 				): ApprovePartnerCommissionsPayload
+
+				"""
+				Record a payment made to a partner outside Mantle. Needs their tax
+				form received and their disclosure checked. Pays the whole amount
+				owed unless an amount is given, and marks their oldest approved
+				commissions paid while they fit. Owners and admins, with Partners
+				on.
+				"""
+				recordPartnerPayout(
+					input: RecordPartnerPayoutInput!
+				): RecordPartnerPayoutPayload
+
+				"""
+				Void a payout recorded by mistake: its commissions return to
+				approved. Voiding again changes nothing. Owners and admins, with
+				Partners on.
+				"""
+				voidPartnerPayout(input: VoidPartnerPayoutInput!): VoidPartnerPayoutPayload
 			}
 		`,
     plans: {
@@ -467,6 +640,56 @@ const PartnersPlugin = makeExtendSchemaPlugin((build) => {
               );
             },
           [approvePartnerCommissions, context, object, sideEffect],
+        ),
+        recordPartnerPayout: EXPORTABLE(
+          (context, object, recordPartnerPayout, sideEffect) =>
+            (_: unknown, fieldArgs: { getRaw: (name: string) => Step }) => {
+              const $caller = object({
+                observer: context().get("observer"),
+                organizationIds: context().get("organizationIds"),
+                organizations: context().get("organizations"),
+              }) as Step<Caller>;
+              const $id = sideEffect(
+                [fieldArgs.getRaw("input"), $caller],
+                ([input, caller]) =>
+                  recordPartnerPayout(input as RecordPayoutInput, caller),
+              );
+
+              return object({ payoutId: $id });
+            },
+          [context, object, recordPartnerPayout, sideEffect],
+        ),
+        voidPartnerPayout: EXPORTABLE(
+          (context, object, sideEffect, voidPartnerPayout) =>
+            (_: unknown, fieldArgs: { getRaw: (name: string) => Step }) => {
+              const $caller = object({
+                observer: context().get("observer"),
+                organizationIds: context().get("organizationIds"),
+                organizations: context().get("organizations"),
+              }) as Step<Caller>;
+              const $id = sideEffect(
+                [fieldArgs.getRaw("input"), $caller],
+                ([input, caller]) =>
+                  voidPartnerPayout(input as VoidPayoutInput, caller),
+              );
+
+              return object({ payoutId: $id });
+            },
+          [context, object, sideEffect, voidPartnerPayout],
+        ),
+      },
+      RecordPartnerPayoutPayload: {
+        payout: EXPORTABLE(
+          (payouts) => ($payload: { get: (key: string) => Step }) =>
+            payouts.get({ id: $payload.get("payoutId") }),
+          [payouts],
+        ),
+      },
+      VoidPartnerPayoutPayload: {
+        payout: EXPORTABLE(
+          (payouts) => ($payload: { get: (key: string) => Step }) =>
+            payouts.get({ id: $payload.get("payoutId") }),
+          [payouts],
         ),
       },
       ResolvePartnerConversionPayload: {

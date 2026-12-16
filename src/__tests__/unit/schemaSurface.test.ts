@@ -80,6 +80,10 @@ const POLICY: SchemaSurfacePolicy = {
       "owner or admin of the conversion's workspace (assertWorkspaceAdmin), Partners on (assertModuleEnabled)",
     approvePartnerCommissions:
       "owner or admin of the workspace (assertWorkspaceAdmin), Partners on (assertModuleEnabled)",
+    recordPartnerPayout:
+      "owner or admin of the partner's workspace (assertWorkspaceAdmin), Partners on (assertModuleEnabled)",
+    voidPartnerPayout:
+      "owner or admin of the payout's workspace (assertWorkspaceAdmin), Partners on (assertModuleEnabled)",
   },
 };
 

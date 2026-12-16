@@ -11929,6 +11929,32 @@ type Mutation {
     """
     input: ApprovePartnerCommissionsInput!
   ): ApprovePartnerCommissionsPayload
+
+  """
+  Record a payment made to a partner outside Mantle. Needs their tax
+  form received and their disclosure checked. Pays the whole amount
+  owed unless an amount is given, and marks their oldest approved
+  commissions paid while they fit. Owners and admins, with Partners
+  on.
+  """
+  recordPartnerPayout(
+    """
+    The exclusive input argument for this mutation. An object type, make sure to see documentation for this object’s fields.
+    """
+    input: RecordPartnerPayoutInput!
+  ): RecordPartnerPayoutPayload
+
+  """
+  Void a payout recorded by mistake: its commissions return to
+  approved. Voiding again changes nothing. Owners and admins, with
+  Partners on.
+  """
+  voidPartnerPayout(
+    """
+    The exclusive input argument for this mutation. An object type, make sure to see documentation for this object’s fields.
+    """
+    input: VoidPartnerPayoutInput!
+  ): VoidPartnerPayoutPayload
 }
 
 input ImportEtsyPartnerOrdersInput {
@@ -12072,4 +12098,40 @@ type PartnerStatement {
 
   """Counted conversions"""
   conversionCount: Int!
+}
+
+input RecordPartnerPayoutInput {
+  partnerId: UUID!
+
+  """The day it was paid (UTC); today when omitted"""
+  paidOn: Date
+
+  """How it was paid; the partner's payout method when omitted"""
+  method: String
+
+  """The payment's reference, e.g. a transaction id"""
+  reference: String
+  note: String
+
+  """
+  The amount paid; the whole amount owed when omitted, which must
+  reach the program's minimum payout
+  """
+  amount: BigFloat
+
+  """Their recent posts say they earn from their code"""
+  disclosureChecked: Boolean!
+}
+
+type RecordPartnerPayoutPayload {
+  payout: Payout
+}
+
+input VoidPartnerPayoutInput {
+  payoutId: UUID!
+  reason: String
+}
+
+type VoidPartnerPayoutPayload {
+  payout: Payout
 }

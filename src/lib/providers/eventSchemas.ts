@@ -45,6 +45,10 @@ const COMMISSION_EVENTS = [
     "A partner's commission cleared its hold and was approved, or its payout was voided",
   ],
   [
+    "mantle.commission.paid",
+    "A partner's approved commission was paid by a recorded payout",
+  ],
+  [
     "mantle.commission.reversed",
     "A partner's commission was reversed (refund, adjustment, self-referral or a human's exclusion)",
   ],

@@ -1,14 +1,19 @@
 /**
  * Partner ledger operations after a sale is attributed: approving
- * commissions once their hold ends, and statements of what each partner
- * earned, was paid and is owed. Each runs in one transaction under the
+ * commissions once their hold ends, statements of what each partner earned,
+ * was paid and is owed, and recording and voiding payouts. Each runs in one transaction under the
  * workspace's partner lock (./store), and returns the commission events to
  * emit once it commits. Callers check who may run them
  */
 
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 
-import { commissionTable, partnerTable, payoutTable } from "lib/db/schema";
+import {
+  commissionTable,
+  conversionTable,
+  partnerTable,
+  payoutTable,
+} from "lib/db/schema";
 import { buildStatement, isDue, rateConversions } from "./engine";
 import {
   PartnerLedgerError,
@@ -35,9 +40,11 @@ const parseDay = (value: string | null | undefined, field: string): string => {
   if (value === null || value === undefined || value === "") return today();
 
   const day = value.trim();
+  const time = Date.parse(`${day}T00:00:00Z`);
   const valid =
     /^\d{4}-\d{2}-\d{2}$/.test(day) &&
-    new Date(`${day}T00:00:00Z`).toISOString().startsWith(day);
+    !Number.isNaN(time) &&
+    new Date(time).toISOString().startsWith(day);
 
   if (!valid)
     throw new PartnerLedgerError(
@@ -307,3 +314,284 @@ export const partnerStatements = (
     );
   });
 };
+
+/** Money for a message, e.g. $6.20 */
+const money = (cents: number, currency: string) =>
+  new Intl.NumberFormat("en-US", { style: "currency", currency }).format(
+    cents / 100,
+  );
+
+/** An amount in dollars and cents above 0, in cents; null when none is given */
+const parseAmount = (value: string | null | undefined): number | null => {
+  if (value === null || value === undefined || value === "") return null;
+
+  const cents = /^\d{1,10}(\.\d{1,2})?$/.test(value.trim())
+    ? toCents(value.trim())
+    : 0;
+  if (cents <= 0)
+    throw new PartnerLedgerError(
+      "Enter the amount in dollars and cents, above 0",
+      "INVALID_AMOUNT",
+    );
+
+  return cents;
+};
+
+const trimmed = (value: string | null | undefined) => value?.trim() || null;
+
+/** The workspace a partner, payout or commission belongs to, or null when there is none */
+export const recordOrganization = async (
+  db: ChannelDb,
+  kind: "partner" | "payout" | "commission",
+  id: string,
+): Promise<string | null> => {
+  const table = {
+    partner: partnerTable,
+    payout: payoutTable,
+    commission: commissionTable,
+  }[kind];
+  const [row] = await db
+    .select({ organizationId: table.organizationId })
+    .from(table)
+    .where(eq(table.id, id));
+
+  return row?.organizationId ?? null;
+};
+
+interface RecordPayoutInput {
+  partnerId: string;
+  /** YYYY-MM-DD; today (UTC) when omitted */
+  paidOn?: string | null;
+  /** How it was paid; the partner's payout method when omitted */
+  method?: string | null;
+  reference?: string | null;
+  note?: string | null;
+  /** Dollars and cents; the whole amount owed when omitted */
+  amount?: string | null;
+  /** Their recent posts say they earn from their code */
+  disclosureChecked: boolean;
+  /** User id of whoever records it */
+  recordedBy: string | null;
+}
+
+/**
+ * Record a payment made to a partner outside Mantle. Refused until their tax
+ * form is received and their disclosure is checked, and when nothing is
+ * owed. Without an amount it pays the whole amount owed, which must reach the
+ * program's minimum (a smaller balance carries over); an amount entered by
+ * hand may be smaller, never more than owed. Approved commissions are then
+ * marked paid, oldest first, while they fit in this payout plus any earlier
+ * payment not yet matched to a commission (e.g. one whose commission was
+ * reversed after it was paid)
+ */
+export const recordPayout = (
+  db: ChannelDb,
+  organizationId: string,
+  input: RecordPayoutInput,
+): Promise<{ payoutId: string; events: CommissionEvent[] }> => {
+  const paidOn = parseDay(input.paidOn, "payment date");
+  const entered = parseAmount(input.amount);
+
+  return withPartnersLock(db, organizationId, async (tx) => {
+    const [partner] = await tx
+      .select()
+      .from(partnerTable)
+      .where(
+        and(
+          eq(partnerTable.id, input.partnerId),
+          eq(partnerTable.organizationId, organizationId),
+        ),
+      );
+    if (!partner)
+      throw new PartnerLedgerError("Partner not found", "NOT_FOUND");
+
+    if (partner.taxFormStatus !== "received")
+      throw new PartnerLedgerError(
+        "Record their W-9 or W-8BEN before paying",
+        "TAX_FORM_MISSING",
+      );
+    if (!input.disclosureChecked)
+      throw new PartnerLedgerError(
+        "Confirm their recent posts say they earn from their code",
+        "DISCLOSURE_UNCHECKED",
+      );
+
+    const context = await loadProgramContext(
+      tx,
+      organizationId,
+      partner.programId,
+    );
+    const { currency, minimumPayoutCents } = context.program;
+    const member = context.partners.find((p) => p.id === partner.id);
+    if (!member) throw new PartnerLedgerError("Partner not found", "NOT_FOUND");
+
+    const { owedCents } = await statementFor(tx, context, member, paidOn);
+
+    if (owedCents <= 0)
+      throw new PartnerLedgerError(
+        `Nothing is owed to ${member.name || "this partner"} right now`,
+        "NOTHING_OWED",
+      );
+    if (entered === null && owedCents < minimumPayoutCents)
+      throw new PartnerLedgerError(
+        `Owed ${money(owedCents, currency)} is below the ${money(minimumPayoutCents, currency)} minimum; it carries over`,
+        "BELOW_MINIMUM",
+      );
+    if (entered !== null && entered > owedCents)
+      throw new PartnerLedgerError(
+        `This is more than the ${money(owedCents, currency)} owed`,
+        "INVALID_AMOUNT",
+      );
+
+    const amountCents = entered ?? owedCents;
+
+    // Earlier payments not matched to a paid commission count toward this one
+    const [matched] = await tx
+      .select({
+        paid: sql<string>`coalesce((select sum(${payoutTable.amount}) from ${payoutTable} where ${payoutTable.partnerId} = ${partner.id} and ${payoutTable.voidedAt} is null), 0)`,
+        allocated: sql<string>`coalesce((select sum(${commissionTable.amount}) from ${commissionTable} where ${commissionTable.partnerId} = ${partner.id} and ${commissionTable.status} = 'paid'), 0)`,
+      })
+      .from(partnerTable)
+      .where(eq(partnerTable.id, partner.id));
+    let funds =
+      amountCents +
+      Math.max(
+        0,
+        toCents(matched?.paid ?? 0) - toCents(matched?.allocated ?? 0),
+      );
+
+    const [payout] = await tx
+      .insert(payoutTable)
+      .values({
+        organizationId,
+        partnerId: partner.id,
+        amount: fromCents(amountCents),
+        currency,
+        paidOn,
+        method: trimmed(input.method) ?? partner.payoutMethod,
+        reference: trimmed(input.reference),
+        note: trimmed(input.note),
+        recordedBy: input.recordedBy,
+        origin: "mantle",
+        disclosureChecked: true,
+      })
+      .returning({ id: payoutTable.id });
+    if (!payout) throw new Error("payout insert returned no row");
+
+    const approved = await tx
+      .select({ id: commissionTable.id, amount: commissionTable.amount })
+      .from(commissionTable)
+      .innerJoin(
+        conversionTable,
+        eq(conversionTable.id, commissionTable.conversionId),
+      )
+      .where(
+        and(
+          eq(commissionTable.partnerId, partner.id),
+          eq(commissionTable.status, "approved"),
+        ),
+      )
+      .orderBy(
+        asc(conversionTable.occurredOn),
+        asc(conversionTable.externalOrderId),
+      );
+
+    const fits: string[] = [];
+    for (const commission of approved) {
+      const cents = toCents(commission.amount);
+      if (cents > funds) break;
+      funds -= cents;
+      fits.push(commission.id);
+    }
+
+    const paidAt = now();
+    const paid = fits.length
+      ? await tx
+          .update(commissionTable)
+          .set({
+            status: "paid",
+            payoutId: payout.id,
+            paidAt,
+            updatedAt: paidAt,
+          })
+          .where(
+            and(
+              inArray(commissionTable.id, fits),
+              eq(commissionTable.status, "approved"),
+            ),
+          )
+          .returning()
+      : [];
+    const order = new Map(fits.map((id, index) => [id, index]));
+    paid.sort((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0));
+
+    return {
+      payoutId: payout.id,
+      events: paid.map((row) => commissionEvent("mantle.commission.paid", row)),
+    };
+  });
+};
+
+/**
+ * Void a payout recorded by mistake: it no longer counts, and the
+ * commissions it paid return to approved. Voiding again changes nothing
+ */
+export const voidPayout = (
+  db: ChannelDb,
+  organizationId: string,
+  input: { payoutId: string; reason?: string | null },
+): Promise<CommissionEvent[]> =>
+  withPartnersLock(db, organizationId, async (tx) => {
+    const voidedAt = now();
+    const [voided] = await tx
+      .update(payoutTable)
+      .set({
+        voidedAt,
+        voidReason: trimmed(input.reason),
+        updatedAt: voidedAt,
+      })
+      .where(
+        and(
+          eq(payoutTable.id, input.payoutId),
+          eq(payoutTable.organizationId, organizationId),
+          isNull(payoutTable.voidedAt),
+        ),
+      )
+      .returning({ id: payoutTable.id });
+
+    if (!voided) {
+      const [existing] = await tx
+        .select({ id: payoutTable.id })
+        .from(payoutTable)
+        .where(
+          and(
+            eq(payoutTable.id, input.payoutId),
+            eq(payoutTable.organizationId, organizationId),
+          ),
+        );
+      if (!existing)
+        throw new PartnerLedgerError("Payout not found", "NOT_FOUND");
+
+      return [];
+    }
+
+    const returned = await tx
+      .update(commissionTable)
+      .set({
+        status: "approved",
+        payoutId: null,
+        paidAt: null,
+        updatedAt: voidedAt,
+      })
+      .where(
+        and(
+          eq(commissionTable.payoutId, voided.id),
+          eq(commissionTable.status, "paid"),
+        ),
+      )
+      .returning();
+
+    return returned.map((row) =>
+      commissionEvent("mantle.commission.approved", row),
+    );
+  });

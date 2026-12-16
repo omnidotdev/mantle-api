@@ -4,7 +4,12 @@ import { setModule } from "lib/modules";
 import { buildStatement } from "lib/partners/engine";
 import { parseCsv, readEtsyOrders } from "lib/partners/etsyCsv";
 import { importEtsyOrders } from "lib/partners/ledger";
-import { approveCommissions, partnerStatements } from "lib/partners/payouts";
+import {
+  approveCommissions,
+  partnerStatements,
+  recordPayout,
+  voidPayout,
+} from "lib/partners/payouts";
 import { events } from "lib/providers";
 import { setupTestContext } from "test/setup/testContext";
 
@@ -418,6 +423,260 @@ describe("partner payouts", () => {
         .graphqlAs({ id: "user-outsider", name: "Outsider" }, ["org-other"])
         .execute(STATEMENTS, variables);
       expect(code(outsider)).toBe("FORBIDDEN");
+    });
+  });
+  describe("payouts", () => {
+    /** Approved commissions of $15.00, $12.00 and $3.00 (flat 15%), owed $30.00 */
+    const seedOwed = async () => {
+      const seeded = await seed();
+      await importRows(seeded.programId, [
+        { date: "11/01/26", id: "a", value: 100 },
+        { date: "11/02/26", id: "b", value: 80 },
+        { date: "11/03/26", id: "c", value: 20 },
+      ]);
+      await approve(seeded.programId, "2027-01-05");
+      return seeded;
+    };
+
+    const pay = (
+      partnerId: string,
+      input: { amount?: string; disclosureChecked?: boolean } = {},
+    ) =>
+      recordPayout(ctx.db, ORG, {
+        partnerId,
+        paidOn: "2027-01-06",
+        method: "PayPal",
+        reference: "PP-1",
+        disclosureChecked: true,
+        recordedBy: owner.id,
+        ...input,
+      });
+
+    const owed = async (programId: string) =>
+      (await partnerStatements(ctx.db, ORG, programId, "2027-01-06"))[0]?.owed;
+
+    const paidRows = async () =>
+      (
+        await ctx.pool.query<{
+          external_order_id: string;
+          status: string;
+          payout_id: string | null;
+          paid: boolean;
+        }>(
+          `select v.external_order_id, c.status, c.payout_id, c.paid_at is not null as paid
+             from commission c join conversion v on v.id = c.conversion_id
+            order by v.external_order_id`,
+        )
+      ).rows;
+
+    test("pays the whole amount owed by default", async () => {
+      const { programId, partnerId } = await seedOwed();
+
+      const { payoutId, events } = await pay(partnerId);
+
+      const { rows } = await ctx.pool.query(
+        "select amount, currency, paid_on::text, method, reference, recorded_by, origin, disclosure_checked from payout",
+      );
+      expect(rows).toEqual([
+        {
+          amount: "30.00",
+          currency: "USD",
+          paid_on: "2027-01-06",
+          method: "PayPal",
+          reference: "PP-1",
+          recorded_by: owner.id,
+          origin: "mantle",
+          disclosure_checked: true,
+        },
+      ]);
+      expect(await paidRows()).toEqual([
+        { external_order_id: "a", status: "paid", payout_id: payoutId, paid: true },
+        { external_order_id: "b", status: "paid", payout_id: payoutId, paid: true },
+        { external_order_id: "c", status: "paid", payout_id: payoutId, paid: true },
+      ]);
+      expect(events.map((e) => [e.type, e.data.payoutId])).toEqual([
+        ["mantle.commission.paid", payoutId],
+        ["mantle.commission.paid", payoutId],
+        ["mantle.commission.paid", payoutId],
+      ]);
+      expect(await owed(programId)).toBe("0.00");
+
+      await expect(pay(partnerId)).rejects.toThrow("Nothing is owed to Jane Doe");
+    });
+
+    test("an amount below the minimum carries over unless one is entered", async () => {
+      const { programId, partnerId } = await seed({ rate: 0.1 });
+      await importFiles(programId, [ETSY_CSV]);
+      await approve(programId, "2027-01-15");
+
+      // $1.00 covers neither commission, so both stay approved
+      await pay(partnerId, { amount: "1.00" });
+      expect((await paidRows()).map((r) => r.status)).toEqual([
+        "approved",
+        "approved",
+      ]);
+      expect(await owed(programId)).toBe("6.20");
+
+      await expect(pay(partnerId)).rejects.toThrow(
+        "Owed $6.20 is below the $25.00 minimum; it carries over",
+      );
+
+      // Entered by hand, the rest is paid, and the earlier $1.00 counts toward it
+      await pay(partnerId, { amount: "6.20" });
+      expect((await paidRows()).map((r) => r.status)).toEqual(["paid", "paid"]);
+      expect(await owed(programId)).toBe("0.00");
+    });
+
+    test("is refused until their tax form is received", async () => {
+      const { partnerId } = await seedOwed();
+      await ctx.pool.query(
+        "update partner set tax_form_status = 'requested' where id = $1",
+        [partnerId],
+      );
+
+      await expect(pay(partnerId)).rejects.toThrow(
+        "Record their W-9 or W-8BEN before paying",
+      );
+      expect((await ctx.pool.query("select 1 from payout")).rowCount).toBe(0);
+    });
+
+    test("is refused until their disclosure is checked", async () => {
+      const { partnerId } = await seedOwed();
+
+      await expect(pay(partnerId, { disclosureChecked: false })).rejects.toThrow(
+        "Confirm their recent posts say they earn from their code",
+      );
+      expect((await ctx.pool.query("select 1 from payout")).rowCount).toBe(0);
+    });
+
+    test("a smaller amount pays the oldest commissions that fit", async () => {
+      const { programId, partnerId } = await seedOwed();
+
+      await pay(partnerId, { amount: "27.00" });
+
+      expect((await paidRows()).map((r) => [r.external_order_id, r.status])).toEqual([
+        ["a", "paid"],
+        ["b", "paid"],
+        ["c", "approved"],
+      ]);
+      expect(await owed(programId)).toBe("3.00");
+
+      await expect(pay(partnerId, { amount: "3.01" })).rejects.toThrow(
+        "more than the $3.00 owed",
+      );
+    });
+
+    test("voiding returns its commissions to approved, once", async () => {
+      const { programId, partnerId } = await seedOwed();
+      const { payoutId } = await pay(partnerId);
+
+      const voided = await voidPayout(ctx.db, ORG, {
+        payoutId,
+        reason: "Sent to the wrong account",
+      });
+      expect(voided.map((e) => [e.type, e.data.status, e.data.payoutId])).toEqual([
+        ["mantle.commission.approved", "approved", null],
+        ["mantle.commission.approved", "approved", null],
+        ["mantle.commission.approved", "approved", null],
+      ]);
+      expect(await paidRows()).toEqual([
+        { external_order_id: "a", status: "approved", payout_id: null, paid: false },
+        { external_order_id: "b", status: "approved", payout_id: null, paid: false },
+        { external_order_id: "c", status: "approved", payout_id: null, paid: false },
+      ]);
+      expect(await owed(programId)).toBe("30.00");
+
+      const { rows } = await ctx.pool.query(
+        "select void_reason, voided_at is not null as voided from payout",
+      );
+      expect(rows).toEqual([
+        { void_reason: "Sent to the wrong account", voided: true },
+      ]);
+
+      expect(await voidPayout(ctx.db, ORG, { payoutId, reason: null })).toEqual(
+        [],
+      );
+      expect(
+        (await ctx.pool.query("select void_reason from payout")).rows,
+      ).toEqual([{ void_reason: "Sent to the wrong account" }]);
+    });
+
+    test("through GraphQL, owners and admins record and void payouts", async () => {
+      const { programId, partnerId } = await seedOwed();
+      emit.mockClear();
+
+      const RECORD = /* GraphQL */ `
+        mutation ($input: RecordPartnerPayoutInput!) {
+          recordPartnerPayout(input: $input) {
+            payout { rowId amount paidOn method reference disclosureChecked }
+          }
+        }
+      `;
+      const VOID = /* GraphQL */ `
+        mutation ($input: VoidPartnerPayoutInput!) {
+          voidPartnerPayout(input: $input) { payout { rowId voidReason } }
+        }
+      `;
+      const input = {
+        partnerId,
+        paidOn: "2027-01-06",
+        method: "PayPal",
+        reference: "PP-1",
+        disclosureChecked: true,
+      };
+
+      const denied = await asMember().execute(RECORD, { input });
+      expect(code(denied)).toBe("FORBIDDEN");
+      const outsider = await ctx
+        .graphqlAs({ id: "user-outsider", name: "Outsider" }, ["org-other"])
+        .execute(RECORD, { input });
+      expect(code(outsider)).toBe("FORBIDDEN");
+
+      const noForm = await asOwner().execute(RECORD, {
+        input: { ...input, disclosureChecked: false },
+      });
+      expect(noForm.errors?.[0]?.message).toBe(
+        "Confirm their recent posts say they earn from their code",
+      );
+
+      const result = await asOwner().execute<{
+        recordPartnerPayout: { payout: { rowId: string; amount: string } };
+      }>(RECORD, { input });
+      expect(result.errors).toBeUndefined();
+      expect(result.data?.recordPartnerPayout.payout).toMatchObject({
+        amount: "30.00",
+        paidOn: "2027-01-06",
+        method: "PayPal",
+        reference: "PP-1",
+        disclosureChecked: true,
+      });
+      expect((await emitted()).map((e) => e.type)).toEqual([
+        "mantle.commission.paid",
+        "mantle.commission.paid",
+        "mantle.commission.paid",
+      ]);
+      const payoutId = result.data!.recordPartnerPayout.payout.rowId;
+
+      // Payouts are read-only over the generated CRUD
+      const generated = await asOwner().execute(
+        "mutation ($id: UUID!) { deletePayout(input: { rowId: $id }) { clientMutationId } }",
+        { id: payoutId },
+      );
+      expect(generated.errors).toBeDefined();
+
+      const voidDenied = await asMember().execute(VOID, {
+        input: { payoutId, reason: "wrong" },
+      });
+      expect(code(voidDenied)).toBe("FORBIDDEN");
+
+      const voided = await asOwner().execute(VOID, {
+        input: { payoutId, reason: "wrong" },
+      });
+      expect(voided.errors).toBeUndefined();
+      expect(voided.data).toEqual({
+        voidPartnerPayout: { payout: { rowId: payoutId, voidReason: "wrong" } },
+      });
+      expect(await owed(programId)).toBe("30.00");
     });
   });
 });
