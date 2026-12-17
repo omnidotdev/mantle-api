@@ -27,6 +27,7 @@ import { armorPlugin, authenticationPlugin } from "lib/graphql/plugins";
 import idpWebhook from "lib/idp/idpWebhook";
 import { maintenanceMiddleware } from "lib/middleware/maintenance";
 import { startPartnerScheduler } from "lib/partners/scheduler";
+import signetWebhook from "lib/partners/signetWebhook";
 import heraldOptOutWebhook from "lib/people/heraldOptOutWebhook";
 import peopleApi from "lib/people/peopleApi";
 import printFileDownloadRoute from "lib/printFiles/downloadRoute";
@@ -86,6 +87,8 @@ const app = new Elysia()
   // Herald delivery and engagement events for campaign emails
   // Herald opt-outs from Mantle-backed audiences withdraw email consent
   .use(heraldOptOutWebhook)
+  // Signet onboarding requests a partner signed (or that were voided)
+  .use(signetWebhook)
   // A workspace's people for machine readers holding a workspace API key
   .use(peopleApi)
   // Variant print files for workspace members (TEMPORARY until Foundry)

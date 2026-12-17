@@ -90,6 +90,8 @@ const POLICY: SchemaSurfacePolicy = {
       "owner or admin of the payout's workspace (assertWorkspaceAdmin), Partners on (assertModuleEnabled)",
     reversePartnerCommission:
       "owner or admin of the commission's workspace (assertWorkspaceAdmin), Partners on (assertModuleEnabled)",
+    sendPartnerOnboarding:
+      "owner or admin of the partner's workspace (assertWorkspaceAdmin), Partners on (assertModuleEnabled), signed in as a person (Signet sends on their behalf)",
   },
 };
 

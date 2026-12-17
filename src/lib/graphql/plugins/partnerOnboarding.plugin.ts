@@ -1,0 +1,164 @@
+import { EXPORTABLE } from "graphile-export";
+import { gql, makeExtendSchemaPlugin } from "graphile-utils";
+import { context, object, sideEffect } from "postgraphile/grafast";
+
+import type { Observer } from "lib/graphql/plugins/authentication.plugin";
+import type { Step } from "postgraphile/grafast";
+
+type Caller = {
+  observer?: Observer | null;
+  organizationIds?: string[];
+  organizations?: Array<{ id: string; roles: string[] }>;
+  request?: Request;
+};
+
+type SendInput = { partnerId: string; agreement?: string | null };
+
+/**
+ * Authorize, then ask Signet to send a partner their onboarding, returning
+ * the partner's id. Owners and admins of the partner's workspace with
+ * Partners on, signed in as themselves (Signet sends on their behalf);
+ * anyone else learns nothing about whether the partner exists
+ */
+const sendPartnerOnboarding = EXPORTABLE(
+  () =>
+    async (input: SendInput, caller: Caller): Promise<string> => {
+      const { GraphQLError } = await import("graphql");
+      const { fetchUserInfo } = await import("@omnidotdev/providers/auth");
+      const { dbPool } = await import("lib/db/db");
+      const { assertWorkspaceAdmin } = await import("lib/authz");
+      const { userinfoUrl } = await import(
+        "lib/graphql/plugins/authentication.plugin"
+      );
+      const { assertWorkspaceAccess } = await import(
+        "lib/graphql/workspaceAccess"
+      );
+      const { assertModuleEnabled } = await import("lib/modules");
+      const { sendPartnerOnboarding } = await import("lib/partners/onboarding");
+      const { recordOrganization } = await import("lib/partners/payouts");
+      const { PartnerLedgerError } = await import("lib/partners/store");
+      const { signetOwnerOf } = await import("lib/signet/owner");
+
+      if (!caller.observer) assertWorkspaceAccess(caller, null);
+
+      const organizationId = await recordOrganization(
+        dbPool,
+        "partner",
+        input.partnerId,
+      );
+      if (!organizationId) {
+        assertWorkspaceAccess(caller, null);
+        throw new GraphQLError("Partner not found", {
+          extensions: { code: "NOT_FOUND" },
+        });
+      }
+      assertWorkspaceAccess(caller, organizationId);
+      await assertWorkspaceAdmin(caller, organizationId);
+      await assertModuleEnabled(dbPool, organizationId, "partners");
+
+      const owner = await signetOwnerOf(
+        caller.observer,
+        caller.request,
+        userinfoUrl
+          ? (accessToken) => fetchUserInfo(accessToken, userinfoUrl)
+          : null,
+      );
+
+      try {
+        await sendPartnerOnboarding(dbPool, {
+          organizationId,
+          partnerId: input.partnerId,
+          owner,
+          agreement: input.agreement,
+        });
+
+        return input.partnerId;
+      } catch (err) {
+        if (err instanceof PartnerLedgerError)
+          throw new GraphQLError(err.message, {
+            extensions: { code: err.code },
+          });
+        throw err;
+      }
+    },
+  [],
+);
+
+/**
+ * Partners module: Send onboarding. Asks Signet (Omni e-signature) to send a
+ * partner the program's agreement and a W-9 in one signing request, only
+ * when an owner or admin calls it. Signet's completion event then records
+ * the agreement signed and the W-9 on file (lib/partners/signetWebhook).
+ * The request and its outcome are on the partner (`onboardingDocumentId`,
+ * `onboardingSentOn`, `agreementSignedOn`, `taxFormReceivedOn`,
+ * `taxFormUrl`), which only these two write
+ */
+const PartnerOnboardingPlugin = makeExtendSchemaPlugin((build) => {
+  const partners = build.input.pgRegistry.pgResources.partner;
+  if (!partners) throw new Error("partner resource not found");
+
+  return {
+    typeDefs: gql`
+			input SendPartnerOnboardingInput {
+				partnerId: UUID!
+				"""
+				The agreement as the partner page shows it, with the partner's
+				details (and any custom deal) filled in. The program's agreement,
+				filled in with the partner's details, when omitted
+				"""
+				agreement: String
+			}
+
+			type SendPartnerOnboardingPayload {
+				"""The partner, with the request's document and the day it was sent"""
+				partner: Partner
+			}
+
+			extend type Mutation {
+				"""
+				Ask Signet to email a partner the program's agreement and a W-9 to
+				sign, in one signing request. Refused when the partner already
+				signed, has a request out, was removed or has no email, and when the
+				program has no agreement. Once they sign, the agreement is recorded
+				as signed and the W-9 as on file. Owners and admins, with Partners
+				on.
+				"""
+				sendPartnerOnboarding(
+					input: SendPartnerOnboardingInput!
+				): SendPartnerOnboardingPayload
+			}
+		`,
+    plans: {
+      Mutation: {
+        sendPartnerOnboarding: EXPORTABLE(
+          (context, object, sendPartnerOnboarding, sideEffect) =>
+            (_: unknown, fieldArgs: { getRaw: (name: string) => Step }) => {
+              const $caller = object({
+                observer: context().get("observer"),
+                organizationIds: context().get("organizationIds"),
+                organizations: context().get("organizations"),
+                request: context().get("request"),
+              }) as Step<Caller>;
+              const $id = sideEffect(
+                [fieldArgs.getRaw("input"), $caller],
+                ([input, caller]) =>
+                  sendPartnerOnboarding(input as SendInput, caller),
+              );
+
+              return object({ partnerId: $id });
+            },
+          [context, object, sendPartnerOnboarding, sideEffect],
+        ),
+      },
+      SendPartnerOnboardingPayload: {
+        partner: EXPORTABLE(
+          (partners) => ($payload: { get: (key: string) => Step }) =>
+            partners.get({ id: $payload.get("partnerId") }),
+          [partners],
+        ),
+      },
+    },
+  };
+});
+
+export default PartnerOnboardingPlugin;
