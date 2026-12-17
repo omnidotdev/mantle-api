@@ -170,6 +170,7 @@ const adoptUnconfirmed = async (
                agreement_text = NULL,
                agreement_sha256 = NULL,
                agreement_version = NULL,
+               agreement_terms_version = NULL,
                agreement_sent_at = NULL,
                updated_at = now()
          WHERE ${unclaimed} AND ${forget}

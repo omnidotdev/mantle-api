@@ -157,7 +157,7 @@ describe("preparePartnerInvite", () => {
     expect(template?.text).toContain("Hi {{firstName}},");
     expect(template?.text).toContain("10% off anything in our shop");
     expect(template?.text).toContain("you earn a 10% commission on every order");
-    expect(template?.text).toContain("once your balance reaches $25.00");
+    expect(template?.text).toContain("once your balance reaches $25");
     expect(template?.text).toContain("Brian\nMatterForge");
     expect(template?.text).not.toMatch(/\[[A-Z ]+\]/);
 

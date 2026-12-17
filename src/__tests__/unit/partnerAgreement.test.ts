@@ -2,11 +2,10 @@ import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 
 import {
-  agreementSnapshot,
-  agreementVersion,
   fillPartnerAgreement,
   paymentMethodMidSentence,
-} from "lib/partners/onboarding";
+} from "lib/partners/agreement";
+import { agreementSnapshot, agreementVersion } from "lib/partners/onboarding";
 
 describe("paymentMethodMidSentence", () => {
   test("lowercases a sentence-case method, keeping acronyms", () => {

@@ -27,6 +27,14 @@ export const organizationSettingsTable = pgTable(
     contactTitle: text("contact_title"),
     /** The owner's title beside their name when they countersign agreements, e.g. "Owner" */
     signerTitle: text("signer_title"),
+    /**
+     * Where the company was formed and what kind of entity it is, as partner
+     * agreements state them, e.g. "Minnesota" and "limited liability company"
+     */
+    stateOfFormation: text("state_of_formation"),
+    entityType: text("entity_type"),
+    /** The company's privacy policy, which partner agreements point to */
+    privacyUrl: text("privacy_url"),
     email: text(),
     phone: text(),
     website: text(),

@@ -199,6 +199,7 @@ const HideInternalDataPlugin = jsonPgSmartTags(
         "partner.agreement_text": { tags: SERVER_ONLY },
         "partner.agreement_sha256": { tags: SERVER_ONLY },
         "partner.agreement_version": { tags: SERVER_ONLY },
+        "partner.agreement_terms_version": { tags: SERVER_ONLY },
         "partner.agreement_sent_at": { tags: SERVER_ONLY },
         "partner.onboarding_request_key": { tags: HIDDEN },
         "partner_program.last_import_at": { tags: SERVER_ONLY },

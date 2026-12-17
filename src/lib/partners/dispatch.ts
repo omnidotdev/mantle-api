@@ -16,12 +16,12 @@ import { sql } from "drizzle-orm";
 
 import { sendEmail } from "lib/herald/client";
 import { legalName } from "lib/people/legalName";
+import { PARTNER_RULES_SQL, formatWholeMoney, rateText } from "./agreement";
 import { askedCode, ensurePartnerCode, programChannel } from "./channelCodes";
 import {
   DEFAULT_WELCOME_MESSAGE,
   DEFAULT_WELCOME_SUBJECT,
   brandName,
-  formatMoney,
   missingWelcomeBlanks,
   welcomeEmail,
 } from "./emails";
@@ -31,6 +31,7 @@ import { PartnerLedgerError, toCents } from "./store";
 
 import type { dbPool } from "lib/db/db";
 import type { SignetOwner } from "lib/signet/client";
+import type { Rule } from "./agreement";
 import type { Send, Sender } from "./notify";
 
 /** The database, with its pool for plain queries */
@@ -93,18 +94,7 @@ const loadPartner = async (db: Db, organizationId: string, partnerId: string) =>
                  prog.currency, prog.partner_sender_email,
                  prog.welcome_subject, prog.welcome_message,
                  s.company_name,
-                 (SELECT jsonb_build_object('rate', r.rate, 'levels', r.levels)
-                    FROM commission_rule r
-                   WHERE r.program_id = prog.id AND r.partner_id IS NULL
-                   ORDER BY ${RULE_IN_FORCE_ORDER(sql`greatest(current_date, p.started_on)`)}
-                   LIMIT 1) AS program_rule,
-                 (SELECT CASE WHEN r.rate IS NOT NULL OR r.levels IS NOT NULL
-                           THEN jsonb_build_object('rate', r.rate, 'levels', r.levels) END
-                    FROM commission_rule r
-                   WHERE r.partner_id = p.id
-                     AND ${RULE_EFFECTIVE_ON} <= greatest(current_date, p.started_on)
-                   ORDER BY ${RULE_EFFECTIVE_ON} DESC
-                   LIMIT 1) AS partner_rule
+                 ${PARTNER_RULES_SQL}
             FROM partner p
             JOIN partner_program prog ON prog.id = p.program_id
             LEFT JOIN person pe ON pe.id = p.person_id
@@ -113,35 +103,6 @@ const loadPartner = async (db: Db, organizationId: string, partnerId: string) =>
            WHERE p.id = ${partnerId} AND p.organization_id = ${organizationId}`,
     )
   )[0];
-
-export type Rule = { rate?: string | number | null; levels?: unknown } | null;
-
-/** A commission rule's first sale date, for SQL over `commission_rule r` */
-const RULE_EFFECTIVE_ON = sql.raw(
-  "coalesce(r.effective_on, (r.created_at at time zone 'UTC')::date)",
-);
-
-/**
- * Orders a scope's rules (`commission_rule r`) so the first is the one in
- * force on `day`, or the earliest when none is yet
- */
-export const RULE_IN_FORCE_ORDER = (day: ReturnType<typeof sql>) =>
-  sql`(${RULE_EFFECTIVE_ON} > ${day}), CASE WHEN ${RULE_EFFECTIVE_ON} <= ${day} THEN ${RULE_EFFECTIVE_ON} END DESC NULLS LAST, ${RULE_EFFECTIVE_ON}`;
-
-/** A commission rule as the welcome states it, e.g. 10% or 10% and up */
-export const rateText = (rule: Rule): string | null => {
-  if (!rule) return null;
-  if (rule.rate !== null && rule.rate !== undefined)
-    return `${Number((Number(rule.rate) * 100).toFixed(2))}%`;
-  const levels = Array.isArray(rule.levels)
-    ? (rule.levels as { rate?: number }[])
-    : [];
-  const first = levels[0]?.rate;
-
-  return typeof first === "number"
-    ? `${Number((first * 100).toFixed(2))}% and up`
-    : null;
-};
 
 /** The partner's onboarding is out for signing, or done */
 const onboardingStarted = (partner: Record<string, unknown>) =>
@@ -232,7 +193,7 @@ export const dispatchPartner = async (
     "[RATE]": rateText(
       (partner.partner_rule as Rule) ?? (partner.program_rule as Rule),
     ),
-    "[MINIMUM]": formatMoney(
+    "[MINIMUM]": formatWholeMoney(
       toCents(String(partner.minimum_payout ?? "0")),
       currency,
     ),

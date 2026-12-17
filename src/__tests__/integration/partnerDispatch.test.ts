@@ -247,7 +247,7 @@ describe("dispatchPartner", () => {
     expect(welcome!.text).toContain(
       "https://matterforgeco.etsy.com?coupon=AUDREY",
     );
-    expect(welcome!.text).toContain("once your balance reaches $25.00");
+    expect(welcome!.text).toContain("once your balance reaches $25");
     expect(welcome!.text).toContain("after a 30-day window for returns");
     expect(welcome!.text).toContain("Brian\nMatterForge");
     expect(welcome!.html).toContain(

@@ -47,6 +47,15 @@ export const partnerProgramTable = pgTable(
     /** Partner agreement (markdown) */
     terms: text(),
     /**
+     * The agreement's version, stated wherever its `[VERSION]` blank is, and
+     * the day it was set. Raised on every change once a partner was sent the
+     * current version, so each partner's copy stays tied to one version
+     */
+    termsVersion: integer("terms_version").notNull().default(1),
+    termsVersionDate: date("terms_version_date", { mode: "string" })
+      .notNull()
+      .default(sql`current_date`),
+    /**
      * Where partner emails (the welcome, payment statements) come from, e.g.
      * partners@example.com, on a domain verified in the workspace's Herald.
      * The workspace's email (Settings) when unset
@@ -89,6 +98,10 @@ export const partnerProgramTable = pgTable(
       sql`${table.currency} ~ '^[A-Z]{3}$'`,
     ),
     check("partner_program_hold_days_check", sql`${table.holdDays} >= 0`),
+    check(
+      "partner_program_terms_version_check",
+      sql`${table.termsVersion} >= 1`,
+    ),
     check(
       "partner_program_partner_sender_email_check",
       sql`${table.partnerSenderEmail} is null or (${table.partnerSenderEmail} like '_%@_%._%' and ${table.partnerSenderEmail} not like '% %')`,
