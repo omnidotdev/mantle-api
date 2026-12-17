@@ -46,6 +46,18 @@ export const partnerProgramTable = pgTable(
       .default(10),
     /** Partner agreement (markdown) */
     terms: text(),
+    /**
+     * Where partner emails (the welcome, payment statements) come from, e.g.
+     * partners@example.com, on a domain verified in the workspace's Herald.
+     * The workspace's email (Settings) when unset
+     */
+    partnerSenderEmail: text("partner_sender_email"),
+    /**
+     * The welcome email a partner gets when dispatched, with blanks such as
+     * [NAME], [CODE] and [LINK] (lib/partners/emails). Mantle's own when unset
+     */
+    welcomeSubject: text("welcome_subject"),
+    welcomeMessage: text("welcome_message"),
     /** When Etsy orders were last imported (kept by the import) */
     lastImportAt: timestamp("last_import_at", {
       precision: 6,
@@ -77,6 +89,14 @@ export const partnerProgramTable = pgTable(
       sql`${table.currency} ~ '^[A-Z]{3}$'`,
     ),
     check("partner_program_hold_days_check", sql`${table.holdDays} >= 0`),
+    check(
+      "partner_program_partner_sender_email_check",
+      sql`${table.partnerSenderEmail} is null or (${table.partnerSenderEmail} like '_%@_%._%' and ${table.partnerSenderEmail} not like '% %')`,
+    ),
+    check(
+      "partner_program_welcome_check",
+      sql`length(coalesce(${table.welcomeSubject}, '')) <= 200 and length(coalesce(${table.welcomeMessage}, '')) <= 20000`,
+    ),
     check(
       "partner_program_minimum_payout_check",
       sql`${table.minimumPayout} >= 0`,

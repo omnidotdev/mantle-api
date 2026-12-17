@@ -9,10 +9,10 @@ import { setModule } from "lib/modules";
 import {
   APPLICATIONS_PER_HOUR,
   approvePartnerApplication,
-  codeCandidates,
   submitPartnerApplication,
   validateApplication,
 } from "lib/partners/applications";
+import { codeCandidates } from "lib/partners/channelCodes";
 import { setupTestContext } from "test/setup/testContext";
 
 import type { ExecutionResult } from "graphql";
