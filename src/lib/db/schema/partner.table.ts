@@ -6,6 +6,7 @@ import {
   numeric,
   pgTable,
   text,
+  timestamp,
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
@@ -85,6 +86,33 @@ export const partnerTable = pgTable(
     dispatchHeldOn: date("dispatch_held_on", { mode: "string" }),
     /** The day the onboarding request was sent, cleared with its document */
     onboardingSentOn: date("onboarding_sent_on", { mode: "string" }),
+    /**
+     * The agreement sent to them for signing, exactly as Signet received it
+     * (the cover document of their onboarding request). Kept once signed, so
+     * the partner page always shows what they agreed to even after the
+     * program's terms change; cleared when Signet voids an unsigned request
+     */
+    agreementText: text("agreement_text"),
+    /** Hex SHA-256 of the agreement text, to tell agreements apart */
+    agreementSha256: text("agreement_sha256"),
+    /**
+     * The agreement's version label, from a `Version ...` line in its text,
+     * null when it has none
+     */
+    agreementVersion: text("agreement_version"),
+    /** When the agreement was sent to Signet */
+    agreementSentAt: timestamp("agreement_sent_at", {
+      precision: 6,
+      mode: "string",
+      withTimezone: true,
+    }),
+    /**
+     * The idempotency key of an onboarding send Signet has not confirmed (it
+     * timed out or failed in transit), so a retry or the reconcile job finds
+     * the document it may have created instead of sending a second. Cleared
+     * once the document is recorded or Signet refused the send
+     */
+    onboardingRequestKey: text("onboarding_request_key"),
     /**
      * The day the partner finished their part of the onboarding request (the
      * agreement and the W-9), so it waits for the owner's countersignature.

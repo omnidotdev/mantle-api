@@ -1,8 +1,10 @@
 /**
- * The Partners module's daily jobs, so the owner's only routine work is
+ * The Partners module's scheduled jobs, so the owner's only routine work is
  * importing Etsy's Orders export and recording payments: commissions past
  * their hold are approved every day, in every workspace with Partners on,
- * and each such workspace's owner gets a digest at the start of the month
+ * and each such workspace's owner gets a digest at the start of the month.
+ * Every hour, onboarding requests still out are reconciled with Signet, so a
+ * missed event never leaves an agreement unsigned in Mantle
  */
 
 import { sql } from "drizzle-orm";
@@ -11,6 +13,7 @@ import { dbPool } from "lib/db/db";
 import { emitCommissionEvents } from "./ledger";
 import { sendOwnerDigests } from "./notify";
 import { approveCommissions } from "./payouts";
+import { reconcileOnboarding } from "./reconcileOnboarding";
 
 import type { ChannelDb } from "lib/channels/store";
 
@@ -82,16 +85,29 @@ export const approveDueCommissions = async (
 let running = false;
 let lastRunDay: string | null = null;
 
-/** Run the day's jobs once per UTC day; never throws */
+/**
+ * Reconcile onboarding with Signet on every check, then run the day's jobs
+ * once per UTC day; never throws
+ */
 const tick = async () => {
-  const day = today();
-  if (running || day === lastRunDay) return;
+  if (running) return;
   running = true;
 
   try {
-    await approveDueCommissions(dbPool, day);
-    await sendOwnerDigests(dbPool, day);
-    lastRunDay = day;
+    await reconcileOnboarding(dbPool);
+  } catch (err) {
+    console.warn(
+      `[partners] onboarding reconcile failed (${err instanceof Error ? err.message : "unknown error"})`,
+    );
+  }
+
+  const day = today();
+  try {
+    if (day !== lastRunDay) {
+      await approveDueCommissions(dbPool, day);
+      await sendOwnerDigests(dbPool, day);
+      lastRunDay = day;
+    }
   } catch (err) {
     console.warn(
       `[partners] daily jobs failed (${err instanceof Error ? err.message : "unknown error"})`,
@@ -102,8 +118,9 @@ const tick = async () => {
 };
 
 /**
- * Run the Partners module's daily jobs for as long as the server runs: a
- * minute after boot, then on the first check of each new UTC day
+ * Run the Partners module's jobs for as long as the server runs: a minute
+ * after boot, then every hour (the daily ones on the first check of each new
+ * UTC day)
  */
 export const startPartnerScheduler = () => {
   setTimeout(tick, FIRST_RUN_MS).unref?.();

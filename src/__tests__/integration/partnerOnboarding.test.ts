@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, test } from "bun:test";
+import { createHash } from "node:crypto";
 import { HttpResponse, http } from "msw";
 
 import { setModule } from "lib/modules";
@@ -417,5 +418,175 @@ describe("sendPartnerOnboarding", () => {
       ),
     ).rejects.toMatchObject({ code: "ONBOARDING_UNAVAILABLE" });
     expect(calls).toHaveLength(0);
+  });
+  const snapshotRow = async () =>
+    (
+      await ctx.pool.query(
+        `select agreement_text, agreement_sha256, agreement_version,
+                agreement_sent_at, onboarding_request_key
+           from partner where id = $1`,
+        [partnerId],
+      )
+    ).rows[0] as {
+      agreement_text: string | null;
+      agreement_sha256: string | null;
+      agreement_version: string | null;
+      agreement_sent_at: Date | string | null;
+      onboarding_request_key: string | null;
+    };
+
+  test("keeps the exact agreement sent, with its hash and version", async () => {
+    const calls = mockSignet();
+    await ctx.pool.query("update partner_program set terms = $2 where id = $1", [
+      programId,
+      `${TERMS}\n**Version 2026-12**\n`,
+    ]);
+
+    expect((await asOwner().execute(SEND, { input: { partnerId } })).errors)
+      .toBeUndefined();
+
+    const sentText = (calls[0]!.body.cover as { text: string }).text;
+    const row = await snapshotRow();
+    expect(row.agreement_text).toBe(sentText);
+    expect(row.agreement_sha256).toBe(
+      createHash("sha256").update(sentText, "utf8").digest("hex"),
+    );
+    expect(row.agreement_version).toBe("2026-12");
+    expect(row.agreement_sent_at).not.toBeNull();
+    // Confirmed by Signet, so no key is kept for a retry
+    expect(row.onboarding_request_key).toBeNull();
+
+    const READ = /* GraphQL */ `
+      query ($id: UUID!) {
+        partner(rowId: $id) {
+          agreementText
+          agreementSha256
+          agreementVersion
+          agreementSentAt
+        }
+      }
+    `;
+    const read = await asOwner().execute<{
+      partner: { agreementText: string; agreementVersion: string };
+    }>(READ, { id: partnerId });
+    expect(read.errors).toBeUndefined();
+    expect(read.data?.partner.agreementText).toBe(sentText);
+    expect(read.data?.partner.agreementVersion).toBe("2026-12");
+  });
+
+  test("an agreement without a version line keeps no version", async () => {
+    mockSignet();
+    expect((await asOwner().execute(SEND, { input: { partnerId } })).errors)
+      .toBeUndefined();
+    expect((await snapshotRow()).agreement_version).toBeNull();
+  });
+
+  test("a payment method reads mid-sentence, acronyms kept", async () => {
+    const calls = mockSignet();
+    await ctx.pool.query(
+      "update partner set payout_method = 'Bank transfer (ACH)' where id = $1",
+      [partnerId],
+    );
+
+    expect((await asOwner().execute(SEND, { input: { partnerId } })).errors)
+      .toBeUndefined();
+    expect((calls[0]!.body.cover as { text: string }).text).toContain(
+      "Paid by **bank transfer (ACH)**",
+    );
+  });
+
+  test("a retry after a timeout reuses the document Signet created", async () => {
+    let created = false;
+    const calls = mockSignet(() => {
+      // Signet created the document and emailed the link, but Mantle gave
+      // up before the answer arrived
+      if (!created) {
+        created = true;
+        return HttpResponse.error();
+      }
+      return HttpResponse.json({
+        ok: true,
+        documentId: "doc-0001",
+        status: "sent",
+        documentUrl: "https://signet.test/documents/doc-0001",
+        replayed: true,
+      });
+    });
+
+    const first = await asOwner().execute(SEND, { input: { partnerId } });
+    expect(errorCode(first)).toBe("SIGNET_UNAVAILABLE");
+    const pending = await snapshotRow();
+    expect(pending.onboarding_request_key).toMatch(
+      new RegExp(`^partner-onboarding:${partnerId}:`),
+    );
+    expect(pending.agreement_text).toBe(
+      (calls[0]!.body.cover as { text: string }).text,
+    );
+    expect(await partnerRow()).toMatchObject({
+      onboarding_document_id: null,
+      onboarding_sent_on: null,
+    });
+
+    // The program's terms change before the retry: the retry is still the
+    // same request, so Signet can answer with the document it created
+    await ctx.pool.query("update partner_program set terms = $2 where id = $1", [
+      programId,
+      TERMS.replace("Paid by", "Paid monthly by"),
+    ]);
+
+    const retry = await asOwner().execute(SEND, { input: { partnerId } });
+    expect(retry.errors).toBeUndefined();
+
+    expect(calls).toHaveLength(2);
+    expect(calls[1]!.headers.get("idempotency-key")).toBe(
+      pending.onboarding_request_key,
+    );
+    expect(calls[0]!.headers.get("idempotency-key")).toBe(
+      pending.onboarding_request_key,
+    );
+    expect(calls[1]!.body.cover).toEqual(calls[0]!.body.cover);
+
+    expect(await partnerRow()).toMatchObject({
+      onboarding_document_id: "doc-0001",
+      tax_form_status: "requested",
+    });
+    const recorded = await snapshotRow();
+    expect(recorded.onboarding_request_key).toBeNull();
+    expect(recorded.agreement_text).toBe(pending.agreement_text);
+  });
+
+  test("a send Signet refused outright starts over with a new key", async () => {
+    const refused = mockSignet(() =>
+      HttpResponse.json({ error: "invalid_signers" }, { status: 400 }),
+    );
+    expect(
+      errorCode(await asOwner().execute(SEND, { input: { partnerId } })),
+    ).toBe("SIGNET_REFUSED");
+    expect(await snapshotRow()).toMatchObject({
+      onboarding_request_key: null,
+      agreement_text: null,
+    });
+
+    const calls = mockSignet();
+    expect((await asOwner().execute(SEND, { input: { partnerId } })).errors)
+      .toBeUndefined();
+    expect(calls[0]!.headers.get("idempotency-key")).not.toBe(
+      refused[0]!.headers.get("idempotency-key"),
+    );
+  });
+
+  test("Signet still sending an earlier request asks to wait, keeping the key", async () => {
+    mockSignet(() =>
+      HttpResponse.json(
+        { ok: false, error: "idempotency_in_progress" },
+        { status: 409 },
+      ),
+    );
+    const result = await asOwner().execute(SEND, { input: { partnerId } });
+    expect(errorCode(result)).toBe("SIGNET_UNAVAILABLE");
+    expect(result.errors?.[0]?.message).toBe(
+      "Signet is still sending this request. Refresh in a minute.",
+    );
+    expect((await snapshotRow()).onboarding_request_key).not.toBeNull();
   });
 });
