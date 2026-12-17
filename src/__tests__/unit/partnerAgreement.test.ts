@@ -19,6 +19,9 @@ describe("paymentMethodMidSentence", () => {
 
   test("keeps names with capitals of their own and acronyms as written", () => {
     expect(paymentMethodMidSentence("PayPal")).toBe("PayPal");
+    expect(paymentMethodMidSentence("Zelle")).toBe("Zelle");
+    expect(paymentMethodMidSentence("Venmo")).toBe("Venmo");
+    expect(paymentMethodMidSentence("Zelle to your phone")).toBe("Zelle to your phone");
     expect(paymentMethodMidSentence("Cash App")).toBe("Cash App");
     expect(paymentMethodMidSentence("ACH")).toBe("ACH");
     expect(paymentMethodMidSentence("bank transfer")).toBe("bank transfer");
