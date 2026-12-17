@@ -77,6 +77,11 @@ interface HeraldOptOutWebhookDeps {
  *   (`signupIntegration: "keystone"`): the workspace's contacts with that
  *   address stop consenting to email, as Herald now suppresses it for the
  *   whole workspace
+ * - `herald.contact.removed` from the workspace's Keystone newsletter (the
+ *   workspace took the subscriber off the list in Keystone or Herald): the
+ *   workspace's contacts with that address stop consenting to email, exactly as
+ *   for an unsubscribe, since Herald (the source of truth for subscriptions)
+ *   no longer mails them
  * - `herald.contact.created` for a Keystone newsletter subscriber
  *   (`signupIntegration: "keystone"`) who confirmed by email
  *   (`consentMethod: "double_opt_in"` with `confirmedAt`): added to the
@@ -84,8 +89,8 @@ interface HeraldOptOutWebhookDeps {
  *   and no later consent change was recorded (see addKeystonePerson). Herald
  *   owns subscriptions and consent; Mantle mirrors them
  *
- * Every opt-out records its time as the contact's last consent change, so a
- * delayed or replayed sign-up never grants consent back.
+ * Every opt-out and removal records its time as the contact's last consent
+ * change, so a delayed or replayed sign-up never grants consent back.
  *
  * Every other event, and opt-outs from Herald's own audiences, are acked
  * without effect. Nothing is announced back to Herald, so an opt-out cannot
@@ -138,7 +143,8 @@ export const createHeraldOptOutWebhook = ({
             `[Herald events] unsubscribe for person ${data.externalId}: ${withdrawn ? "consent withdrawn" : "no change"}`,
           );
         } else if (
-          event.type === "herald.contact.unsubscribed" &&
+          (event.type === "herald.contact.unsubscribed" ||
+            event.type === "herald.contact.removed") &&
           fromKeystone &&
           nonEmptyString(data.address)
         ) {
@@ -148,9 +154,11 @@ export const createHeraldOptOutWebhook = ({
             eventTime(event.time),
             db,
           );
+          const what =
+            event.type === "herald.contact.removed" ? "removal" : "unsubscribe";
           // biome-ignore lint/suspicious/noConsole: webhook observability
           console.log(
-            `[Herald events] Keystone newsletter unsubscribe in ${organizationId}: ${withdrawn} contact(s) changed`,
+            `[Herald events] Keystone newsletter ${what} in ${organizationId}: ${withdrawn} contact(s) changed`,
           );
         } else if (
           event.type === "herald.contact.created" &&

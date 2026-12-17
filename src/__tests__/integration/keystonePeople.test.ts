@@ -154,6 +154,17 @@ const created = (data: Record<string, unknown> = {}) =>
 const unsubscribed = (time = "2026-12-16T13:00:00.000Z") =>
   heraldEvent("herald.contact.unsubscribed", {}, time);
 
+/** The workspace took the subscriber off its Keystone newsletter */
+const removed = (
+  time = "2026-12-16T13:00:00.000Z",
+  data: Record<string, unknown> = {},
+) =>
+  heraldEvent(
+    "herald.contact.removed",
+    { externalId: null, removedAt: time, ...data },
+    time,
+  );
+
 describe("Keystone people", () => {
   const ctx = setupTestContext();
 
@@ -675,6 +686,77 @@ describe("Keystone people", () => {
           },
         );
       expect(res.errors).toBeDefined();
+    });
+
+    test("a removal from the newsletter withdraws consent only inside the workspace", async () => {
+      await ctx.db.insert(personTable).values([
+        {
+          organizationId: ORG,
+          firstName: "Reader",
+          emails: ["Reader@example.com"],
+          emailConsent: true,
+        },
+        {
+          organizationId: OTHER_ORG,
+          firstName: "Reader",
+          emails: ["reader@example.com"],
+          emailConsent: true,
+        },
+      ]);
+
+      const res = await send("/webhooks/herald-events", removed());
+      expect(res.status).toBe(200);
+
+      const [mine] = await peopleIn(ORG);
+      expect(mine?.emailConsent).toBe(false);
+      expect(new Date(mine?.emailConsentChangedAt ?? "").toISOString()).toBe(
+        "2026-12-16T13:00:00.000Z",
+      );
+      expect((await peopleIn(OTHER_ORG))[0]?.emailConsent).toBe(true);
+    });
+
+    test("after a removal an older sign-up never grants consent, a newer confirmed one does", async () => {
+      await turnOn(ORG, { newsletter: true });
+      const signup = created();
+
+      await send("/webhooks/herald-events", signup);
+      expect((await peopleIn(ORG))[0]?.emailConsent).toBe(true);
+
+      await send("/webhooks/herald-events", removed("2026-12-16T13:00:00.000Z"));
+      expect((await peopleIn(ORG))[0]?.emailConsent).toBe(false);
+
+      // a late retry of the original sign-up
+      await send("/webhooks/herald-events", signup);
+      expect((await peopleIn(ORG))[0]?.emailConsent).toBe(false);
+
+      // the person signs up again and confirms after the removal
+      await send(
+        "/webhooks/herald-events",
+        created({ contactId: "contact-2", confirmedAt: "2026-12-16T14:00:00.000Z" }),
+      );
+      const people = await peopleIn(ORG);
+      expect(people).toHaveLength(1);
+      expect(people[0]?.emailConsent).toBe(true);
+    });
+
+    test("a removal from a list Keystone does not fill changes nothing", async () => {
+      await ctx.db.insert(personTable).values({
+        organizationId: ORG,
+        firstName: "Reader",
+        emails: ["reader@example.com"],
+        emailConsent: true,
+      });
+
+      for (const signupIntegration of ["blink", null]) {
+        const res = await send(
+          "/webhooks/herald-events",
+          removed(undefined, { signupIntegration }),
+        );
+        expect(res.status).toBe(200);
+      }
+      const [person] = await peopleIn(ORG);
+      expect(person?.emailConsent).toBe(true);
+      expect(person?.emailConsentChangedAt).toBeNull();
     });
 
     test("unsubscribing withdraws consent only inside the workspace", async () => {
