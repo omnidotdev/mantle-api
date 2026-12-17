@@ -153,8 +153,8 @@ describe("preparePartnerInvite", () => {
       text: string;
     }[];
     expect(template?.name).toBe("Partner invite");
-    expect(template?.subject).toBe("Want to be a MatterForge partner?");
-    expect(template?.text).toContain("Hey {{firstName}}!");
+    expect(template?.subject).toBe("Partnering with MatterForge");
+    expect(template?.text).toContain("Hi {{firstName}},");
     expect(template?.text).toContain("10% off anything in the shop");
     expect(template?.text).toContain("you earn 10% of every order");
     expect(template?.text).toContain("past $25.00");

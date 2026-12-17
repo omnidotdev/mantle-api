@@ -239,7 +239,7 @@ describe("dispatchPartner", () => {
     expect(welcome!.subject).toBe(
       "Welcome to the MatterForge partner program",
     );
-    expect(welcome!.text).toContain("Hey Audrey!");
+    expect(welcome!.text).toContain("Hi Audrey,");
     expect(welcome!.text).toContain(
       "Your code AUDREY gets your people 10% off",
     );
