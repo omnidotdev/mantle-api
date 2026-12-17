@@ -412,7 +412,7 @@ describe("dispatchPartner", () => {
     expect(errorCode(byStranger)).toBe("FORBIDDEN");
 
     await ctx.pool.query(
-      "update partner set status = 'paused', paused_on = current_date where id = $1",
+      "update partner set status = 'paused', paused_on = current_date, pause_reason = 'Checking a post' where id = $1",
       [partnerId],
     );
     const paused = await dispatch();

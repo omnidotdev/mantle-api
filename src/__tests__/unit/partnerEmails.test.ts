@@ -24,6 +24,8 @@ const quiet: DigestFacts = {
   lastImportedOrderOn: null,
   couponsToTurnOff: [],
   codesUsedAfterEnd: [],
+  unsentStatements: [],
+  reimportFrom: null,
   taxForms: null,
 };
 
@@ -32,7 +34,7 @@ describe("ownerDigest", () => {
     expect(ownerDigest(quiet, "MatterForge")).toBeNull();
     expect(
       ownerDigest(
-        { ...quiet, day: "2027-01-01", taxForms: { year: 2026, partners: [] } },
+        { ...quiet, day: "2027-01-01", taxForms: { year: 2026, thresholdCents: 200000, partners: [] } },
         "MatterForge",
       ),
     ).toBeNull();
@@ -43,8 +45,8 @@ describe("ownerDigest", () => {
       {
         ...quiet,
         due: [
-          { name: "Jane Doe", owedCents: 6200, agreementSigned: true, taxFormReceived: true },
-          { name: "Ann", owedCents: 2500, agreementSigned: false, taxFormReceived: false },
+          { name: "Jane Doe", owedCents: 6200, agreementSigned: true, taxFormReceived: true, final: false },
+          { name: "Ann", owedCents: 2500, agreementSigned: false, taxFormReceived: false, final: false },
         ],
         unsigned: ["Ann"],
         reviewCount: 3,
@@ -72,23 +74,63 @@ describe("ownerDigest", () => {
     expect(email.html).toContain("<h3>Ready to pay</h3>");
   });
 
-  test("lists 1099-NEC partners in January and escapes names in html", () => {
+  test("lists 1099-NEC partners in January at that year's threshold and escapes names in html", () => {
     const email = ownerDigest(
       {
         ...quiet,
         day: "2027-01-01",
         taxForms: {
           year: 2026,
-          partners: [{ name: "Tom <& Co>", paidCents: 61000 }],
+          thresholdCents: 200000,
+          partners: [{ name: "Tom <& Co>", paidCents: 210000 }],
         },
       },
       "MatterForge",
     )!;
 
     expect(email.subject).toBe("Partner program to-do for January 2027");
-    expect(email.text).toContain("1099-NEC forms for 2026\n- Tom <& Co>: $610.00 paid");
+    expect(email.text).toContain("1099-NEC forms for 2026\n- Tom <& Co>: $2,100.00 paid");
+    expect(email.text).toContain("paid $2,000 or more in 2026");
+    expect(email.text).not.toContain("$600");
     expect(email.html).toContain("Tom &lt;&amp; Co&gt;");
     expect(email.html).not.toContain("Tom <& Co>");
+
+    const earlier = ownerDigest(
+      {
+        ...quiet,
+        day: "2026-01-01",
+        taxForms: {
+          year: 2025,
+          thresholdCents: 60000,
+          partners: [{ name: "Tom", paidCents: 61000 }],
+        },
+      },
+      "MatterForge",
+    )!;
+    expect(earlier.text).toContain("paid $600 or more in 2025");
+  });
+
+  test("flags an ended partner's final payment, unsent statements and the export to import", () => {
+    const email = ownerDigest(
+      {
+        ...quiet,
+        due: [
+          { name: "Ann", owedCents: 900, agreementSigned: true, taxFormReceived: true, final: true },
+        ],
+        unsentStatements: [{ name: "Jane Doe", paidOn: "2026-11-05", amountCents: 6200 }],
+        reimportFrom: "2026-10-17",
+      },
+      "MatterForge",
+    )!;
+
+    expect(email.text).toContain("- Ann: $9.00, final payment due");
+    expect(email.text).toContain("paid even below the minimum");
+    expect(email.text).toContain(
+      "Payment statements not sent\n- Jane Doe: $62.00 paid Nov 5, 2026",
+    );
+    expect(email.text).toContain(
+      "Import Etsy's Orders export covering Oct 17, 2026 through today",
+    );
   });
 });
 

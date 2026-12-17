@@ -67,6 +67,16 @@ interface ContextPartner {
   levelSalesCents: number;
 }
 
+/**
+ * A rule with the first sale date it applies to. `rule` is null on a
+ * partner's rule that returns them to the program's default
+ */
+interface DatedRule {
+  /** YYYY-MM-DD */
+  effectiveOn: string;
+  rule: Rule | null;
+}
+
 export interface ProgramContext {
   program: {
     id: string;
@@ -75,10 +85,10 @@ export interface ProgramContext {
     holdDays: number;
     minimumPayoutCents: number;
   };
-  /** The program's default rule; null when it has none yet */
-  defaultRule: Rule | null;
-  /** Partners' own rules in this program, by partner id */
-  partnerRules: Map<string, Rule>;
+  /** The program's default rules, oldest effective first */
+  defaultRules: DatedRule[];
+  /** Partners' own rules in this program by partner id, oldest effective first */
+  partnerRules: Map<string, DatedRule[]>;
   partners: ContextPartner[];
   /** Etsy codes of the program's partners, switched off ones too */
   codes: {
@@ -194,10 +204,17 @@ export const withPartnersLock = <T>(
     return fn(tx);
   });
 
-const toRule = (
-  row: { rate: string | null; levels: Level[] | null } | undefined,
-): Rule | null => {
-  if (!row) return null;
+/**
+ * The first sale date a rule row applies to (YYYY-MM-DD): its effective day,
+ * else the day it was created (UTC)
+ */
+export const ruleEffectiveOnSql = sql<string>`coalesce(${commissionRuleTable.effectiveOn}, (${commissionRuleTable.createdAt} at time zone 'UTC')::date)::text`;
+
+const toRule = (row: {
+  rate: string | null;
+  levels: Level[] | null;
+}): Rule | null => {
+  if (row.rate === null && row.levels === null) return null;
   if (row.rate !== null) return { fixedRate: Number(row.rate), levels: [] };
 
   const levels = [...(row.levels ?? [])]
@@ -264,7 +281,12 @@ export const loadProgramContext = async (
     );
 
   const rules = await tx
-    .select()
+    .select({
+      partnerId: commissionRuleTable.partnerId,
+      rate: commissionRuleTable.rate,
+      levels: commissionRuleTable.levels,
+      effectiveOn: ruleEffectiveOnSql,
+    })
     .from(commissionRuleTable)
     .where(
       and(
@@ -274,13 +296,22 @@ export const loadProgramContext = async (
     );
 
   const partnerIds = new Set(partners.map((p) => p.id));
-  const partnerRules = new Map<string, Rule>();
+  const partnerRules = new Map<string, DatedRule[]>();
+  const defaultRules: DatedRule[] = [];
+  const dated = [...rules].sort((a, b) =>
+    a.effectiveOn.localeCompare(b.effectiveOn),
+  );
 
-  for (const rule of rules) {
-    if (rule.partnerId && partnerIds.has(rule.partnerId)) {
-      const parsed = toRule(rule);
-      if (parsed) partnerRules.set(rule.partnerId, parsed);
-    }
+  for (const row of dated) {
+    const { effectiveOn } = row;
+    if (row.partnerId === null) {
+      const rule = toRule(row);
+      if (rule) defaultRules.push({ effectiveOn, rule });
+    } else if (partnerIds.has(row.partnerId))
+      partnerRules.set(row.partnerId, [
+        ...(partnerRules.get(row.partnerId) ?? []),
+        { effectiveOn, rule: toRule(row) },
+      ]);
   }
 
   // Every Etsy code in the workspace: this program's partners' codes
@@ -310,7 +341,7 @@ export const loadProgramContext = async (
       holdDays: program.holdDays,
       minimumPayoutCents: toCents(program.minimumPayout),
     },
-    defaultRule: toRule(rules.find((r) => r.partnerId === null)),
+    defaultRules,
     partnerRules,
     partners: partners.map((p) => ({
       id: p.id,
@@ -332,11 +363,61 @@ export const loadProgramContext = async (
   };
 };
 
-/** The rule a partner earns under: their own, else the program's default */
-export const ruleFor = (
+/** Today as a UTC date (YYYY-MM-DD) */
+export const today = () => new Date().toISOString().slice(0, 10);
+
+/** The latest of these rules in force on `day`, undefined when none is yet */
+const inForce = (rules: DatedRule[], day: string): DatedRule | undefined =>
+  rules.filter((r) => r.effectiveOn <= day).at(-1);
+
+/**
+ * The program's default rule in force on `day`. Its earliest rule also
+ * covers sales before it, since the program had no other terms then
+ */
+const defaultRuleOn = (context: ProgramContext, day: string): Rule | null =>
+  (inForce(context.defaultRules, day) ?? context.defaultRules[0])?.rule ?? null;
+
+/**
+ * The rule a partner earns under on a sale date: their own rule in force that
+ * day, else the program's default in force that day. A partner whose own
+ * rules are all later and whose program has no default falls back to their
+ * earliest own rule. Null when no rule applies at all
+ */
+const ruleFor = (
   context: ProgramContext,
   partnerId: string,
-): Rule | null => context.partnerRules.get(partnerId) ?? context.defaultRule;
+  day: string = today(),
+): Rule | null => {
+  const own = context.partnerRules.get(partnerId) ?? [];
+  const current = inForce(own, day);
+
+  if (current) return current.rule ?? defaultRuleOn(context, day);
+
+  return defaultRuleOn(context, day) ?? own.find((r) => r.rule)?.rule ?? null;
+};
+
+/**
+ * Whether any rule applies to a partner on some day: their own, or the
+ * program's default
+ */
+export const hasRule = (context: ProgramContext, partnerId: string) =>
+  context.defaultRules.length > 0 ||
+  (context.partnerRules.get(partnerId) ?? []).some((r) => r.rule);
+
+/**
+ * How the engine rates a partner's sales: the rule in force on each sale
+ * date (frozen rates aside), and the rule in force today for the rate their
+ * next order earns. Null when no rule applies to them
+ */
+export const rulesFor = (context: ProgramContext, partnerId: string) => {
+  const current = ruleFor(context, partnerId);
+  if (!current) return null;
+
+  return {
+    current,
+    ruleOn: (day: string) => ruleFor(context, partnerId, day) ?? current,
+  };
+};
 
 /** The base Etsy reported for a conversion, from its stored facts */
 const importedBaseCents = (facts: ConversionFacts) =>
@@ -631,19 +712,21 @@ export const loadPartnerLedger = async (
 
 /**
  * Re-rate a partner's pending commissions with the engine and create the
- * commission of every counted conversion that has none. Approved and paid
- * commissions keep their rate (frozen), and the level never drops below the
- * partner's level sales. A partner with no rule earns nothing yet
+ * commission of every counted conversion that has none. Each sale earns
+ * under the rule in force on its sale date, so a rule change never reaches
+ * orders made before it. Approved and paid commissions keep their rate
+ * (frozen), and the level never drops below the partner's level sales. A
+ * partner with no rule earns nothing yet
  */
 export const reratePartner = async (
   tx: LedgerTx,
   context: ProgramContext,
   partnerId: string,
 ): Promise<CommissionEvent[]> => {
-  const rule = ruleFor(context, partnerId);
+  const rules = rulesFor(context, partnerId);
   const partner = context.partners.find((p) => p.id === partnerId);
 
-  if (!rule || !partner) return [];
+  if (!rules || !partner) return [];
 
   const { rows, input, frozenRates, levelSalesCents } = await loadPartnerLedger(
     tx,
@@ -654,11 +737,12 @@ export const reratePartner = async (
   const rated = rateConversions(
     input,
     {
-      fixedRate: rule.fixedRate,
+      fixedRate: rules.current.fixedRate,
+      ruleOn: rules.ruleOn,
       frozenRates,
       floorSalesCents: levelSalesCents ?? partner.levelSalesCents,
     },
-    rule.levels,
+    rules.current.levels,
   );
 
   const byId = new Map(rows.map((row) => [row.id, row]));

@@ -228,3 +228,40 @@ export const shipmentTrackingNumbers = async (
     return rethrowShippingError(err, "transactions_r");
   }
 };
+
+/** What Etsy says now about a receipt, for a partner commission's approval */
+export type EtsyReceiptState =
+  | "ok"
+  | "cancelled"
+  | "refunded"
+  | "partially_refunded";
+
+/**
+ * A receipt's current state from Etsy (getShopReceipt), or null when Etsy
+ * has no such receipt in the shop (404). Anything else that fails (network,
+ * expired token, rate limit) throws, so the caller can try again later.
+ * Needs the `transactions_r` scope
+ */
+export const receiptState = async (
+  auth: ChannelAuth,
+  externalId: string,
+  { signal }: { signal?: AbortSignal } = {},
+): Promise<EtsyReceiptState | null> => {
+  try {
+    const receipt = await etsyRequest<EtsyReceipt>(
+      auth,
+      "getShopReceipt",
+      `/shops/${shopIdOf(auth)}/receipts/${externalId}`,
+      { signal },
+    );
+    const status = receipt.status.toLowerCase();
+
+    if (status === "fully refunded") return "refunded";
+    if (status === "partially refunded") return "partially_refunded";
+    if (CANCELLED_STATUSES.has(status)) return "cancelled";
+    return "ok";
+  } catch (err) {
+    if (err instanceof EtsyApiError && err.status === 404) return null;
+    return rethrowScope(err, "transactions_r");
+  }
+};

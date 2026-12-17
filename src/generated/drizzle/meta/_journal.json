@@ -428,6 +428,13 @@
       "when": 1797543723884,
       "tag": "0060_misty_jack_murdock",
       "breakpoints": true
+    },
+    {
+      "idx": 61,
+      "version": "7",
+      "when": 1797545224467,
+      "tag": "0061_cold_kid_colt",
+      "breakpoints": true
     }
   ]
 }

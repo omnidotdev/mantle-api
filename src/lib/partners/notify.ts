@@ -17,6 +17,7 @@ import { brandName, ownerDigest, payoutStatement } from "./emails";
 import { partnerImportStatus } from "./importStatus";
 import { partnerStatements } from "./payouts";
 import { toCents } from "./store";
+import { form1099ThresholdCents } from "./taxForms";
 
 import type { dbPool } from "lib/db/db";
 import type { HeraldEmail } from "lib/herald/client";
@@ -96,6 +97,17 @@ export const fromOf = (sender: Sender) =>
     ? `"${sender.name.replaceAll('"', "")}" <${sender.address}>`
     : sender.address;
 
+/**
+ * Days added to the hold when asking for an export to re-import, so a refund
+ * made just after a sale's hold was checked is still caught
+ */
+const REIMPORT_MARGIN_DAYS = 15;
+
+const addDays = (isoDate: string, days: number) =>
+  new Date(Date.parse(`${isoDate}T00:00:00Z`) + days * 86_400_000)
+    .toISOString()
+    .slice(0, 10);
+
 /** The facts of a workspace's digest as of a day */
 const digestFacts = async (
   db: Db,
@@ -104,7 +116,7 @@ const digestFacts = async (
 ): Promise<DigestFacts> => {
   const programs = await rowsOf(
     db,
-    sql`SELECT id, currency FROM partner_program WHERE organization_id = ${organizationId} ORDER BY created_at`,
+    sql`SELECT id, currency, hold_days FROM partner_program WHERE organization_id = ${organizationId} ORDER BY created_at`,
   );
   const partners = await rowsOf(
     db,
@@ -120,6 +132,7 @@ const digestFacts = async (
 
   const due: DigestFacts["due"] = [];
   let reviewCount = 0;
+  let longestPendingHold: number | null = null;
   for (const program of programs)
     for (const s of await partnerStatements(
       db,
@@ -128,25 +141,48 @@ const digestFacts = async (
       day,
     )) {
       reviewCount += s.reviewCount;
+      if (s.pendingCount > 0)
+        longestPendingHold = Math.max(
+          longestPendingHold ?? 0,
+          Number(program.hold_days),
+        );
       const partner = byId.get(s.partnerId);
-      if (s.payNow && partner?.status !== "removed")
+      // Removed partners are still paid for sales before they ended
+      if (s.payNow)
         due.push({
           name: s.partnerName,
           owedCents: toCents(s.owed),
           agreementSigned: !!partner?.agreement_signed_on,
           taxFormReceived: partner?.tax_form_status === "received",
+          final: s.finalPayment,
         });
     }
+
+  const unsentStatements = await rowsOf(
+    db,
+    sql`SELECT coalesce(nullif(trim(concat_ws(' ', pe.first_name, pe.last_name)), ''), co.name, '') AS name,
+               po.paid_on::text AS paid_on, po.amount
+          FROM payout po
+          JOIN partner p ON p.id = po.partner_id
+          LEFT JOIN person pe ON pe.id = p.person_id
+          LEFT JOIN company co ON co.id = p.company_id
+         WHERE po.organization_id = ${organizationId}
+           AND po.origin = 'mantle'
+           AND po.voided_at IS NULL
+           AND po.statement_sent_at IS NULL
+         ORDER BY po.paid_on, name`,
+  );
 
   const query = async (text: string, values: unknown[]) =>
     (await db.$client.query(text, values)).rows as Record<string, unknown>[];
   const alerts = await codeAlerts(query, organizationId, day);
   const imports = await partnerImportStatus(query, organizationId);
 
-  // In January, last year's payments for 1099-NEC
+  // In January, last year's payments for 1099-NEC, at that year's threshold
   let taxForms: DigestFacts["taxForms"] = null;
   if (day.slice(5, 7) === "01") {
     const year = Number(day.slice(0, 4)) - 1;
+    const thresholdCents = form1099ThresholdCents(year);
     const paid = await rowsOf(
       db,
       sql`SELECT coalesce(${personLegalNameSql}, co.name, '') AS name,
@@ -160,11 +196,12 @@ const digestFacts = async (
              AND po.paid_on >= make_date(${year}::int, 1, 1)
              AND po.paid_on < make_date(${year}::int + 1, 1, 1)
            GROUP BY p.id, pe.first_name, pe.middle_name, pe.last_name, co.name
-          HAVING sum(po.amount) >= 600
+          HAVING sum(po.amount) >= ${thresholdCents / 100}
            ORDER BY 1`,
     );
     taxForms = {
       year,
+      thresholdCents,
       partners: paid.map((row) => ({
         name: String(row.name),
         paidCents: toCents(String(row.paid)),
@@ -184,6 +221,15 @@ const digestFacts = async (
     lastImportedOrderOn: imports.lastImportedOrderOn,
     couponsToTurnOff: alerts.couponsToTurnOff,
     codesUsedAfterEnd: alerts.codesUsedAfterEnd,
+    unsentStatements: unsentStatements.map((row) => ({
+      name: String(row.name),
+      paidOn: String(row.paid_on),
+      amountCents: toCents(String(row.amount)),
+    })),
+    reimportFrom:
+      longestPendingHold === null
+        ? null
+        : addDays(day, -(longestPendingHold + REIMPORT_MARGIN_DAYS)),
     taxForms,
   };
 };
@@ -257,18 +303,28 @@ export const sendOwnerDigests = async (
   return sent;
 };
 
+/** Whether a payment's statement was sent, or why not */
+type StatementOutcome =
+  | "sent"
+  | "voided"
+  | "unsigned"
+  | "no_email"
+  | "no_sender"
+  | "failed";
+
 /**
- * Email a partner the statement of a payment just recorded: the orders it
- * covers and any refunds taken off it. Only when they signed the partner
- * agreement and their contact has an email. Never throws; returns whether
- * it was sent
+ * Email a partner the statement of a payment: the orders it covers and any
+ * refunds taken off it. Only when they signed the partner agreement and
+ * their contact has an email. Once sent, the payment records when, so one
+ * not sent shows in the owner's digest and can be sent again. Never throws;
+ * returns whether it was sent, or why not
  */
 export const sendPayoutStatement = async (
   db: Db,
   organizationId: string,
   payoutId: string,
   send: Send = sendEmail,
-): Promise<boolean> => {
+): Promise<StatementOutcome> => {
   try {
     const [payout] = await rowsOf(
       db,
@@ -285,15 +341,17 @@ export const sendPayoutStatement = async (
            WHERE po.id = ${payoutId} AND po.organization_id = ${organizationId}
              AND po.voided_at IS NULL`,
     );
+    if (!payout) return "voided";
     // Nothing reaches a partner before their agreement is signed
-    if (!payout?.agreement_signed_on || !payout.email) return false;
+    if (!payout.agreement_signed_on) return "unsigned";
+    if (!payout.email) return "no_email";
 
     const sender = await workspaceSender(
       db,
       organizationId,
       payout.partner_sender_email as string | null,
     );
-    if (!sender) return false;
+    if (!sender) return "no_sender";
 
     const orders = await rowsOf(
       db,
@@ -350,11 +408,17 @@ export const sendPayoutStatement = async (
       replyTo: sender.address,
       ...email,
     });
-    return true;
+    // Sent either way; failing to record it only lists it as unsent
+    await db
+      .execute(
+        sql`UPDATE payout SET statement_sent_at = now(), updated_at = now() WHERE id = ${payoutId}`,
+      )
+      .catch(() => {});
+    return "sent";
   } catch (err) {
     console.warn(
       `[partners] ${organizationId}: payment statement not sent (${err instanceof Error ? err.message : "unknown error"})`,
     );
-    return false;
+    return "failed";
   }
 };

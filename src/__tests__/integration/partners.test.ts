@@ -7,9 +7,10 @@ import { setupTestContext } from "test/setup/testContext";
 import type { ExecutionResult } from "graphql";
 
 /**
- * Partners module: programs, partners, referral codes and commission rules
- * through the generated CRUD, behind the module switch, the workspace guards
- * and the admin-only rule for program-wide settings
+ * Partners module: programs, partners and referral codes through the
+ * generated CRUD, and commission rules through setCommissionRule, behind the
+ * module switch, the workspace guards and the admin-only rule for
+ * program-wide settings
  */
 
 const ORG = "org-partners";
@@ -37,6 +38,12 @@ const update = (type: string) => /* GraphQL */ `
 const remove = (type: string) => /* GraphQL */ `
   mutation ($input: Delete${type}Input!) {
     delete${type}(input: $input) { clientMutationId }
+  }
+`;
+
+const SET_RULE = /* GraphQL */ `
+  mutation ($input: SetCommissionRuleInput!) {
+    setCommissionRule(input: $input) { commissionRule { rowId } }
   }
 `;
 
@@ -128,17 +135,14 @@ describe("partners", () => {
     const programId =
       program.data?.createPartnerProgram.partnerProgram.rowId ?? "";
 
-    const rule = await asOwner().execute<{
-      createCommissionRule: { commissionRule: { rowId: string } };
-    }>(create("CommissionRule", "commissionRule"), {
-      input: {
-        commissionRule: { organizationId: ORG, programId, rate: "0.15" },
-      },
+    const rule = await asOwner().execute(SET_RULE, {
+      input: { organizationId: ORG, programId, rate: "0.15" },
     });
     expect(rule.errors).toBeUndefined();
 
+    const today = new Date().toISOString().slice(0, 10);
     const { rows } = await ctx.pool.query(
-      "select p.hold_days, p.minimum_payout, p.buyer_discount_percent, p.currency, r.rate, r.levels, r.partner_id from partner_program p join commission_rule r on r.program_id = p.id",
+      "select p.hold_days, p.minimum_payout, p.buyer_discount_percent, p.currency, r.rate, r.levels, r.partner_id, r.effective_on::text from partner_program p join commission_rule r on r.program_id = p.id",
     );
     expect(rows).toEqual([
       {
@@ -149,55 +153,43 @@ describe("partners", () => {
         rate: "0.1500",
         levels: null,
         partner_id: null,
+        effective_on: today,
       },
     ]);
 
-    // One default rule per program
-    const second = await asOwner().execute(
-      create("CommissionRule", "commissionRule"),
-      {
-        input: {
-          commissionRule: { organizationId: ORG, programId, rate: "0.2" },
-        },
-      },
-    );
-    expect(second.errors).toBeDefined();
+    // A second rule is a change, kept beside the first from its own day
+    const second = await asOwner().execute(SET_RULE, {
+      input: { organizationId: ORG, programId, rate: "0.2" },
+    });
+    expect(second.errors).toBeUndefined();
+    const { rowCount } = await ctx.pool.query("select 1 from commission_rule");
+    expect(rowCount).toBe(2);
   });
 
   test("a rule has exactly one of a rate or levels", async () => {
     await setModule(ctx.db, ORG, "partners", true);
     const programId = await seedProgram();
 
-    const both = await asOwner().execute(
-      create("CommissionRule", "commissionRule"),
-      {
-        input: {
-          commissionRule: {
-            organizationId: ORG,
-            programId,
-            rate: "0.15",
-            levels: [{ from: 0, rate: 0.1 }],
-          },
-        },
+    const both = await asOwner().execute(SET_RULE, {
+      input: {
+        organizationId: ORG,
+        programId,
+        rate: "0.15",
+        levels: [{ from: "0", rate: "0.1" }],
       },
-    );
+    });
     expect(both.errors).toBeDefined();
 
-    const levels = await asOwner().execute(
-      create("CommissionRule", "commissionRule"),
-      {
-        input: {
-          commissionRule: {
-            organizationId: ORG,
-            programId,
-            levels: [
-              { from: 0, rate: 0.1 },
-              { from: 500, rate: 0.15 },
-            ],
-          },
-        },
+    const levels = await asOwner().execute(SET_RULE, {
+      input: {
+        organizationId: ORG,
+        programId,
+        levels: [
+          { from: "0", rate: "0.1" },
+          { from: "500", rate: "0.15" },
+        ],
       },
-    );
+    });
     expect(levels.errors).toBeUndefined();
   });
 
@@ -208,14 +200,9 @@ describe("partners", () => {
     expect(program.errors?.[0]?.message).toContain("owners and admins");
 
     const programId = await seedProgram();
-    const rule = await asMember().execute(
-      create("CommissionRule", "commissionRule"),
-      {
-        input: {
-          commissionRule: { organizationId: ORG, programId, rate: "0.15" },
-        },
-      },
-    );
+    const rule = await asMember().execute(SET_RULE, {
+      input: { organizationId: ORG, programId, rate: "0.15" },
+    });
     expect(rule.errors?.[0]?.message).toContain("owners and admins");
 
     const edit = await asMember().execute(update("PartnerProgram"), {
@@ -394,13 +381,6 @@ describe("partners", () => {
         patch: { name: "Renamed" },
       },
       {
-        type: "CommissionRule",
-        key: "commissionRule",
-        id: ruleId,
-        values: { programId, partnerId, rate: "0.2" },
-        patch: { rate: "0.3" },
-      },
-      {
         type: "Partner",
         key: "partner",
         id: partnerId,
@@ -432,6 +412,13 @@ describe("partners", () => {
       });
       expect(code(deleted)).toBe("MODULE_DISABLED");
     }
+
+    // Rules change only through setCommissionRule, refused too
+    const rule = await asOwner().execute(SET_RULE, {
+      input: { organizationId: ORG, programId, partnerId, rate: "0.3" },
+    });
+    expect(code(rule)).toBe("MODULE_DISABLED");
+    expect(ruleId).toBeDefined();
 
     const counts = await ctx.pool.query<{ n: number }>(
       `select (select count(*) from partner_program)

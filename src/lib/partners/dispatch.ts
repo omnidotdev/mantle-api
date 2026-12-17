@@ -96,11 +96,15 @@ const loadPartner = async (db: Db, organizationId: string, partnerId: string) =>
                  (SELECT jsonb_build_object('rate', r.rate, 'levels', r.levels)
                     FROM commission_rule r
                    WHERE r.program_id = prog.id AND r.partner_id IS NULL
-                   ORDER BY r.created_at LIMIT 1) AS program_rule,
-                 (SELECT jsonb_build_object('rate', r.rate, 'levels', r.levels)
+                   ORDER BY ${RULE_IN_FORCE_ORDER(sql`greatest(current_date, p.started_on)`)}
+                   LIMIT 1) AS program_rule,
+                 (SELECT CASE WHEN r.rate IS NOT NULL OR r.levels IS NOT NULL
+                           THEN jsonb_build_object('rate', r.rate, 'levels', r.levels) END
                     FROM commission_rule r
                    WHERE r.partner_id = p.id
-                   ORDER BY r.created_at LIMIT 1) AS partner_rule
+                     AND ${RULE_EFFECTIVE_ON} <= greatest(current_date, p.started_on)
+                   ORDER BY ${RULE_EFFECTIVE_ON} DESC
+                   LIMIT 1) AS partner_rule
             FROM partner p
             JOIN partner_program prog ON prog.id = p.program_id
             LEFT JOIN person pe ON pe.id = p.person_id
@@ -111,6 +115,18 @@ const loadPartner = async (db: Db, organizationId: string, partnerId: string) =>
   )[0];
 
 export type Rule = { rate?: string | number | null; levels?: unknown } | null;
+
+/** A commission rule's first sale date, for SQL over `commission_rule r` */
+const RULE_EFFECTIVE_ON = sql.raw(
+  "coalesce(r.effective_on, (r.created_at at time zone 'UTC')::date)",
+);
+
+/**
+ * Orders a scope's rules (`commission_rule r`) so the first is the one in
+ * force on `day`, or the earliest when none is yet
+ */
+export const RULE_IN_FORCE_ORDER = (day: ReturnType<typeof sql>) =>
+  sql`(${RULE_EFFECTIVE_ON} > ${day}), CASE WHEN ${RULE_EFFECTIVE_ON} <= ${day} THEN ${RULE_EFFECTIVE_ON} END DESC NULLS LAST, ${RULE_EFFECTIVE_ON}`;
 
 /** A commission rule as the welcome states it, e.g. 10% or 10% and up */
 export const rateText = (rule: Rule): string | null => {

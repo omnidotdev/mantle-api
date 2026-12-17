@@ -16,6 +16,7 @@ import {
   payoutTable,
 } from "lib/db/schema";
 import { buildStatement, isDue, rateConversions } from "./engine";
+import { checkSyncedOrders, dueOrderIds } from "./orderChecks";
 import {
   PartnerLedgerError,
   commissionEvent,
@@ -25,12 +26,14 @@ import {
   now,
   rateText,
   reratePartner,
-  ruleFor,
+  reverseCommission,
+  rulesFor,
   toCents,
   withPartnersLock,
 } from "./store";
 
 import type { ChannelDb } from "lib/channels/store";
+import type { CheckOrders, OrderState } from "./orderChecks";
 import type { CommissionEvent, LedgerTx, ProgramContext } from "./store";
 
 /** Today as a UTC date (YYYY-MM-DD) */
@@ -56,22 +59,44 @@ const parseDay = (value: string | null | undefined, field: string): string => {
   return day;
 };
 
+/** Where an order Etsy reports refunded or cancelled goes instead of approval */
+const NOT_APPROVED: Record<
+  Exclude<OrderState, "ok" | "unverified">,
+  {
+    state: "excluded" | "review";
+    reviewReason: "cancelled" | "refunded";
+  }
+> = {
+  cancelled: { state: "excluded", reviewReason: "cancelled" },
+  refunded: { state: "excluded", reviewReason: "refunded" },
+  // Counted again on the reduced item total once the owner reviews it
+  partially_refunded: { state: "review", reviewReason: "refunded" },
+};
+
 /**
  * Approve one partner's pending commissions that are past their hold as of
- * `asOf`, in sale order. Each takes its rate as it is approved: the level
- * reached by the sales approved before it (those approved earlier in this
- * run too), never below the partner's level sales; then it is frozen. The
- * partner's level sales rise to their approved sales and never drop. A
- * partner with no commission rule waits for one
+ * `asOf`, in sale order. Before approving, each order's state is checked
+ * (`orderStates`, by Etsy order id): one Etsy reports cancelled or fully
+ * refunded is reversed and stops counting, a partly refunded one goes to
+ * review, and one that could not be checked waits for the next run. Each
+ * approved one takes its rate as it is approved: the rule in force on its
+ * sale date, at the level reached by the sales approved before it (those
+ * approved earlier in this run too), never below the partner's level sales;
+ * then it is frozen. The partner's level sales rise to their approved sales
+ * and never drop. A partner with no commission rule waits for one, and a
+ * paused partner's commissions are held until the owner resumes or reverses
+ * them
  */
 const approvePartner = async (
   tx: LedgerTx,
   context: ProgramContext,
   partnerId: string,
   asOf: string,
+  orderStates: ReadonlyMap<string, OrderState>,
 ): Promise<CommissionEvent[]> => {
-  const rule = ruleFor(context, partnerId);
-  if (!rule) return [];
+  const rules = rulesFor(context, partnerId);
+  const partner = context.partners.find((p) => p.id === partnerId);
+  if (!rules || !partner || partner.status === "paused") return [];
 
   const { organizationId, holdDays } = context.program;
   const { rows, input, frozenRates, levelSalesCents } = await loadPartnerLedger(
@@ -80,30 +105,53 @@ const approvePartner = async (
     partnerId,
   );
 
-  const due = new Set(
-    rows
-      .filter(
-        (row) =>
-          row.state === "counted" &&
-          row.commission?.status === "pending" &&
-          isDue(row.occurredOn, asOf, holdDays),
-      )
-      .map((row) => row.id),
-  );
-  if (!due.size) return [];
+  const events: CommissionEvent[] = [];
+  const due = new Set<string>();
+  // Reversed here, so they no longer count toward the level
+  const stopped = new Set<string>();
+
+  for (const row of rows) {
+    if (
+      row.state !== "counted" ||
+      row.commission?.status !== "pending" ||
+      !isDue(row.occurredOn, asOf, holdDays)
+    )
+      continue;
+
+    // Not checked (Etsy unreachable, or new since the check): try next run
+    const state = orderStates.get(row.externalOrderId) ?? "unverified";
+    if (state === "unverified") continue;
+    if (state === "ok") {
+      due.add(row.id);
+      continue;
+    }
+
+    const target = NOT_APPROVED[state];
+    await tx
+      .update(conversionTable)
+      .set({ ...target, updatedAt: now() })
+      .where(eq(conversionTable.id, row.id));
+    events.push(
+      ...(await reverseCommission(tx, row.id, "refund", ["pending"])),
+    );
+    stopped.add(row.id);
+  }
+  if (!due.size) return events;
 
   const rated = rateConversions(
-    input.map((c) => (due.has(c.id) ? { ...c, approved: true } : c)),
+    input
+      .filter((c) => !stopped.has(c.id))
+      .map((c) => (due.has(c.id) ? { ...c, approved: true } : c)),
     {
-      fixedRate: rule.fixedRate,
+      fixedRate: rules.current.fixedRate,
+      ruleOn: rules.ruleOn,
       frozenRates,
       floorSalesCents: levelSalesCents ?? 0,
     },
-    rule.levels,
+    rules.current.levels,
   );
 
   const byId = new Map(rows.map((row) => [row.id, row]));
-  const events: CommissionEvent[] = [];
   const approvedAt = now();
 
   for (const c of rated.conversions) {
@@ -151,16 +199,29 @@ interface ApproveInput {
 /**
  * Approve every pending commission in a program that is past its hold as of
  * `asOf`, then re-rate each partner's remaining pending commissions at the
- * level now reached. Idempotent: approving again approves nothing new
+ * level now reached. The orders due are checked first (`checkOrders`, by
+ * default against Etsy when the workspace has it connected, else the orders
+ * synced from it), outside the lock since it may call Etsy. Idempotent:
+ * approving again approves nothing new
  */
-export const approveCommissions = (
+export const approveCommissions = async (
   db: ChannelDb,
   input: ApproveInput,
+  checkOrders: CheckOrders = checkSyncedOrders,
 ): Promise<{
   result: { approvedCount: number; approvedAmount: string };
   events: CommissionEvent[];
 }> => {
   const asOf = parseDay(input.asOf, "approval date");
+  const orderIds = await dueOrderIds(
+    db,
+    input.organizationId,
+    input.programId,
+    asOf,
+  );
+  const orderStates = orderIds.length
+    ? await checkOrders(db, input.organizationId, orderIds)
+    : new Map<string, OrderState>();
 
   return withPartnersLock(db, input.organizationId, async (tx) => {
     const context = await loadProgramContext(
@@ -171,7 +232,9 @@ export const approveCommissions = (
     const events: CommissionEvent[] = [];
 
     for (const partner of context.partners) {
-      events.push(...(await approvePartner(tx, context, partner.id, asOf)));
+      events.push(
+        ...(await approvePartner(tx, context, partner.id, asOf, orderStates)),
+      );
       events.push(...(await reratePartner(tx, context, partner.id)));
     }
 
@@ -220,8 +283,17 @@ export interface PartnerStatement {
   clawedBack: string;
   /** A removed partner's negative balance, written off rather than asked back */
   writtenOff: string;
-  /** Owed reaches the program's minimum payout */
+  /**
+   * Owed reaches the program's minimum payout, or this is an ended partner's
+   * final payment
+   */
   payNow: boolean;
+  /**
+   * The partner ended (removed, or past their end date) and nothing of theirs
+   * is still on hold or in review: what is owed is their final payment, paid
+   * even below the minimum
+   */
+  finalPayment: boolean;
   pendingCount: number;
   pendingAmount: string;
   /** Pending commissions past their hold, waiting to be approved */
@@ -243,7 +315,7 @@ const statementFor = async (
   partner: ProgramContext["partners"][number],
   asOf: string,
 ) => {
-  const rule = ruleFor(context, partner.id);
+  const rules = rulesFor(context, partner.id);
   const { rows, input, frozenRates, levelSalesCents } = await loadPartnerLedger(
     tx,
     context.program.organizationId,
@@ -279,7 +351,8 @@ const statementFor = async (
   const statement = buildStatement(
     input.filter((c) => !excluded.has(c.id)),
     {
-      fixedRate: rule ? rule.fixedRate : 0,
+      fixedRate: rules ? rules.current.fixedRate : 0,
+      ...(rules ? { ruleOn: rules.ruleOn } : {}),
       frozenRates,
       floorSalesCents: levelSalesCents ?? partner.levelSalesCents,
     },
@@ -287,7 +360,7 @@ const statementFor = async (
     {
       holdDays: context.program.holdDays,
       minimumPayoutCents: context.program.minimumPayoutCents,
-      levels: rule?.levels ?? [],
+      levels: rules?.current.levels ?? [],
     },
     asOf,
   );
@@ -296,6 +369,16 @@ const statementFor = async (
   const writtenOffCents =
     partner.status === "removed" ? Math.max(0, -statement.owedCents) : 0;
   const owedCents = statement.owedCents + writtenOffCents;
+
+  // Once an ended partner's last hold clears, the rest is paid even below the minimum
+  const ended =
+    partner.status === "removed" ||
+    (partner.endedOn !== null && partner.endedOn < asOf);
+  const finalPayment =
+    ended &&
+    owedCents > 0 &&
+    statement.pending.length === 0 &&
+    statement.review.length === 0;
 
   const summary: PartnerStatement = {
     partnerId: partner.id,
@@ -308,7 +391,8 @@ const statementFor = async (
     owed: fromCents(owedCents),
     clawedBack: fromCents(toCents(clawback?.cents ?? 0)),
     writtenOff: fromCents(writtenOffCents),
-    payNow: statement.payNow,
+    payNow: statement.payNow || finalPayment,
+    finalPayment,
     pendingCount: statement.pending.length,
     pendingAmount: fromCents(
       statement.pending.reduce((sum, c) => sum + c.commissionCents, 0),
@@ -320,7 +404,7 @@ const statementFor = async (
     conversionCount: statement.eligible.length + statement.pending.length,
   };
 
-  return { summary, owedCents };
+  return { summary, owedCents, finalPayment };
 };
 
 /**
@@ -414,7 +498,8 @@ interface RecordPayoutInput {
  * signed the partner agreement, their tax form is received and their
  * disclosure is checked, and when nothing is
  * owed. Without an amount it pays the whole amount owed, which must reach the
- * program's minimum (a smaller balance carries over); an amount entered by
+ * program's minimum (a smaller balance carries over) unless it is an ended
+ * partner's final payment; an amount entered by
  * hand may be smaller, never more than owed. Approved commissions are then
  * marked paid, oldest first, while they fit in this payout plus any earlier
  * payment not yet matched to a commission (e.g. one whose commission was
@@ -466,14 +551,19 @@ export const recordPayout = (
     const member = context.partners.find((p) => p.id === partner.id);
     if (!member) throw new PartnerLedgerError("Partner not found", "NOT_FOUND");
 
-    const { owedCents } = await statementFor(tx, context, member, paidOn);
+    const { owedCents, finalPayment } = await statementFor(
+      tx,
+      context,
+      member,
+      paidOn,
+    );
 
     if (owedCents <= 0)
       throw new PartnerLedgerError(
         `Nothing is owed to ${member.name || "this partner"} right now`,
         "NOTHING_OWED",
       );
-    if (entered === null && owedCents < minimumPayoutCents)
+    if (entered === null && owedCents < minimumPayoutCents && !finalPayment)
       throw new PartnerLedgerError(
         `Owed ${money(owedCents, currency)} is below the ${money(minimumPayoutCents, currency)} minimum; it carries over`,
         "BELOW_MINIMUM",

@@ -170,7 +170,7 @@ export const codeAlerts = async (
         AND rc.etsy_coupon_off_at IS NULL
         AND (NOT rc.active
           OR p.status IN ('paused', 'removed')
-          OR (p.ended_on IS NOT NULL AND p.ended_on <= $2::date))
+          OR (p.ended_on IS NOT NULL AND p.ended_on < $2::date))
       ORDER BY rc.code`,
     [organizationId, day],
   );

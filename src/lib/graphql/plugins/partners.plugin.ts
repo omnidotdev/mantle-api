@@ -349,9 +349,10 @@ const recordPartnerPayout = EXPORTABLE(
         );
         emitCommissionEvents(events);
 
-        // The partner's statement, as the agreement promises; never fails the payment
+        // The partner's statement, as the agreement promises; never fails the
+        // payment, and one not sent is recorded so it can be resent
         const { sendPayoutStatement } = await import("lib/partners/notify");
-        void sendPayoutStatement(dbPool, organizationId, payoutId);
+        await sendPayoutStatement(dbPool, organizationId, payoutId);
 
         return payoutId;
       } catch (err) {
@@ -439,6 +440,147 @@ const reversePartnerCommission = EXPORTABLE(
   [authorizeLedgerRecord],
 );
 
+type SetRuleInput = {
+  organizationId: string;
+  programId: string;
+  partnerId?: string | null;
+  rate?: string | null;
+  levels?: { from: number; rate: number }[] | null;
+  followDefault?: boolean | null;
+  effectiveOn?: string | null;
+};
+
+/**
+ * Authorize, then set a program's default commission rule or a partner's own
+ * rule from a day on, returning the new rule's id. Owners and admins with
+ * Partners on. Events of re-rated commissions go out once it committed
+ */
+const setCommissionRule = EXPORTABLE(
+  () =>
+    async (input: SetRuleInput, caller: Caller): Promise<string> => {
+      const { GraphQLError } = await import("graphql");
+      const { dbPool } = await import("lib/db/db");
+      const { assertWorkspaceAdmin } = await import("lib/authz");
+      const { assertWorkspaceAccess } = await import(
+        "lib/graphql/workspaceAccess"
+      );
+      const { assertModuleEnabled } = await import("lib/modules");
+      const { emitCommissionEvents } = await import("lib/partners/ledger");
+      const { setCommissionRule: setRule } = await import("lib/partners/rules");
+      const { PartnerLedgerError } = await import("lib/partners/store");
+
+      assertWorkspaceAccess(caller, input.organizationId);
+      await assertWorkspaceAdmin(caller, input.organizationId);
+      await assertModuleEnabled(dbPool, input.organizationId, "partners");
+
+      try {
+        const { ruleId, events } = await setRule(dbPool, input);
+        emitCommissionEvents(events);
+
+        return ruleId;
+      } catch (err) {
+        if (err instanceof PartnerLedgerError)
+          throw new GraphQLError(err.message, {
+            extensions: { code: err.code },
+          });
+        throw err;
+      }
+    },
+  [],
+);
+
+type CancelRuleChangeInput = {
+  organizationId: string;
+  programId: string;
+  partnerId?: string | null;
+};
+
+/**
+ * Authorize, then cancel a scope's scheduled commission rule changes,
+ * returning how many were cancelled. Owners and admins with Partners on
+ */
+const cancelCommissionRuleChange = EXPORTABLE(
+  () =>
+    async (
+      input: CancelRuleChangeInput,
+      caller: Caller,
+    ): Promise<{ cancelledCount: number }> => {
+      const { GraphQLError } = await import("graphql");
+      const { dbPool } = await import("lib/db/db");
+      const { assertWorkspaceAdmin } = await import("lib/authz");
+      const { assertWorkspaceAccess } = await import(
+        "lib/graphql/workspaceAccess"
+      );
+      const { assertModuleEnabled } = await import("lib/modules");
+      const { emitCommissionEvents } = await import("lib/partners/ledger");
+      const { cancelCommissionRuleChange: cancelChange } = await import(
+        "lib/partners/rules"
+      );
+      const { PartnerLedgerError } = await import("lib/partners/store");
+
+      assertWorkspaceAccess(caller, input.organizationId);
+      await assertWorkspaceAdmin(caller, input.organizationId);
+      await assertModuleEnabled(dbPool, input.organizationId, "partners");
+
+      try {
+        const { cancelledCount, events } = await cancelChange(dbPool, input);
+        emitCommissionEvents(events);
+
+        return { cancelledCount };
+      } catch (err) {
+        if (err instanceof PartnerLedgerError)
+          throw new GraphQLError(err.message, {
+            extensions: { code: err.code },
+          });
+        throw err;
+      }
+    },
+  [],
+);
+
+/**
+ * Authorize, then send a payment's statement to the partner again, returning
+ * the payout's id. Refused with the reason when it cannot be sent
+ */
+const resendPartnerStatement = EXPORTABLE(
+  (authorizeLedgerRecord) =>
+    async (input: { payoutId: string }, caller: Caller): Promise<string> => {
+      const { GraphQLError } = await import("graphql");
+      const { dbPool } = await import("lib/db/db");
+      const { sendPayoutStatement } = await import("lib/partners/notify");
+
+      const organizationId = await authorizeLedgerRecord(
+        "payout",
+        input.payoutId,
+        caller,
+      );
+
+      // Why a statement was not sent, for the owner
+      const STATEMENT_NOT_SENT = {
+        voided: "This payment was voided, so it has no statement",
+        unsigned:
+          "Record when they signed the partner agreement before sending them anything",
+        no_email: "Add an email to this partner's contact, then send it again",
+        no_sender:
+          "Partner emails need Herald connected and the workspace email on a domain verified in Herald",
+        failed: "The statement could not be sent. Try again in a few minutes",
+      } as const;
+
+      const outcome = await sendPayoutStatement(
+        dbPool,
+        organizationId,
+        input.payoutId,
+      );
+      if (outcome !== "sent")
+        throw new GraphQLError(STATEMENT_NOT_SENT[outcome], {
+          extensions: { code: "STATEMENT_NOT_SENT" },
+        });
+
+      return input.payoutId;
+    },
+  [authorizeLedgerRecord],
+);
+
 /**
  * Partners module mutations that write the money ledger (conversions,
  * commissions and payouts), which the generated CRUD only reads, and the
@@ -453,6 +595,8 @@ const PartnersPlugin = makeExtendSchemaPlugin((build) => {
   if (!payouts) throw new Error("payout resource not found");
   const commissions = build.input.pgRegistry.pgResources.commission;
   if (!commissions) throw new Error("commission resource not found");
+  const rules = build.input.pgRegistry.pgResources.commission_rule;
+  if (!rules) throw new Error("commission_rule resource not found");
 
   return {
     typeDefs: gql`
@@ -651,8 +795,17 @@ const PartnersPlugin = makeExtendSchemaPlugin((build) => {
 				clawedBack: BigFloat!
 				"""A removed partner's negative balance, written off rather than asked back"""
 				writtenOff: BigFloat!
-				"""Owed reaches the program's minimum payout"""
+				"""
+				Owed reaches the program's minimum payout, or this is an ended
+				partner's final payment
+				"""
 				payNow: Boolean!
+				"""
+				The partner ended (removed, or past their end date) and nothing of
+				theirs is on hold or in review: what is owed is their final payment,
+				paid even below the minimum
+				"""
+				finalPayment: Boolean!
 				pendingCount: Int!
 				pendingAmount: BigFloat!
 				"""Pending commissions past their hold, waiting to be approved"""
@@ -674,7 +827,8 @@ const PartnersPlugin = makeExtendSchemaPlugin((build) => {
 				note: String
 				"""
 				The amount paid; the whole amount owed when omitted, which must
-				reach the program's minimum payout
+				reach the program's minimum payout unless it is an ended partner's
+				final payment
 				"""
 				amount: BigFloat
 				"""Their recent posts say they earn from their code"""
@@ -708,6 +862,55 @@ const PartnersPlugin = makeExtendSchemaPlugin((build) => {
 			type ReversePartnerCommissionPayload {
 				"""The commission after the reversal"""
 				commission: Commission
+			}
+
+			"""A commission level: its rate applies once approved sales reach from"""
+			input CommissionLevelInput {
+				"""Approved sales in dollars, the first level at 0"""
+				from: BigFloat!
+				"""Rate as a fraction, e.g. 0.15 for 15%"""
+				rate: BigFloat!
+			}
+
+			input SetCommissionRuleInput {
+				organizationId: String!
+				programId: UUID!
+				"""A partner's own rule; the program's default when omitted"""
+				partnerId: UUID
+				"""Fixed rate as a fraction, e.g. 0.15 for 15%"""
+				rate: BigFloat
+				"""Rates by approved sales, the first level at 0"""
+				levels: [CommissionLevelInput!]
+				"""A partner's rule only: back to the program's default"""
+				followDefault: Boolean
+				"""
+				First sale date the rule applies to (UTC). Today for a first rule,
+				else 30 days from today, the notice the partner agreement gives
+				"""
+				effectiveOn: Date
+			}
+
+			type SetCommissionRulePayload {
+				commissionRule: CommissionRule
+			}
+
+			input CancelCommissionRuleChangeInput {
+				organizationId: String!
+				programId: UUID!
+				"""A partner's own rule; the program's default when omitted"""
+				partnerId: UUID
+			}
+
+			type CancelCommissionRuleChangePayload {
+				cancelledCount: Int!
+			}
+
+			input ResendPartnerStatementInput {
+				payoutId: UUID!
+			}
+
+			type ResendPartnerStatementPayload {
+				payout: Payout
 			}
 
 			extend type Query {
@@ -796,6 +999,36 @@ const PartnersPlugin = makeExtendSchemaPlugin((build) => {
 				reversePartnerCommission(
 					input: ReversePartnerCommissionInput!
 				): ReversePartnerCommissionPayload
+
+				"""
+				Set a program's default commission rule or a partner's own rule from
+				a day on. Rules are never changed in place: sales before that day
+				keep the terms they were made under. The day may be today or later,
+				or earlier only while no sale it would cover exists. Replaces any
+				change still scheduled for the same rule. Owners and admins, with
+				Partners on.
+				"""
+				setCommissionRule(
+					input: SetCommissionRuleInput!
+				): SetCommissionRulePayload
+
+				"""
+				Cancel the changes still scheduled for a program's default rule or a
+				partner's own rule. Cancelling again changes nothing. Owners and
+				admins, with Partners on.
+				"""
+				cancelCommissionRuleChange(
+					input: CancelCommissionRuleChangeInput!
+				): CancelCommissionRuleChangePayload
+
+				"""
+				Send a payment's statement to the partner again, such as one that
+				was not sent when the payment was recorded. Owners and admins, with
+				Partners on.
+				"""
+				resendPartnerStatement(
+					input: ResendPartnerStatementInput!
+				): ResendPartnerStatementPayload
 			}
 		`,
     plans: {
@@ -963,6 +1196,76 @@ const PartnersPlugin = makeExtendSchemaPlugin((build) => {
               return object({ commissionId: $id });
             },
           [context, object, reversePartnerCommission, sideEffect],
+        ),
+        setCommissionRule: EXPORTABLE(
+          (context, object, setCommissionRule, sideEffect) =>
+            (_: unknown, fieldArgs: { getRaw: (name: string) => Step }) => {
+              const $caller = object({
+                observer: context().get("observer"),
+                organizationIds: context().get("organizationIds"),
+                organizations: context().get("organizations"),
+              }) as Step<Caller>;
+              const $id = sideEffect(
+                [fieldArgs.getRaw("input"), $caller],
+                ([input, caller]) =>
+                  setCommissionRule(input as SetRuleInput, caller),
+              );
+
+              return object({ ruleId: $id });
+            },
+          [context, object, setCommissionRule, sideEffect],
+        ),
+        cancelCommissionRuleChange: EXPORTABLE(
+          (cancelCommissionRuleChange, context, object, sideEffect) =>
+            (_: unknown, fieldArgs: { getRaw: (name: string) => Step }) => {
+              const $caller = object({
+                observer: context().get("observer"),
+                organizationIds: context().get("organizationIds"),
+                organizations: context().get("organizations"),
+              }) as Step<Caller>;
+
+              return sideEffect(
+                [fieldArgs.getRaw("input"), $caller],
+                ([input, caller]) =>
+                  cancelCommissionRuleChange(
+                    input as CancelRuleChangeInput,
+                    caller,
+                  ),
+              );
+            },
+          [cancelCommissionRuleChange, context, object, sideEffect],
+        ),
+        resendPartnerStatement: EXPORTABLE(
+          (context, object, resendPartnerStatement, sideEffect) =>
+            (_: unknown, fieldArgs: { getRaw: (name: string) => Step }) => {
+              const $caller = object({
+                observer: context().get("observer"),
+                organizationIds: context().get("organizationIds"),
+                organizations: context().get("organizations"),
+              }) as Step<Caller>;
+              const $id = sideEffect(
+                [fieldArgs.getRaw("input"), $caller],
+                ([input, caller]) =>
+                  resendPartnerStatement(input as { payoutId: string }, caller),
+              );
+
+              return object({ payoutId: $id });
+            },
+          [context, object, resendPartnerStatement, sideEffect],
+        ),
+      },
+      SetCommissionRulePayload: {
+        commissionRule: EXPORTABLE(
+          (rules) => ($payload: { get: (key: string) => Step }) =>
+            rules.get({ id: $payload.get("ruleId") }),
+          [rules],
+        ),
+      },
+      ResendPartnerStatementPayload: {
+        payout: EXPORTABLE(
+          (payouts) => ($payload: { get: (key: string) => Step }) =>
+            payouts.get({ id: $payload.get("payoutId") }),
+          [payouts],
         ),
       },
       ReversePartnerCommissionPayload: {

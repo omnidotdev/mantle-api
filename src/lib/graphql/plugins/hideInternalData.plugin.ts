@@ -156,6 +156,8 @@ const HideInternalDataPlugin = jsonPgSmartTags(
         channel_order_line: { tags: READ_ONLY },
         conversion: { tags: READ_ONLY },
         commission: { tags: READ_ONLY },
+        // Changed only through setCommissionRule, which keeps each rule's history
+        commission_rule: { tags: READ_ONLY },
         payout: { tags: READ_ONLY },
         partner_application: { tags: APPLICATION_HISTORY },
         person_activity: { tags: READ_ONLY },

@@ -10,7 +10,7 @@ import { sql } from "drizzle-orm";
 
 import { heraldCredentials } from "lib/emailCampaigns";
 import { ensureTemplate, outreachAudience } from "lib/herald/client";
-import { rateText } from "./dispatch";
+import { RULE_IN_FORCE_ORDER, rateText } from "./dispatch";
 import { brandName, formatMoney, inviteEmail } from "./emails";
 import { PartnerLedgerError, toCents } from "./store";
 
@@ -82,7 +82,7 @@ export const preparePartnerInvite = async (
                (SELECT jsonb_build_object('rate', r.rate, 'levels', r.levels)
                   FROM commission_rule r
                  WHERE r.program_id = prog.id AND r.partner_id IS NULL
-                 ORDER BY r.created_at LIMIT 1) AS rule
+                 ORDER BY ${RULE_IN_FORCE_ORDER(sql`current_date`)} LIMIT 1) AS rule
           FROM partner_program prog
           LEFT JOIN organization_settings s ON s.organization_id = prog.organization_id
          WHERE prog.organization_id = ${organizationId} AND prog.status = 'active'

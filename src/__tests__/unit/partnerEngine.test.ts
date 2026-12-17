@@ -200,6 +200,28 @@ describe("partner commission engine", () => {
     expect(s.currentRate).toBe(0.12);
   });
 
+  test("each order earns under the terms in force on its sale date", () => {
+    const ruleOn = (day: string) =>
+      day < "2027-01-16"
+        ? { fixedRate: 0.1, levels: [] }
+        : { fixedRate: 0.15, levels: [] };
+    const rated = rateConversions(
+      [
+        order("before", "2027-01-15", 100),
+        order("on", "2027-01-16", 100),
+        order("after", "2027-02-01", 100),
+      ],
+      { fixedRate: 0.15, ruleOn },
+      [],
+    );
+    expect(rated.conversions.map((r) => [r.id, r.rate, r.commissionCents])).toEqual([
+      ["before", 0.1, 1000],
+      ["on", 0.15, 1500],
+      ["after", 0.15, 1500],
+    ]);
+    expect(rated.currentRate).toBe(0.15);
+  });
+
   test("an approved commission keeps its rate when an earlier order arrives later", () => {
     const frozen = new Map([["b", 0.15]]);
     const rated = rateConversions(

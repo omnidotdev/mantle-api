@@ -311,7 +311,7 @@ describe("partner ledger edge cases", () => {
     test("sales during a pause wait for review, and resuming clears the pause", async () => {
       const { programId, partnerId } = await seed();
       await ctx.pool.query(
-        "update partner set status = 'paused', paused_on = '2026-11-10' where id = $1",
+        "update partner set status = 'paused', paused_on = '2026-11-10', pause_reason = 'Checking a post' where id = $1",
         [partnerId],
       );
 
@@ -325,8 +325,25 @@ describe("partner ledger edge cases", () => {
 
       await updatePartner(partnerId, { status: "approved" });
       expect((await dates(partnerId))?.paused_on).toBeNull();
+      const resumed = await ctx.pool.query(
+        "select pause_reason from partner where id = $1",
+        [partnerId],
+      );
+      expect(resumed.rows[0]?.pause_reason).toBeNull();
 
-      await updatePartner(partnerId, { status: "paused" });
+      // A pause needs a reason the owner can give the partner
+      const silent = await updatePartner(partnerId, { status: "paused" });
+      expect(
+        (silent.errors?.[0] as { extensions?: { code?: string } } | undefined)
+          ?.extensions?.code,
+      ).toBe("PAUSE_REASON_REQUIRED");
+      expect((await dates(partnerId))?.status).toBe("approved");
+
+      const paused = await updatePartner(partnerId, {
+        status: "paused",
+        pauseReason: "A post did not disclose the partnership",
+      });
+      expect(paused.errors).toBeUndefined();
       expect((await dates(partnerId))?.paused_on).toBe(today());
     });
 

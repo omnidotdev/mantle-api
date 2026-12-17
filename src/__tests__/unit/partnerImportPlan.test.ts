@@ -152,9 +152,20 @@ describe("Etsy import planner", () => {
     expect(result.inserts.some((i) => i.code !== "JANE10")).toBe(false);
   });
 
-  test("rows outside the partner's dates are not inserted; uses after the end are listed per code", () => {
+  test("an order on the partner's end date still counts", () => {
     const result = plan({
       partners: [{ ...jane, startedOn: "2026-11-02", endedOn: "2026-11-20" }],
+    });
+    expect(result.lateUses).toEqual([]);
+    expect(result.inserts.map((i) => i.externalOrderId).sort()).toEqual([
+      "1002",
+      "1003",
+    ]);
+  });
+
+  test("rows outside the partner's dates are not inserted; uses after the end are listed per code", () => {
+    const result = plan({
+      partners: [{ ...jane, startedOn: "2026-11-02", endedOn: "2026-11-19" }],
     });
     expect(result.beforeStart).toEqual(["1001"]);
     expect(result.lateUses).toEqual([

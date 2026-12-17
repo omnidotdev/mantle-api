@@ -335,6 +335,7 @@ describe("partner payouts", () => {
           clawedBack: "0.00",
           writtenOff: "0.00",
           payNow: expected.payNow,
+          finalPayment: false,
           pendingCount: expected.pending.length,
           pendingAmount: dollars(
             expected.pending.reduce((sum, p) => sum + p.commissionCents, 0),

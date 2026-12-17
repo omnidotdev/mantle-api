@@ -49,6 +49,15 @@ export const payoutTable = pgTable(
       .default("mantle"),
     /** Whoever recorded it confirmed the partner's posts disclose that they earn */
     disclosureChecked: boolean("disclosure_checked").notNull().default(false),
+    /**
+     * When the partner's statement of this payment was sent; null until it
+     * is, so an unsent statement can be resent and the owner is told
+     */
+    statementSentAt: timestamp("statement_sent_at", {
+      precision: 6,
+      mode: "string",
+      withTimezone: true,
+    }),
     voidedAt: timestamp("voided_at", {
       precision: 6,
       mode: "string",

@@ -53,15 +53,21 @@ export const partnerTable = pgTable(
       .notNull()
       .default(sql`current_date`),
     /**
-     * Sales on or after this day do not count. Set by the API to the removal
-     * day when a partner is removed without one
+     * Last day sales count: sales on this day still earn, later ones do not.
+     * Set by the API to the removal day when a partner is removed without one
      */
     endedOn: date("ended_on", { mode: "string" }),
     /**
      * First day of the current pause, kept by the API while the status is
-     * paused: sales from then on wait for review
+     * paused: sales from then on wait for review, and their pending
+     * commissions are held until the owner resumes them or reverses them
      */
     pausedOn: date("paused_on", { mode: "string" }),
+    /**
+     * Why the partner is paused, required while paused so the owner can tell
+     * the partner; cleared by the API when the pause ends
+     */
+    pauseReason: text("pause_reason"),
     /**
      * The day they signed the partner agreement, set by an owner or admin.
      * Until then nothing is sent to them and no payment can be recorded
@@ -172,7 +178,11 @@ export const partnerTable = pgTable(
     ),
     check(
       "partner_dates_check",
-      sql`${table.endedOn} is null or ${table.endedOn} > ${table.startedOn}`,
+      sql`${table.endedOn} is null or ${table.endedOn} >= ${table.startedOn}`,
+    ),
+    check(
+      "partner_pause_reason_check",
+      sql`${table.status} <> 'paused' or length(trim(coalesce(${table.pauseReason}, ''))) > 0`,
     ),
     check("partner_level_sales_check", sql`${table.levelSales} >= 0`),
   ],

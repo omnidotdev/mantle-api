@@ -40,7 +40,7 @@ interface ImportPartner {
   id: string;
   /** YYYY-MM-DD, first day sales count */
   startedOn: string;
-  /** YYYY-MM-DD, first day sales no longer count */
+  /** YYYY-MM-DD, last day sales count */
   endedOn: string | null;
   /** YYYY-MM-DD, first day of a pause; sales from then on wait for review */
   pausedOn: string | null;
@@ -138,8 +138,8 @@ export interface ImportPlan {
   /** External order ids from before their partner's start date */
   beforeStart: string[];
   /**
-   * Orders that used a code after it stopped earning (switched off, or on or
-   * after its partner's end date): not credited, listed so the Etsy coupon
+   * Orders that used a code after it stopped earning (switched off, or after
+   * its partner's end date): not credited, listed so the Etsy coupon
    * gets turned off
    */
   lateUses: {
@@ -457,7 +457,7 @@ export const planEtsyImport = (input: ImportInput): ImportPlan => {
 
     if (
       !match.active ||
-      (partner.endedOn !== null && order.saleDate >= partner.endedOn)
+      (partner.endedOn !== null && order.saleDate > partner.endedOn)
     ) {
       plan.lateUses.push({
         referralCodeId: match.referralCodeId,
