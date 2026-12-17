@@ -11,6 +11,8 @@
  * ever reaches Mantle
  */
 
+import { createHash, randomUUID } from "node:crypto";
+
 import { sql } from "drizzle-orm";
 
 import {
@@ -25,6 +27,7 @@ import type { dbPool } from "lib/db/db";
 import type {
   SignetConfig,
   SignetOwner,
+  SignetSendOptions,
   SignetTemplateSend,
   SignetTemplateSent,
 } from "lib/signet/client";
@@ -73,6 +76,20 @@ const formatAgreementDate = (isoDate: string) =>
   }).format(new Date(`${isoDate}T00:00:00Z`));
 
 /**
+ * A payment method as it reads mid-sentence ("paid by bank transfer (ACH)"):
+ * the first letter lowercased when the value is in sentence case. A name
+ * with capitals of its own (PayPal, Cash App) or an acronym (ACH) is kept
+ * as written
+ */
+export const paymentMethodMidSentence = (method: string): string => {
+  const [first, ...rest] = method.trim().split(/\s+/);
+  if (!first || !/^[A-Z][a-z]+\W*$/.test(first)) return method.trim();
+  if (rest.some((word) => /^\W*[A-Z][a-z]/.test(word))) return method.trim();
+  const trimmed = method.trim();
+  return `${trimmed.charAt(0).toLowerCase()}${trimmed.slice(1)}`;
+};
+
+/**
  * Fill a partner's details into the program's terms, the way the partner
  * page shows them. A placeholder whose value is missing stays in place
  */
@@ -93,7 +110,12 @@ export const fillPartnerAgreement = (
       "[START DATE]",
       details.startDate ? formatAgreementDate(details.startDate) : null,
     ],
-    ["[PAYMENT METHOD]", details.paymentMethod?.trim()],
+    [
+      "[PAYMENT METHOD]",
+      details.paymentMethod?.trim()
+        ? paymentMethodMidSentence(details.paymentMethod)
+        : null,
+    ],
     [
       "[10]",
       details.discountPercent == null ? null : String(details.discountPercent),
@@ -106,6 +128,30 @@ export const fillPartnerAgreement = (
     terms,
   );
 };
+
+/** The longest version label kept from an agreement */
+const MAX_VERSION_LABEL = 100;
+
+/**
+ * The agreement's version label: the rest of a line reading `Version ...`
+ * (markdown emphasis around it ignored), or null when it has none
+ */
+export const agreementVersion = (agreement: string): string | null => {
+  for (const line of agreement.split("\n")) {
+    const plain = line.trim().replace(/^[*_]+|[*_]+$/g, "");
+    const match = plain.match(/^Version (.+)$/);
+    const label = match?.[1]?.trim();
+    if (label) return label.slice(0, MAX_VERSION_LABEL);
+  }
+  return null;
+};
+
+/** The record kept of an agreement sent: its exact text, hash and version */
+export const agreementSnapshot = (text: string) => ({
+  text,
+  sha256: createHash("sha256").update(text, "utf8").digest("hex"),
+  version: agreementVersion(text),
+});
 
 /** The blanks still left in an agreement, in the order they are listed */
 export const agreementBlanks = (agreement: string): string[] =>
@@ -143,6 +189,7 @@ type SendTemplate = (
   owner: SignetOwner,
   templateId: string,
   send: SignetTemplateSend,
+  options?: SignetSendOptions,
 ) => Promise<SignetTemplateSent>;
 
 interface SendOnboardingInput {
@@ -167,12 +214,29 @@ const refuse = (message: string, code: string): never => {
   throw new PartnerLedgerError(message, code);
 };
 
+/**
+ * Whether Signet may have created the document despite the failure: it timed
+ * out, could not be reached, failed, or is still working on an earlier send
+ * with the same key. A retry then sends the same key, so it finds that
+ * document instead of sending a second
+ */
+const mayHaveSent = (err: unknown): boolean =>
+  !(err instanceof SignetError) ||
+  err.status === 0 ||
+  err.status >= 500 ||
+  err.code === "idempotency_in_progress";
+
 /** A Signet failure as a plain message for the owner, logged in full */
 const signetRefusal = (err: SignetError, organizationId: string): never => {
   console.error(
     `[partners] ${organizationId}: Signet refused partner onboarding (${err.status} ${err.code})`,
   );
 
+  if (err.code === "idempotency_in_progress")
+    return refuse(
+      "Signet is still sending this request. Refresh in a minute.",
+      "SIGNET_UNAVAILABLE",
+    );
   if (err.status === 0 || err.status >= 500)
     return refuse(
       "Signet is not available right now. Try again in a few minutes.",
@@ -224,7 +288,12 @@ const OUTSTANDING = sql`(p.onboarding_document_id IS NOT NULL
  * workspace with Partners on. Refused when Signet is not
  * configured, the partner was removed, already signed, has a request out,
  * or has no email, and when the program has no agreement or it still has
- * blanks. Returns the Signet document id
+ * blanks. The agreement sent is kept on the partner (its text, hash and
+ * version). Each send carries an idempotency key that is kept until Signet
+ * confirms it: a send that timed out or failed in transit is retried with
+ * the same key and the same agreement, so Signet answers with the document
+ * it may already have created instead of sending a second request. Returns
+ * the Signet document id
  */
 export const sendPartnerOnboarding = async (
   db: Db,
@@ -246,6 +315,7 @@ export const sendPartnerOnboarding = async (
     await db.execute(
       sql`SELECT p.status, p.agreement_signed_on, p.started_on::text AS started_on,
                  p.payout_method, p.onboarding_sent_on::text AS onboarding_sent_on,
+                 p.onboarding_request_key, p.agreement_text,
                  ${OUTSTANDING} AS outstanding,
                  coalesce(nullif(trim(concat_ws(' ', pe.first_name, pe.last_name)), ''), co.name, '') AS name,
                  nullif(trim(coalesce(pe.emails[1], co.email, '')), '') AS email,
@@ -286,51 +356,76 @@ export const sendPartnerOnboarding = async (
       "PARTNER_NO_EMAIL",
     );
 
-  const terms = typeof partner.terms === "string" ? partner.terms.trim() : "";
-  if (!terms)
-    return refuse(
-      "Add a partner agreement to the program before sending onboarding.",
-      "NO_AGREEMENT",
-    );
-
   const partnerName = String(partner.name).trim() || partner.email;
-  const agreement = input.agreement?.trim()
-    ? input.agreement
-    : fillPartnerAgreement(terms, {
-        partnerName,
-        code: (partner.code as string | null) ?? null,
-        startDate: (partner.started_on as string | null) ?? null,
-        paymentMethod: (partner.payout_method as string | null) ?? null,
-        discountPercent:
-          partner.buyer_discount_percent == null
-            ? null
-            : Number(partner.buyer_discount_percent),
-      });
 
-  const blanks = agreementBlanks(agreement);
-  if (blanks.length)
-    return refuse(
-      `The agreement still has blanks to fill in (${blanks.join(", ")}). Add the missing details to the partner first.`,
-      "AGREEMENT_INCOMPLETE",
-    );
+  // A send Signet never confirmed is retried as it was first sent
+  const unconfirmed =
+    typeof partner.onboarding_request_key === "string" &&
+    typeof partner.agreement_text === "string" &&
+    partner.agreement_text.length > 0;
 
-  const text = coverText(agreement);
-  if (text.length > MAX_COVER_TEXT)
-    return refuse(
-      "The agreement is too long to send. Keep it under 100,000 characters.",
-      "AGREEMENT_TOO_LONG",
-    );
+  let text: string;
+  if (unconfirmed) {
+    text = partner.agreement_text as string;
+  } else {
+    const terms = typeof partner.terms === "string" ? partner.terms.trim() : "";
+    if (!terms)
+      return refuse(
+        "Add a partner agreement to the program before sending onboarding.",
+        "NO_AGREEMENT",
+      );
+
+    const agreement = input.agreement?.trim()
+      ? input.agreement
+      : fillPartnerAgreement(terms, {
+          partnerName,
+          code: (partner.code as string | null) ?? null,
+          startDate: (partner.started_on as string | null) ?? null,
+          paymentMethod: (partner.payout_method as string | null) ?? null,
+          discountPercent:
+            partner.buyer_discount_percent == null
+              ? null
+              : Number(partner.buyer_discount_percent),
+        });
+
+    const blanks = agreementBlanks(agreement);
+    if (blanks.length)
+      return refuse(
+        `The agreement still has blanks to fill in (${blanks.join(", ")}). Add the missing details to the partner first.`,
+        "AGREEMENT_INCOMPLETE",
+      );
+
+    text = coverText(agreement);
+    if (text.length > MAX_COVER_TEXT)
+      return refuse(
+        "The agreement is too long to send. Keep it under 100,000 characters.",
+        "AGREEMENT_TOO_LONG",
+      );
+  }
+  const snapshot = agreementSnapshot(text);
 
   const brand =
     (typeof partner.company_name === "string" &&
       brandName(partner.company_name)) ||
     String(partner.program_name);
 
-  // Claim the send, so two clicks never send two requests
+  // Claim the send, so two clicks never send two requests. A new send gets
+  // a new idempotency key and records the agreement it sends; a send never
+  // confirmed keeps both, and the claim answers with what it holds
   const claimed = await db.execute(
     sql`UPDATE partner AS p
            SET onboarding_sent_on = ${today()}::date,
                onboarding_document_id = NULL,
+               onboarding_request_key = coalesce(p.onboarding_request_key,
+                 ${`partner-onboarding:${partnerId}:${randomUUID()}`}),
+               agreement_text = CASE WHEN p.onboarding_request_key IS NULL OR p.agreement_text IS NULL
+                 THEN ${snapshot.text} ELSE p.agreement_text END,
+               agreement_sha256 = CASE WHEN p.onboarding_request_key IS NULL OR p.agreement_text IS NULL
+                 THEN ${snapshot.sha256} ELSE p.agreement_sha256 END,
+               agreement_version = CASE WHEN p.onboarding_request_key IS NULL OR p.agreement_text IS NULL
+                 THEN ${snapshot.version} ELSE p.agreement_version END,
+               agreement_sent_at = CASE WHEN p.onboarding_request_key IS NULL OR p.agreement_text IS NULL
+                 THEN now() ELSE p.agreement_sent_at END,
                updated_at = now()
          WHERE p.id = ${partnerId}
            AND p.organization_id = ${organizationId}
@@ -340,19 +435,41 @@ export const sendPartnerOnboarding = async (
            AND NOT (p.onboarding_document_id IS NULL
              AND p.onboarding_sent_on IS NOT NULL
              AND p.updated_at > now() - make_interval(secs => ${CLAIM_SECONDS}))
-     RETURNING p.id`,
+     RETURNING p.onboarding_request_key, p.agreement_text`,
   );
-  if (!claimed.rows.length)
+  const claim = claimed.rows[0] as
+    | { onboarding_request_key: string; agreement_text: string | null }
+    | undefined;
+  if (!claim)
     return refuse(
       "Onboarding is already being sent to this partner. Refresh in a moment.",
       "ONBOARDING_OUTSTANDING",
     );
+  const sentText = claim.agreement_text || text;
 
-  const release = () =>
-    db.execute(
-      sql`UPDATE partner SET onboarding_sent_on = NULL, updated_at = now()
-           WHERE id = ${partnerId} AND onboarding_document_id IS NULL`,
-    );
+  /**
+   * Give the send up. When Signet may have created the document, its key and
+   * agreement are kept for the retry (or the reconcile) to find it; when it
+   * surely did not, both are cleared
+   */
+  const release = (keepRequest: boolean) =>
+    keepRequest
+      ? db.execute(
+          sql`UPDATE partner SET onboarding_sent_on = NULL, updated_at = now()
+               WHERE id = ${partnerId} AND onboarding_document_id IS NULL`,
+        )
+      : db.execute(
+          sql`UPDATE partner
+                 SET onboarding_sent_on = NULL,
+                     onboarding_request_key = NULL,
+                     agreement_text = NULL,
+                     agreement_sha256 = NULL,
+                     agreement_version = NULL,
+                     agreement_sent_at = NULL,
+                     updated_at = now()
+               WHERE id = ${partnerId} AND onboarding_document_id IS NULL
+                 AND onboarding_request_key = ${claim.onboarding_request_key}`,
+        );
 
   let sent: SignetTemplateSent;
   try {
@@ -366,7 +483,7 @@ export const sendPartnerOnboarding = async (
         verification: "email_otp",
         cover: {
           title: `${brand} partner agreement`.slice(0, MAX_COVER_TITLE),
-          text,
+          text: sentText,
         },
         countersign: {
           label: countersignLabel(
@@ -377,17 +494,24 @@ export const sendPartnerOnboarding = async (
           ),
         },
       },
+      { idempotencyKey: claim.onboarding_request_key },
     );
   } catch (err) {
-    await release();
+    await release(mayHaveSent(err));
     if (err instanceof SignetError) return signetRefusal(err, organizationId);
     throw err;
   }
+
+  if (sent.replayed)
+    console.warn(
+      `[partners] ${organizationId}: Signet document ${sent.documentId} from an earlier unconfirmed send recorded for partner ${partnerId}`,
+    );
 
   try {
     await db.execute(
       sql`UPDATE partner
              SET onboarding_document_id = ${sent.documentId},
+                 onboarding_request_key = NULL,
                  tax_form_status = CASE WHEN tax_form_status = 'received'
                    THEN 'received' ELSE 'requested' END,
                  updated_at = now()

@@ -45,8 +45,10 @@ import { jsonPgSmartTags } from "postgraphile/utils";
  * partner's level sales (`partner.level_sales`, the high-water mark of
  * approved sales its level is figured from) are kept by the partner ledger
  * only (`-attribute:insert -attribute:update`), as are a partner's
- * onboarding request and received tax form (written by
- * sendPartnerOnboarding and Signet's events only), a program's last
+ * onboarding request, the agreement sent with it, and received tax form
+ * (written by sendPartnerOnboarding, Signet's events and the onboarding
+ * reconcile only; an unconfirmed send's idempotency key is hidden), a
+ * program's last
  * import time, latest imported sale date and last digest day, and a code's
  * late uses
  * (`referral_code.late_uses`, kept by the import). Conversions, commissions
@@ -192,6 +194,11 @@ const HideInternalDataPlugin = jsonPgSmartTags(
         "partner.onboarding_partner_signed_on": { tags: SERVER_ONLY },
         "partner.tax_form_received_on": { tags: SERVER_ONLY },
         "partner.tax_form_url": { tags: SERVER_ONLY },
+        "partner.agreement_text": { tags: SERVER_ONLY },
+        "partner.agreement_sha256": { tags: SERVER_ONLY },
+        "partner.agreement_version": { tags: SERVER_ONLY },
+        "partner.agreement_sent_at": { tags: SERVER_ONLY },
+        "partner.onboarding_request_key": { tags: HIDDEN },
         "partner_program.last_import_at": { tags: SERVER_ONLY },
         "partner_program.last_imported_order_on": { tags: SERVER_ONLY },
         "partner_program.last_digest_on": { tags: SERVER_ONLY },

@@ -1535,6 +1535,10 @@ type Partner implements Node {
   onboardingPartnerSignedOn: Date
   welcomeSentOn: Date
   dispatchHeldOn: Date
+  agreementText: String
+  agreementSha256: String
+  agreementVersion: String
+  agreementSentAt: Datetime
 
   """Reads a single `Company` that is related to this `Partner`."""
   company: Company

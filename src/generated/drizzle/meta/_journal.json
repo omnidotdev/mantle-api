@@ -407,6 +407,13 @@
       "when": 1797495750791,
       "tag": "0057_productive_wallop",
       "breakpoints": true
+    },
+    {
+      "idx": 58,
+      "version": "7",
+      "when": 1797539699451,
+      "tag": "0058_partner_agreement_snapshot",
+      "breakpoints": true
     }
   ]
 }
