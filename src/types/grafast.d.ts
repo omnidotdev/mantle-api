@@ -13,6 +13,8 @@ declare global {
       organizationIds: string[];
       /** The caller's workspaces with their roles, from the JWT claims. */
       organizations: OrganizationClaim[];
+      /** The network request (its bearer token reads the caller's userinfo). */
+      request: Request;
     }
   }
 }
