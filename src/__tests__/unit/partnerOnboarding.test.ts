@@ -2,9 +2,11 @@ import { describe, expect, test } from "bun:test";
 
 import {
   agreementBlanks,
+  countersignLabel,
   coverText,
   fillPartnerAgreement,
 } from "lib/partners/onboarding";
+import { onboardingSignUrl } from "lib/signet/links";
 
 /** The agreement Signet gets as the onboarding request's cover document */
 describe("partner onboarding agreement", () => {
@@ -59,5 +61,50 @@ describe("partner onboarding agreement", () => {
     expect(cover).not.toMatch(/\n{3,}/);
     expect(cover.startsWith("# Partner Agreement\n")).toBe(true);
     expect(cover.endsWith("**[PAYMENT METHOD]**.\n")).toBe(true);
+  });
+});
+
+/** The company's countersignature on the agreement, after the partner's */
+describe("partner onboarding countersignature", () => {
+  test("is labeled with the company's legal name, by the owner", () => {
+    expect(
+      countersignLabel(" MatterForge LLC ", {
+        name: "Jane Owner",
+        email: "jane@example.com",
+      }),
+    ).toBe("MatterForge LLC, by Jane Owner");
+  });
+
+  test("falls back to the owner's email, and to the owner alone", () => {
+    expect(countersignLabel("MatterForge LLC", { email: "jane@example.com" })).toBe(
+      "MatterForge LLC, by jane@example.com",
+    );
+    expect(countersignLabel(null, { name: "Jane Owner", email: "j@x.test" })).toBe(
+      "Jane Owner",
+    );
+  });
+
+  test("links the owner to sign in Signet only while it waits for them", () => {
+    const waiting = {
+      documentId: "doc-1",
+      partnerSignedOn: "2026-12-12",
+      agreementSignedOn: null,
+    };
+    expect(onboardingSignUrl("https://signet.test/", waiting)).toBe(
+      "https://signet.test/documents/doc-1/sign",
+    );
+    expect(
+      onboardingSignUrl("https://signet.test", {
+        ...waiting,
+        partnerSignedOn: null,
+      }),
+    ).toBeNull();
+    expect(
+      onboardingSignUrl("https://signet.test", {
+        ...waiting,
+        agreementSignedOn: "2026-12-14",
+      }),
+    ).toBeNull();
+    expect(onboardingSignUrl(undefined, waiting)).toBeNull();
   });
 });

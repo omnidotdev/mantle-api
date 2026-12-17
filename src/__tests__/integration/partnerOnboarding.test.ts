@@ -173,10 +173,14 @@ describe("sendPartnerOnboarding", () => {
       verification: string;
       draft?: boolean;
       cover: { title: string; text: string };
+      countersign: { label: string };
     };
     expect(body.signers).toEqual([
       { name: "Jane Doe", email: "jane@example.com" },
     ]);
+    // The owner who clicked countersigns the agreement for the company, after
+    // the partner; Signet adds them as the last signer, never on the W-9
+    expect(body.countersign).toEqual({ label: "MatterForge LLC, by Brian Owner" });
     expect(body.name).toBe("MatterForge partner onboarding");
     expect(body.verification).toBe("email_otp");
     expect(body.draft).toBeFalsy();
@@ -196,6 +200,42 @@ describe("sendPartnerOnboarding", () => {
       tax_form_status: "requested",
       agreement_signed_on: null,
     });
+  });
+
+  test("the owner's countersign link shows only while it waits for them", async () => {
+    const SIGN_URL = /* GraphQL */ `
+      query ($id: UUID!) {
+        partner(rowId: $id) {
+          onboardingSignUrl
+        }
+      }
+    `;
+    const signUrl = async () =>
+      (
+        await asOwner().execute<{
+          partner: { onboardingSignUrl: string | null };
+        }>(SIGN_URL, { id: partnerId })
+      ).data?.partner.onboardingSignUrl;
+
+    expect(await signUrl()).toBeNull();
+
+    await ctx.pool.query(
+      "update partner set onboarding_document_id = 'doc-0001', onboarding_sent_on = current_date where id = $1",
+      [partnerId],
+    );
+    expect(await signUrl()).toBeNull();
+
+    await ctx.pool.query(
+      "update partner set onboarding_partner_signed_on = current_date where id = $1",
+      [partnerId],
+    );
+    expect(await signUrl()).toBe("https://signet.test/documents/doc-0001/sign");
+
+    await ctx.pool.query(
+      "update partner set agreement_signed_on = current_date where id = $1",
+      [partnerId],
+    );
+    expect(await signUrl()).toBeNull();
   });
 
   test("sends the agreement as the page shows it when given", async () => {
