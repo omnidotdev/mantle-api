@@ -75,6 +75,14 @@ export const partnerTable = pgTable(
     /** The day the onboarding request was sent, cleared with its document */
     onboardingSentOn: date("onboarding_sent_on", { mode: "string" }),
     /**
+     * The day the partner finished their part of the onboarding request (the
+     * agreement and the W-9), so it waits for the owner's countersignature.
+     * Set by Signet's signature event; cleared with the document
+     */
+    onboardingPartnerSignedOn: date("onboarding_partner_signed_on", {
+      mode: "string",
+    }),
+    /**
      * The day their tax form was received through Signet. No value from the
      * form (such as a TIN) is ever stored in Mantle
      */

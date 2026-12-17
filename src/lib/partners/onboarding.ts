@@ -3,9 +3,12 @@
  * agreement (as a cover document) and Signet's built-in W-9, sent to the
  * partner on behalf of the owner or admin who asked for it. Only ever sent
  * by that explicit request, once per partner until it is signed or voided.
- * Signet's completion event (lib/partners/signetWebhook) then records the
- * agreement as signed and the W-9 as on file. No value from the W-9 (such as
- * a TIN) ever reaches Mantle
+ * The partner signs first (the agreement and the W-9), then the owner or
+ * admin who sent it countersigns the agreement for the company (never the
+ * W-9), in order. Signet's events (lib/partners/signetWebhook) record when the
+ * partner finished, then, once the whole request is complete, the agreement
+ * as signed and the W-9 as on file. No value from the W-9 (such as a TIN)
+ * ever reaches Mantle
  */
 
 import { sql } from "drizzle-orm";
@@ -32,9 +35,10 @@ type Db = typeof dbPool;
 /** Signet's built-in W-9 template */
 const W9_TEMPLATE_ID = "w9";
 
-/** Signet's limits on a cover document */
+/** Signet's limits on a cover document and a signature line's label */
 const MAX_COVER_TEXT = 100_000;
 const MAX_COVER_TITLE = 200;
+const MAX_SIGNATURE_LABEL = 200;
 
 /** A send claimed this recently, without its document yet, is still in flight */
 const CLAIM_SECONDS = 120;
@@ -51,7 +55,8 @@ const AGREEMENT_PLACEHOLDERS = [
 
 /**
  * A signature blank such as `**Jane Doe**: ______  Date: ______`. Signet ends
- * the cover with its own signature and date lines for the partner
+ * the cover with its own signature and date lines, for the partner and then
+ * the company's countersignature
  */
 const SIGNATURE_BLANK = /^[^\n:]+:\s*_{3,}\s+Date:\s*_{3,}[ \t]*$/gim;
 
@@ -115,6 +120,23 @@ export const coverText = (agreement: string): string =>
     .replace(/\n{3,}/g, "\n\n")
     .trim()}\n`;
 
+/**
+ * The company's countersignature line: its legal name, by the person signing
+ * for it, e.g. "MatterForge LLC, by Jane Doe". The person alone when the
+ * workspace has no company name
+ */
+export const countersignLabel = (
+  companyName: string | null | undefined,
+  signer: { name?: string | null; email: string },
+): string => {
+  const person = signer.name?.trim() || signer.email.trim();
+  const company = companyName?.trim();
+  return (company ? `${company}, by ${person}` : person).slice(
+    0,
+    MAX_SIGNATURE_LABEL,
+  );
+};
+
 /** Sends a template through Signet; tests pass their own */
 type SendTemplate = (
   config: SignetConfig,
@@ -171,6 +193,11 @@ const signetRefusal = (err: SignetError, organizationId: string): never => {
       "Signet could not use the agreement. Check the program's agreement and try again.",
       "SIGNET_REFUSED",
     );
+  if (err.code === "invalid_countersign")
+    return refuse(
+      "Signet could not add your countersignature. Check your account's name and email, then try again.",
+      "SIGNET_REFUSED",
+    );
   if (err.status === 401 || err.status === 404)
     return refuse(
       "Sending onboarding is not available right now.",
@@ -192,8 +219,9 @@ const OUTSTANDING = sql`(p.onboarding_document_id IS NOT NULL
 
 /**
  * Ask Signet to send a partner their onboarding: the agreement and a W-9 in
- * one signing request. The caller has checked that the owner is an owner or
- * admin of the workspace with Partners on. Refused when Signet is not
+ * one signing request, which the owner countersigns once the partner has
+ * signed. The caller has checked that the owner is an owner or admin of the
+ * workspace with Partners on. Refused when Signet is not
  * configured, the partner was removed, already signed, has a request out,
  * or has no email, and when the program has no agreement or it still has
  * blanks. Returns the Signet document id
@@ -249,7 +277,7 @@ export const sendPartnerOnboarding = async (
     );
   if (partner.outstanding)
     return refuse(
-      "Onboarding was already sent and is waiting for their signature.",
+      "Onboarding was already sent and is still waiting to be signed.",
       "ONBOARDING_OUTSTANDING",
     );
   if (typeof partner.email !== "string")
@@ -339,6 +367,14 @@ export const sendPartnerOnboarding = async (
         cover: {
           title: `${brand} partner agreement`.slice(0, MAX_COVER_TITLE),
           text,
+        },
+        countersign: {
+          label: countersignLabel(
+            typeof partner.company_name === "string"
+              ? partner.company_name
+              : null,
+            input.owner,
+          ),
         },
       },
     );

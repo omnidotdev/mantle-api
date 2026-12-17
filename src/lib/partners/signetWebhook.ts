@@ -52,8 +52,36 @@ const UNSIGNED = sql`agreement_signed_on IS NULL
   AND coalesce(tax_form_url, '') NOT LIKE '%/documents/' || onboarding_document_id`;
 
 /**
- * Record a completed onboarding request: the agreement signed and the W-9 on
- * file, on the day Signet completed it. Matches the document and the
+ * Record that the partner finished their part of an onboarding request (the
+ * agreement and the W-9), so it waits for the owner's countersignature. Any
+ * signature on the request means the partner has signed: they sign first,
+ * and the owner's countersignature can only follow theirs. Only while the
+ * request is still out; the first day recorded is kept. Returns whether a
+ * partner matched
+ */
+const recordPartnerSigned = async (
+  db: typeof dbPool,
+  organizationId: string,
+  documentId: string,
+  day: string,
+): Promise<boolean> => {
+  const result = await db.execute(
+    sql`UPDATE partner
+           SET onboarding_partner_signed_on = coalesce(onboarding_partner_signed_on, ${day}::date),
+               updated_at = now()
+         WHERE organization_id = ${organizationId}
+           AND onboarding_document_id = ${documentId}
+           AND ${UNSIGNED}
+     RETURNING id`,
+  );
+  return result.rows.length > 0;
+};
+
+/**
+ * Record a completed onboarding request: the agreement signed (by the partner
+ * and countersigned by the owner) and the W-9 on file, on the day Signet
+ * completed it. The W-9 is only on file once the whole request is complete,
+ * since until then it can still be voided or declined. Matches the document and the
  * workspace together, so an event only touches the workspace it names.
  * Dates already recorded are kept, so a retried event changes nothing.
  * Returns whether a partner matched
@@ -97,6 +125,7 @@ const recordVoided = async (
     sql`UPDATE partner
            SET onboarding_document_id = NULL,
                onboarding_sent_on = NULL,
+               onboarding_partner_signed_on = NULL,
                tax_form_status = CASE WHEN tax_form_status = 'requested'
                  THEN 'missing' ELSE tax_form_status END,
                updated_at = now()
@@ -126,16 +155,19 @@ interface SignetWebhookDeps {
  * HMAC-signed CloudEvents (envelope mode, `x-vortex-signature`, hex
  * HMAC-SHA256 of the raw body).
  *
- * `signet.document.completed` for a partner's onboarding document (matched
- * on the document and its workspace) records the partner agreement as signed
- * and the W-9 as received, with a link to the signed document in Signet.
+ * `signet.signature.completed` for a partner's onboarding document (matched
+ * on the document and its workspace) records that the partner finished their
+ * part, so it waits for the owner's countersignature.
+ * `signet.document.completed` for one records the partner agreement as
+ * signed and the W-9 as received, with a link to the signed document in
+ * Signet.
  * `signet.document.voided` for one still out for signing clears it, so an
  * owner can send onboarding again. Every other event, or a document no
  * partner holds, is acked without effect. Events never carry form values,
  * and nothing is sent from here.
  *
  * No secret is a 503, a missing or bad signature a 401, an unreadable body a
- * 400, and a failed update a 500 so Vortex retries it (both updates are
+ * 400, and a failed update a 500 so Vortex retries it (every update is
  * idempotent)
  */
 export const createSignetWebhook = ({
@@ -175,7 +207,8 @@ export const createSignetWebhook = ({
 
       const data = event.data ?? {};
       if (
-        (event.type !== "signet.document.completed" &&
+        (event.type !== "signet.signature.completed" &&
+          event.type !== "signet.document.completed" &&
           event.type !== "signet.document.voided") ||
         !nonEmptyString(data.organizationId) ||
         !nonEmptyString(data.documentId)
@@ -185,15 +218,22 @@ export const createSignetWebhook = ({
 
       try {
         const matched =
-          event.type === "signet.document.completed"
-            ? await recordCompleted(
+          event.type === "signet.signature.completed"
+            ? await recordPartnerSigned(
                 db,
                 data.organizationId,
                 data.documentId,
                 eventDay(event.time),
-                appUrl,
               )
-            : await recordVoided(db, data.organizationId, data.documentId);
+            : event.type === "signet.document.completed"
+              ? await recordCompleted(
+                  db,
+                  data.organizationId,
+                  data.documentId,
+                  eventDay(event.time),
+                  appUrl,
+                )
+              : await recordVoided(db, data.organizationId, data.documentId);
         if (matched)
           // biome-ignore lint/suspicious/noConsole: webhook observability
           console.log(

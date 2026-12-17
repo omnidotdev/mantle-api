@@ -1,6 +1,9 @@
 import { EXPORTABLE } from "graphile-export";
 import { gql, makeExtendSchemaPlugin } from "graphile-utils";
-import { context, object, sideEffect } from "postgraphile/grafast";
+import { context, lambda, object, sideEffect } from "postgraphile/grafast";
+
+import { SIGNET_APP_URL } from "lib/config/env.config";
+import { onboardingSignUrl } from "lib/signet/links";
 
 import type { Observer } from "lib/graphql/plugins/authentication.plugin";
 import type { Step } from "postgraphile/grafast";
@@ -87,11 +90,14 @@ const sendPartnerOnboarding = EXPORTABLE(
 /**
  * Partners module: Send onboarding. Asks Signet (Omni e-signature) to send a
  * partner the program's agreement and a W-9 in one signing request, only
- * when an owner or admin calls it. Signet's completion event then records
- * the agreement signed and the W-9 on file (lib/partners/signetWebhook).
- * The request and its outcome are on the partner (`onboardingDocumentId`,
- * `onboardingSentOn`, `agreementSignedOn`, `taxFormReceivedOn`,
- * `taxFormUrl`), which only these two write
+ * when an owner or admin calls it; once the partner signs, the owner who
+ * sent it countersigns the agreement. Signet's events then record the
+ * partner's part done and, on completion, the agreement signed and the W-9
+ * on file (lib/partners/signetWebhook). The request and its outcome are on
+ * the partner (`onboardingDocumentId`, `onboardingSentOn`,
+ * `onboardingPartnerSignedOn`, `agreementSignedOn`, `taxFormReceivedOn`,
+ * `taxFormUrl`), which only these two write. `onboardingSignUrl` is where the
+ * owner countersigns in Signet
  */
 const PartnerOnboardingPlugin = makeExtendSchemaPlugin((build) => {
   const partners = build.input.pgRegistry.pgResources.partner;
@@ -114,6 +120,14 @@ const PartnerOnboardingPlugin = makeExtendSchemaPlugin((build) => {
 				partner: Partner
 			}
 
+			extend type Partner {
+				"""
+				Where the owner who sent onboarding countersigns the agreement in
+				Signet, while it waits for their countersignature. Null otherwise.
+				"""
+				onboardingSignUrl: String
+			}
+
 			extend type Mutation {
 				"""
 				Ask Signet to email a partner the program's agreement and a W-9 to
@@ -129,6 +143,21 @@ const PartnerOnboardingPlugin = makeExtendSchemaPlugin((build) => {
 			}
 		`,
     plans: {
+      Partner: {
+        onboardingSignUrl: EXPORTABLE(
+          (SIGNET_APP_URL, lambda, object, onboardingSignUrl) =>
+            ($partner: { get: (key: string) => Step }) =>
+              lambda(
+                object({
+                  documentId: $partner.get("onboarding_document_id"),
+                  partnerSignedOn: $partner.get("onboarding_partner_signed_on"),
+                  agreementSignedOn: $partner.get("agreement_signed_on"),
+                }) as Step<Parameters<typeof onboardingSignUrl>[1]>,
+                (partner) => onboardingSignUrl(SIGNET_APP_URL, partner),
+              ),
+          [SIGNET_APP_URL, lambda, object, onboardingSignUrl],
+        ),
+      },
       Mutation: {
         sendPartnerOnboarding: EXPORTABLE(
           (context, object, sendPartnerOnboarding, sideEffect) =>

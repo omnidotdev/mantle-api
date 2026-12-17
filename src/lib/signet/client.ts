@@ -35,6 +35,12 @@ export interface SignetTemplateSend {
   message?: string;
   verification?: "email_otp";
   cover?: { title: string; text: string };
+  /**
+   * The member it is sent on behalf of countersigns the cover after every
+   * signer, on a signature line under this label (e.g. "Acme LLC, by Bea
+   * Owner"). Signet emails them their link when it is their turn
+   */
+  countersign?: { label: string };
   draft?: boolean;
 }
 

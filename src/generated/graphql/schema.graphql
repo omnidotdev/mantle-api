@@ -1532,6 +1532,7 @@ type Partner implements Node {
   onboardingSentOn: Date
   taxFormReceivedOn: Date
   taxFormUrl: String
+  onboardingPartnerSignedOn: Date
 
   """Reads a single `Company` that is related to this `Partner`."""
   company: Company
@@ -1677,6 +1678,12 @@ type Partner implements Node {
     """The method to use when ordering `Payout`."""
     orderBy: [PayoutOrderBy!] = [PRIMARY_KEY_ASC]
   ): PayoutConnection!
+
+  """
+  Where the owner who sent onboarding countersigns the agreement in
+  Signet, while it waits for their countersignature. Null otherwise.
+  """
+  onboardingSignUrl: String
 }
 
 type Company implements Node {

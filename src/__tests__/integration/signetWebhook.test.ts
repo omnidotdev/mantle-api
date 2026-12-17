@@ -5,9 +5,10 @@ import { createSignetWebhook } from "lib/partners/signetWebhook";
 import { setupTestContext } from "test/setup/testContext";
 
 /**
- * Signet's document events, delivered by Vortex: a completed onboarding
- * request records the agreement as signed and the W-9 as on file; a voided
- * one reopens Send onboarding. Neither sends anything
+ * Signet's document events, delivered by Vortex: the partner's signature
+ * leaves the request waiting for the owner's countersignature, a completed
+ * onboarding request records the agreement as signed and the W-9 as on file,
+ * and a voided one reopens Send onboarding. None sends anything
  */
 
 const SECRET = "test-signet-events-secret";
@@ -43,6 +44,23 @@ const completed = (data: Record<string, unknown> = {}) =>
     signerCount: 1,
     ...data,
   });
+
+const signature = (
+  data: Record<string, unknown> = {},
+  time = "2026-12-12T18:00:00.000Z",
+) =>
+  event(
+    "signet.signature.completed",
+    {
+      documentId: DOC,
+      signerId: "signer-partner",
+      signerName: "Jane",
+      ownerId: "gatekeeper-user-owner",
+      organizationId: ORG,
+      ...data,
+    },
+    time,
+  );
 
 const voided = (reason = "declined", data: Record<string, unknown> = {}) =>
   event("signet.document.voided", {
@@ -117,6 +135,14 @@ describe("POST /webhooks/signet", () => {
       )
     ).rows[0];
 
+  const partnerSignedOn = async () =>
+    (
+      await ctx.pool.query(
+        "select onboarding_partner_signed_on::text from partner where id = $1",
+        [partnerId],
+      )
+    ).rows[0]?.onboarding_partner_signed_on ?? null;
+
   test("fails closed without a secret, and refuses a bad signature", async () => {
     expect((await post(completed(), { secret: "" })).status).toBe(503);
     expect((await post(completed(), { signature: null })).status).toBe(401);
@@ -152,6 +178,60 @@ describe("POST /webhooks/signet", () => {
       ).status,
     ).toBe(200);
     expect(await partnerRow()).toEqual(signed);
+  });
+
+  test("the partner's signature waits for the countersignature, then completion records it", async () => {
+    expect((await post(signature())).status).toBe(200);
+    expect(await partnerSignedOn()).toBe("2026-12-12");
+    // Waiting on the owner: nothing is recorded as signed or on file yet
+    expect(await partnerRow()).toMatchObject({
+      agreement_signed_on: null,
+      tax_form_status: "requested",
+      tax_form_received_on: null,
+      tax_form_url: null,
+      onboarding_document_id: DOC,
+    });
+
+    // The owner's countersignature (and any retry) keeps the partner's day
+    expect(
+      (
+        await post(
+          signature({ signerId: "signer-owner" }, "2026-12-14T21:29:00Z"),
+        )
+      ).status,
+    ).toBe(200);
+    expect(await partnerSignedOn()).toBe("2026-12-12");
+
+    await post(completed({ signerCount: 2 }));
+    expect(await partnerRow()).toMatchObject({
+      agreement_signed_on: "2026-12-14",
+      tax_form_status: "received",
+      tax_form_received_on: "2026-12-14",
+    });
+  });
+
+  test("a signature naming another workspace or document, or after completion, changes nothing", async () => {
+    await post(signature({ organizationId: OTHER_ORG }));
+    await post(signature({ documentId: crypto.randomUUID() }));
+    await post(signature({ organizationId: undefined }));
+    expect(await partnerSignedOn()).toBeNull();
+
+    // Delivered after the completed event
+    await post(completed());
+    await post(signature());
+    expect(await partnerSignedOn()).toBeNull();
+  });
+
+  test("a request voided while waiting for the countersignature reopens Send onboarding", async () => {
+    await post(signature());
+    expect((await post(voided("declined"))).status).toBe(200);
+    expect(await partnerSignedOn()).toBeNull();
+    expect(await partnerRow()).toMatchObject({
+      onboarding_document_id: null,
+      onboarding_sent_on: null,
+      tax_form_status: "missing",
+      agreement_signed_on: null,
+    });
   });
 
   test("an event naming another workspace, or another document, changes nothing", async () => {
