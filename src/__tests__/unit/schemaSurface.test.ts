@@ -103,6 +103,8 @@ const POLICY: SchemaSurfacePolicy = {
       "owner or admin of the partner's workspace (assertWorkspaceAdmin), Partners on (assertModuleEnabled), signed in as a person (Signet and the welcome send on their behalf)",
     confirmEtsyCoupon:
       "owner or admin of the code's workspace (assertWorkspaceAdmin), Partners on (assertModuleEnabled); sending a held dispatch needs a signed-in person",
+    preparePartnerInvite:
+      "owner or admin of the workspace (assertWorkspaceAdmin), Partners on (assertModuleEnabled); readies a Herald template and audience, sends nothing",
     declinePartnerApplication:
       "owner or admin of the application's workspace (assertWorkspaceAdmin), Partners on (assertModuleEnabled)",
   },

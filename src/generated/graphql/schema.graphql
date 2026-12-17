@@ -10581,6 +10581,60 @@ type DeclinePartnerApplicationPayload {
   partnerApplication: PartnerApplication
 }
 
+type PartnerDispatch {
+  """sent, or held until their Etsy code is confirmed live"""
+  status: String!
+
+  """Their code"""
+  code: String!
+
+  """The welcome email went out in this request"""
+  welcomeSent: Boolean!
+
+  """The Signet onboarding went out in this request"""
+  onboardingSent: Boolean!
+}
+
+input DispatchPartnerInput {
+  partnerId: UUID!
+
+  """
+  The code to give them when they have none; one named after them when omitted
+  """
+  code: String
+}
+
+type DispatchPartnerPayload {
+  partner: Partner
+  dispatch: PartnerDispatch
+}
+
+input ConfirmEtsyCouponInput {
+  referralCodeId: UUID!
+
+  """
+  Also send the partner's held dispatch (welcome and onboarding), if
+  one is waiting on this code
+  """
+  dispatch: Boolean
+}
+
+type ConfirmEtsyCouponPayload {
+  referralCode: ReferralCode
+  partner: Partner
+
+  """The held dispatch sent with it; null when none was sent"""
+  dispatch: PartnerDispatch
+}
+
+type PartnerWelcomeTemplate {
+  subject: String!
+  message: String!
+
+  """The blanks a welcome may hold, e.g. [NAME], [CODE], [LINK]"""
+  blanks: [String!]!
+}
+
 """The root query type which gives access points into the data universe."""
 type Query implements Node {
   """
@@ -13063,58 +13117,29 @@ type Mutation {
     """
     input: ConfirmEtsyCouponInput!
   ): ConfirmEtsyCouponPayload
-}
-
-type PartnerDispatch {
-  """sent, or held until their Etsy code is confirmed live"""
-  status: String!
-
-  """Their code"""
-  code: String!
-
-  """The welcome email went out in this request"""
-  welcomeSent: Boolean!
-
-  """The Signet onboarding went out in this request"""
-  onboardingSent: Boolean!
-}
-
-input DispatchPartnerInput {
-  partnerId: UUID!
 
   """
-  The code to give them when they have none; one named after them when omitted
+  Get ready to invite partner prospects from Herald: their contact
+  view, its Herald audience and the invite template. Sends nothing.
+  Owners and admins, with Partners on.
   """
-  code: String
+  preparePartnerInvite(organizationId: String!): PreparePartnerInvitePayload!
 }
 
-type DispatchPartnerPayload {
-  partner: Partner
-  dispatch: PartnerDispatch
-}
+type PreparePartnerInvitePayload {
+  """
+  The "Partner prospects" contact view (contacts tagged partner prospect)
+  """
+  savedViewId: UUID!
 
-input ConfirmEtsyCouponInput {
-  referralCodeId: UUID!
+  """The Herald audience that reads the view"""
+  audienceId: String!
+
+  """The "Partner invite" template in Herald"""
+  templateId: String!
 
   """
-  Also send the partner's held dispatch (welcome and onboarding), if
-  one is waiting on this code
+  Whether the template was made just now; an existing one is kept as edited
   """
-  dispatch: Boolean
-}
-
-type ConfirmEtsyCouponPayload {
-  referralCode: ReferralCode
-  partner: Partner
-
-  """The held dispatch sent with it; null when none was sent"""
-  dispatch: PartnerDispatch
-}
-
-type PartnerWelcomeTemplate {
-  subject: String!
-  message: String!
-
-  """The blanks a welcome may hold, e.g. [NAME], [CODE], [LINK]"""
-  blanks: [String!]!
+  templateCreated: Boolean!
 }
