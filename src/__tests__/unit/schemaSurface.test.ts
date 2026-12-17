@@ -52,6 +52,8 @@ const POLICY: SchemaSurfacePolicy = {
     emailSending: "member of the workspace (assertWorkspaceAccess)",
     heraldEmailActivity:
       "member of the workspace (assertWorkspaceAccess); read from Herald with that workspace's key",
+    keystoneFormMessage:
+      "member of the workspace (assertWorkspaceAccess); the activity must be the workspace's, read live from Keystone scoped to that workspace",
   },
   Mutation: {
     ...Object.fromEntries(
