@@ -349,33 +349,46 @@ const linkCompany = async (
 
 /**
  * Withdraw the email consent of the workspace's contacts with an address,
- * after they unsubscribed from its Keystone newsletter (Herald suppresses the
- * address for the whole workspace, so Mantle's record follows). Always
- * withdraws, and records the unsubscribe's time as the last consent change,
- * so a sign-up confirmed before it can never grant consent again. Only ever
- * inside `organizationId`. Returns how many contacts were stamped
+ * after they unsubscribed from its Keystone newsletter or the workspace removed
+ * them from it (Herald, the source of truth for subscriptions, no longer mails
+ * them). Always withdraws, and records the event's time as the last consent
+ * change, so a sign-up confirmed before it can never grant consent again. Only
+ * ever inside `organizationId`. Returns how many contacts were stamped.
+ *
+ * With `receiptKey` (the key the subscriber's sign-up arrives under,
+ * `herald.contact:<contact id>`), it also records that sign-up as handled in
+ * the same transaction, so a sign-up delivered late, after the opt-out and
+ * before any contact existed, never adds them with consent
  */
 export const withdrawConsentByEmail = async (
   organizationId: string,
   address: string,
-  /** ISO time of the unsubscribe */
+  /** ISO time of the unsubscribe or removal */
   at: string,
   db: typeof dbPool = dbPool,
-): Promise<number> => {
-  const changed = await db
-    .update(personTable)
-    .set({
-      emailConsent: false,
-      emailConsentChangedAt: sql`greatest(coalesce(${personTable.emailConsentChangedAt}, ${at}::timestamptz), ${at}::timestamptz)`,
-      updatedAt: sql`now()`,
-    })
-    .where(
-      and(
-        eq(personTable.organizationId, organizationId),
-        sql`exists (select 1 from unnest(${personTable.emails}) as e(address) where lower(e.address) = ${address.trim().toLowerCase()})`,
-      ),
-    )
-    .returning({ id: personTable.id });
+  { receiptKey }: { receiptKey?: string } = {},
+): Promise<number> =>
+  db.transaction(async (tx) => {
+    if (receiptKey)
+      await tx
+        .insert(eventReceiptTable)
+        .values({ organizationId, eventKey: receiptKey })
+        .onConflictDoNothing();
 
-  return changed.length;
-};
+    const changed = await tx
+      .update(personTable)
+      .set({
+        emailConsent: false,
+        emailConsentChangedAt: sql`greatest(coalesce(${personTable.emailConsentChangedAt}, ${at}::timestamptz), ${at}::timestamptz)`,
+        updatedAt: sql`now()`,
+      })
+      .where(
+        and(
+          eq(personTable.organizationId, organizationId),
+          sql`exists (select 1 from unnest(${personTable.emails}) as e(address) where lower(e.address) = ${address.trim().toLowerCase()})`,
+        ),
+      )
+      .returning({ id: personTable.id });
+
+    return changed.length;
+  });

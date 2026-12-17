@@ -78,10 +78,11 @@ interface HeraldOptOutWebhookDeps {
  *   address stop consenting to email, as Herald now suppresses it for the
  *   whole workspace
  * - `herald.contact.removed` from the workspace's Keystone newsletter (the
- *   workspace took the subscriber off the list in Keystone or Herald): the
- *   workspace's contacts with that address stop consenting to email, exactly as
- *   for an unsubscribe, since Herald (the source of truth for subscriptions)
- *   no longer mails them
+ *   workspace took the subscriber off the list in Keystone or Herald, or
+ *   deleted the list): the workspace's contacts with that address stop
+ *   consenting to email, exactly as for an unsubscribe, since Herald (the
+ *   source of truth for subscriptions) no longer mails them. A subscriber
+ *   removed while still `pending` never had consent, so nothing changes
  * - `herald.contact.created` for a Keystone newsletter subscriber
  *   (`signupIntegration: "keystone"`) who confirmed by email
  *   (`consentMethod: "double_opt_in"` with `confirmedAt`): added to the
@@ -90,7 +91,11 @@ interface HeraldOptOutWebhookDeps {
  *   owns subscriptions and consent; Mantle mirrors them
  *
  * Every opt-out and removal records its time as the contact's last consent
- * change, so a delayed or replayed sign-up never grants consent back.
+ * change, so a delayed or replayed sign-up never grants consent back. A
+ * Keystone newsletter opt-out or removal also records that subscriber's
+ * sign-up as handled, so a sign-up delivered after it never adds a new contact
+ * with consent either. Opt-outs and removals apply whether or not the
+ * workspace turned on newsletter subscribers: they only ever withdraw.
  *
  * Every other event, and opt-outs from Herald's own audiences, are acked
  * without effect. Nothing is announced back to Herald, so an opt-out cannot
@@ -148,17 +153,28 @@ export const createHeraldOptOutWebhook = ({
           fromKeystone &&
           nonEmptyString(data.address)
         ) {
-          const withdrawn = await withdrawConsentByEmail(
-            organizationId,
-            data.address,
-            eventTime(event.time),
-            db,
-          );
-          const what =
-            event.type === "herald.contact.removed" ? "removal" : "unsubscribe";
+          const removal = event.type === "herald.contact.removed";
+          // a subscriber removed before confirming never had consent to take
+          // back (and their sign-up is never announced)
+          const withdrawn =
+            removal && data.status === "pending"
+              ? 0
+              : await withdrawConsentByEmail(
+                  organizationId,
+                  data.address,
+                  eventTime(event.time),
+                  db,
+                  {
+                    // a sign-up for this contact delivered after this event is
+                    // already handled, so it never adds them with consent
+                    receiptKey: nonEmptyString(data.contactId)
+                      ? `herald.contact:${data.contactId}`
+                      : undefined,
+                  },
+                );
           // biome-ignore lint/suspicious/noConsole: webhook observability
           console.log(
-            `[Herald events] Keystone newsletter ${what} in ${organizationId}: ${withdrawn} contact(s) changed`,
+            `[Herald events] Keystone newsletter ${removal ? "removal" : "unsubscribe"} in ${organizationId}: ${withdrawn} contact(s) changed`,
           );
         } else if (
           event.type === "herald.contact.created" &&

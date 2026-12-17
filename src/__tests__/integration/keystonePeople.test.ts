@@ -739,6 +739,71 @@ describe("Keystone people", () => {
       expect(people[0]?.emailConsent).toBe(true);
     });
 
+    test("a sign-up delivered after an unsubscribe or removal adds nobody when no contact existed", async () => {
+      await turnOn(ORG, { newsletter: true });
+
+      // the opt-outs land first; the sign-ups' first deliveries failed
+      await send("/webhooks/herald-events", unsubscribed("2026-12-16T13:00:00.000Z"));
+      await send(
+        "/webhooks/herald-events",
+        removed("2026-12-16T13:00:00.000Z", {
+          contactId: "contact-2",
+          address: "gone@example.com",
+          status: "subscribed",
+        }),
+      );
+      expect(await peopleIn(ORG)).toHaveLength(0);
+
+      await send("/webhooks/herald-events", created());
+      await send(
+        "/webhooks/herald-events",
+        created({ contactId: "contact-2", address: "gone@example.com" }),
+      );
+      expect(await peopleIn(ORG)).toHaveLength(0);
+
+      // a later, separate sign-up is a new Herald contact and still counts
+      await send(
+        "/webhooks/herald-events",
+        created({ contactId: "contact-3", confirmedAt: "2026-12-16T14:00:00.000Z" }),
+      );
+      const people = await peopleIn(ORG);
+      expect(people).toHaveLength(1);
+      expect(people[0]?.emailConsent).toBe(true);
+    });
+
+    test("a subscriber removed before confirming changes nothing", async () => {
+      await ctx.db.insert(personTable).values({
+        organizationId: ORG,
+        firstName: "Reader",
+        emails: ["reader@example.com"],
+        emailConsent: true,
+      });
+
+      const res = await send(
+        "/webhooks/herald-events",
+        removed(undefined, { status: "pending" }),
+      );
+      expect(res.status).toBe(200);
+      const [person] = await peopleIn(ORG);
+      expect(person?.emailConsent).toBe(true);
+      expect(person?.emailConsentChangedAt).toBeNull();
+    });
+
+    test("opt-outs withdraw consent even while newsletter subscribers are off", async () => {
+      await ctx.db.insert(personTable).values({
+        organizationId: ORG,
+        firstName: "Reader",
+        emails: ["reader@example.com"],
+        emailConsent: true,
+      });
+
+      await send(
+        "/webhooks/herald-events",
+        removed(undefined, { status: "subscribed" }),
+      );
+      expect((await peopleIn(ORG))[0]?.emailConsent).toBe(false);
+    });
+
     test("a removal from a list Keystone does not fill changes nothing", async () => {
       await ctx.db.insert(personTable).values({
         organizationId: ORG,
