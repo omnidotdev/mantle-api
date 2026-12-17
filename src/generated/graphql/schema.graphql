@@ -1528,6 +1528,10 @@ type Partner implements Node {
   updatedAt: Datetime
   pausedOn: Date
   agreementSignedOn: Date
+  onboardingDocumentId: String
+  onboardingSentOn: Date
+  taxFormReceivedOn: Date
+  taxFormUrl: String
 
   """Reads a single `Company` that is related to this `Partner`."""
   company: Company
@@ -2827,6 +2831,9 @@ input PartnerFilter {
   """Filter by the object’s `companyId` field."""
   companyId: UUIDFilter
 
+  """Filter by the object’s `onboardingDocumentId` field."""
+  onboardingDocumentId: StringFilter
+
   """Filter by the object’s `referralCodes` relation."""
   referralCodes: PartnerToManyReferralCodeFilter
 
@@ -3874,6 +3881,9 @@ input PartnerCondition {
 
   """Checks for equality with the object’s `companyId` field."""
   companyId: UUID
+
+  """Checks for equality with the object’s `onboardingDocumentId` field."""
+  onboardingDocumentId: String
 }
 
 """Methods to use when ordering `Partner`."""
@@ -3891,6 +3901,8 @@ enum PartnerOrderBy {
   PERSON_ID_DESC
   COMPANY_ID_ASC
   COMPANY_ID_DESC
+  ONBOARDING_DOCUMENT_ID_ASC
+  ONBOARDING_DOCUMENT_ID_DESC
 }
 
 """A connection to a list of `PersonActivity` values."""
@@ -9889,6 +9901,292 @@ type SetWorkspaceModulePayload {
   module: WorkspaceModule!
 }
 
+input ImportEtsyPartnerOrdersInput {
+  organizationId: String!
+  programId: UUID!
+
+  """Etsy Orders exports as CSV text, at most 10 MB in total"""
+  files: [String!]!
+
+  """Report what the import would do and change nothing"""
+  dryRun: Boolean!
+}
+
+type PartnerImportUnmatchedCode {
+  code: String!
+  orders: Int!
+}
+
+type PartnerCodeUsedAfterEnd {
+  code: String!
+  partnerId: UUID!
+  partnerName: String!
+  orders: Int!
+
+  """The latest such order's sale date"""
+  latestOn: Date!
+}
+
+type PartnerCouponToTurnOff {
+  referralCodeId: UUID!
+  code: String!
+  partnerId: UUID!
+  partnerName: String!
+
+  """code_off, partner_paused, partner_removed or partner_ended"""
+  reason: String!
+}
+
+type PartnerCodeLateUse {
+  referralCodeId: UUID!
+  code: String!
+  partnerId: UUID!
+  partnerName: String!
+  orders: Int!
+
+  """The latest such order's sale date"""
+  latestOn: Date!
+}
+
+type PartnerCodeAlerts {
+  """
+  Etsy coupons whose code stopped earning (switched off, or its partner
+  paused, removed or past their end date), until the owner confirms the
+  coupon off by setting the code's etsyCouponOffAt
+  """
+  couponsToTurnOff: [PartnerCouponToTurnOff!]!
+
+  """
+  Codes orders used after they stopped earning, until the coupon is
+  confirmed off (and again if orders use it after that)
+  """
+  codesUsedAfterEnd: [PartnerCodeLateUse!]!
+}
+
+type PartnerImportStatus {
+  """When Etsy orders were last imported into any program; null when never"""
+  lastImportAt: Datetime
+
+  """The latest sale date an imported export covered; null when never"""
+  lastImportedOrderOn: Date
+
+  """
+  Orders synced from Etsy with a coupon discount since that date (or
+  ever, before the first import), not cancelled and not credited yet.
+  Etsy does not say which code, so some may be shop-wide promotions
+  """
+  unimportedCouponOrders: Int!
+}
+
+type PartnerImportReview {
+  externalOrderId: String!
+  partnerId: UUID!
+  partnerName: String!
+
+  """adjusted, refunded, self_referral, currency or partner_paused"""
+  reason: String!
+}
+
+type PartnerImportPartnerTotal {
+  partnerId: UUID!
+  partnerName: String!
+
+  """New conversions, counted, held for review, or refunded"""
+  newCount: Int!
+
+  """Base of the new counted conversions"""
+  newBase: BigFloat!
+
+  """Commission the new conversions earn"""
+  newCommission: BigFloat!
+}
+
+type ImportEtsyPartnerOrdersPayload {
+  dryRun: Boolean!
+
+  """Rows read across every file"""
+  parsedRows: Int!
+
+  """Distinct orders with a coupon code"""
+  codedRows: Int!
+  newConversions: Int!
+  updatedConversions: Int!
+  unchangedConversions: Int!
+
+  """Orders with a partner's code from before the partner's start date"""
+  beforeStart: Int!
+
+  """
+  Codes used after they stopped earning (switched off, or after their
+  partner's end date): not credited, so turn the Etsy coupon off
+  """
+  usedAfterEnd: [PartnerCodeUsedAfterEnd!]!
+
+  """Orders already attributed in another program, left alone"""
+  otherProgramOrders: Int!
+
+  """Orders Etsy shows fully refunded or cancelled: recorded, never counted"""
+  refundedConversions: Int!
+
+  """Partly refunded orders counted on their reduced item total"""
+  reducedConversions: Int!
+
+  """Codes that belong to no partner, such as shop-wide promotions"""
+  unmatchedCodes: [PartnerImportUnmatchedCode!]!
+
+  """Orders this import holds for review"""
+  review: [PartnerImportReview!]!
+  perPartner: [PartnerImportPartnerTotal!]!
+
+  """Attributed orders whose receipt matched an order synced from Etsy"""
+  verifiedAgainstSync: Int!
+
+  """
+  The program has no commission rule yet: orders are recorded but earn
+  nothing until a rule is added and the orders are imported again
+  """
+  missingCommissionRule: Boolean!
+}
+
+enum PartnerConversionDecision {
+  COUNT
+  EXCLUDE
+}
+
+input ResolvePartnerConversionInput {
+  conversionId: UUID!
+  decision: PartnerConversionDecision!
+
+  """Corrected base for COUNT, required for an order in another currency"""
+  baseAmount: BigFloat
+  note: String
+}
+
+type ResolvePartnerConversionPayload {
+  """The conversion after the decision"""
+  conversion: Conversion
+}
+
+input ApprovePartnerCommissionsInput {
+  organizationId: String!
+  programId: UUID!
+
+  """Approve what is past its hold on this day (UTC); today when omitted"""
+  asOf: Date
+}
+
+type ApprovePartnerCommissionsPayload {
+  """Commissions this run approved"""
+  approvedCount: Int!
+
+  """Their total"""
+  approvedAmount: BigFloat!
+}
+
+type PartnerStatement {
+  partnerId: UUID!
+  partnerName: String!
+
+  """Every counted sale"""
+  lifetimeSales: BigFloat!
+
+  """The highest approved sales reached, which sets the partner's level"""
+  levelSales: BigFloat!
+
+  """The rate the partner's next order earns, as a fraction"""
+  currentRate: BigFloat!
+
+  """Approved and paid commissions"""
+  earned: BigFloat!
+
+  """Payouts, not counting voided ones"""
+  paid: BigFloat!
+
+  """
+  Earned less paid; negative when a paid commission was reversed, which
+  the next payout nets. Never negative for a removed partner (see
+  writtenOff)
+  """
+  owed: BigFloat!
+
+  """
+  Paid commissions reversed later (refunds, fraud), already taken out
+  of earned; each nets against the next payout
+  """
+  clawedBack: BigFloat!
+
+  """
+  A removed partner's negative balance, written off rather than asked back
+  """
+  writtenOff: BigFloat!
+
+  """Owed reaches the program's minimum payout"""
+  payNow: Boolean!
+  pendingCount: Int!
+  pendingAmount: BigFloat!
+
+  """Pending commissions past their hold, waiting to be approved"""
+  dueCount: Int!
+
+  """Conversions held for review"""
+  reviewCount: Int!
+
+  """Counted conversions"""
+  conversionCount: Int!
+}
+
+input RecordPartnerPayoutInput {
+  partnerId: UUID!
+
+  """The day it was paid (UTC); today when omitted"""
+  paidOn: Date
+
+  """How it was paid; the partner's payout method when omitted"""
+  method: String
+
+  """The payment's reference, e.g. a transaction id"""
+  reference: String
+  note: String
+
+  """
+  The amount paid; the whole amount owed when omitted, which must
+  reach the program's minimum payout
+  """
+  amount: BigFloat
+
+  """Their recent posts say they earn from their code"""
+  disclosureChecked: Boolean!
+}
+
+type RecordPartnerPayoutPayload {
+  payout: Payout
+}
+
+input VoidPartnerPayoutInput {
+  payoutId: UUID!
+  reason: String
+}
+
+type VoidPartnerPayoutPayload {
+  payout: Payout
+}
+
+enum PartnerCommissionReversalReason {
+  FRAUD
+  OTHER
+}
+
+input ReversePartnerCommissionInput {
+  commissionId: UUID!
+  reason: PartnerCommissionReversalReason!
+  note: String
+}
+
+type ReversePartnerCommissionPayload {
+  """The commission after the reversal"""
+  commission: Commission
+}
+
 """The root query type which gives access points into the data universe."""
 type Query implements Node {
   """
@@ -12235,290 +12533,35 @@ type Mutation {
     """
     input: ReversePartnerCommissionInput!
   ): ReversePartnerCommissionPayload
-}
-
-input ImportEtsyPartnerOrdersInput {
-  organizationId: String!
-  programId: UUID!
-
-  """Etsy Orders exports as CSV text, at most 10 MB in total"""
-  files: [String!]!
-
-  """Report what the import would do and change nothing"""
-  dryRun: Boolean!
-}
-
-type PartnerImportUnmatchedCode {
-  code: String!
-  orders: Int!
-}
-
-type PartnerCodeUsedAfterEnd {
-  code: String!
-  partnerId: UUID!
-  partnerName: String!
-  orders: Int!
-
-  """The latest such order's sale date"""
-  latestOn: Date!
-}
-
-type PartnerCouponToTurnOff {
-  referralCodeId: UUID!
-  code: String!
-  partnerId: UUID!
-  partnerName: String!
-
-  """code_off, partner_paused, partner_removed or partner_ended"""
-  reason: String!
-}
-
-type PartnerCodeLateUse {
-  referralCodeId: UUID!
-  code: String!
-  partnerId: UUID!
-  partnerName: String!
-  orders: Int!
-
-  """The latest such order's sale date"""
-  latestOn: Date!
-}
-
-type PartnerCodeAlerts {
-  """
-  Etsy coupons whose code stopped earning (switched off, or its partner
-  paused, removed or past their end date), until the owner confirms the
-  coupon off by setting the code's etsyCouponOffAt
-  """
-  couponsToTurnOff: [PartnerCouponToTurnOff!]!
 
   """
-  Codes orders used after they stopped earning, until the coupon is
-  confirmed off (and again if orders use it after that)
+  Ask Signet to email a partner the program's agreement and a W-9 to
+  sign, in one signing request. Refused when the partner already
+  signed, has a request out, was removed or has no email, and when the
+  program has no agreement. Once they sign, the agreement is recorded
+  as signed and the W-9 as on file. Owners and admins, with Partners
+  on.
   """
-  codesUsedAfterEnd: [PartnerCodeLateUse!]!
+  sendPartnerOnboarding(
+    """
+    The exclusive input argument for this mutation. An object type, make sure to see documentation for this object’s fields.
+    """
+    input: SendPartnerOnboardingInput!
+  ): SendPartnerOnboardingPayload
 }
 
-type PartnerImportStatus {
-  """When Etsy orders were last imported into any program; null when never"""
-  lastImportAt: Datetime
-
-  """The latest sale date an imported export covered; null when never"""
-  lastImportedOrderOn: Date
-
-  """
-  Orders synced from Etsy with a coupon discount since that date (or
-  ever, before the first import), not cancelled and not credited yet.
-  Etsy does not say which code, so some may be shop-wide promotions
-  """
-  unimportedCouponOrders: Int!
-}
-
-type PartnerImportReview {
-  externalOrderId: String!
-  partnerId: UUID!
-  partnerName: String!
-
-  """adjusted, refunded, self_referral, currency or partner_paused"""
-  reason: String!
-}
-
-type PartnerImportPartnerTotal {
-  partnerId: UUID!
-  partnerName: String!
-
-  """New conversions, counted, held for review, or refunded"""
-  newCount: Int!
-
-  """Base of the new counted conversions"""
-  newBase: BigFloat!
-
-  """Commission the new conversions earn"""
-  newCommission: BigFloat!
-}
-
-type ImportEtsyPartnerOrdersPayload {
-  dryRun: Boolean!
-
-  """Rows read across every file"""
-  parsedRows: Int!
-
-  """Distinct orders with a coupon code"""
-  codedRows: Int!
-  newConversions: Int!
-  updatedConversions: Int!
-  unchangedConversions: Int!
-
-  """Orders with a partner's code from before the partner's start date"""
-  beforeStart: Int!
-
-  """
-  Codes used after they stopped earning (switched off, or after their
-  partner's end date): not credited, so turn the Etsy coupon off
-  """
-  usedAfterEnd: [PartnerCodeUsedAfterEnd!]!
-
-  """Orders already attributed in another program, left alone"""
-  otherProgramOrders: Int!
-
-  """Orders Etsy shows fully refunded or cancelled: recorded, never counted"""
-  refundedConversions: Int!
-
-  """Partly refunded orders counted on their reduced item total"""
-  reducedConversions: Int!
-
-  """Codes that belong to no partner, such as shop-wide promotions"""
-  unmatchedCodes: [PartnerImportUnmatchedCode!]!
-
-  """Orders this import holds for review"""
-  review: [PartnerImportReview!]!
-  perPartner: [PartnerImportPartnerTotal!]!
-
-  """Attributed orders whose receipt matched an order synced from Etsy"""
-  verifiedAgainstSync: Int!
-
-  """
-  The program has no commission rule yet: orders are recorded but earn
-  nothing until a rule is added and the orders are imported again
-  """
-  missingCommissionRule: Boolean!
-}
-
-enum PartnerConversionDecision {
-  COUNT
-  EXCLUDE
-}
-
-input ResolvePartnerConversionInput {
-  conversionId: UUID!
-  decision: PartnerConversionDecision!
-
-  """Corrected base for COUNT, required for an order in another currency"""
-  baseAmount: BigFloat
-  note: String
-}
-
-type ResolvePartnerConversionPayload {
-  """The conversion after the decision"""
-  conversion: Conversion
-}
-
-input ApprovePartnerCommissionsInput {
-  organizationId: String!
-  programId: UUID!
-
-  """Approve what is past its hold on this day (UTC); today when omitted"""
-  asOf: Date
-}
-
-type ApprovePartnerCommissionsPayload {
-  """Commissions this run approved"""
-  approvedCount: Int!
-
-  """Their total"""
-  approvedAmount: BigFloat!
-}
-
-type PartnerStatement {
-  partnerId: UUID!
-  partnerName: String!
-
-  """Every counted sale"""
-  lifetimeSales: BigFloat!
-
-  """The highest approved sales reached, which sets the partner's level"""
-  levelSales: BigFloat!
-
-  """The rate the partner's next order earns, as a fraction"""
-  currentRate: BigFloat!
-
-  """Approved and paid commissions"""
-  earned: BigFloat!
-
-  """Payouts, not counting voided ones"""
-  paid: BigFloat!
-
-  """
-  Earned less paid; negative when a paid commission was reversed, which
-  the next payout nets. Never negative for a removed partner (see
-  writtenOff)
-  """
-  owed: BigFloat!
-
-  """
-  Paid commissions reversed later (refunds, fraud), already taken out
-  of earned; each nets against the next payout
-  """
-  clawedBack: BigFloat!
-
-  """
-  A removed partner's negative balance, written off rather than asked back
-  """
-  writtenOff: BigFloat!
-
-  """Owed reaches the program's minimum payout"""
-  payNow: Boolean!
-  pendingCount: Int!
-  pendingAmount: BigFloat!
-
-  """Pending commissions past their hold, waiting to be approved"""
-  dueCount: Int!
-
-  """Conversions held for review"""
-  reviewCount: Int!
-
-  """Counted conversions"""
-  conversionCount: Int!
-}
-
-input RecordPartnerPayoutInput {
+input SendPartnerOnboardingInput {
   partnerId: UUID!
 
-  """The day it was paid (UTC); today when omitted"""
-  paidOn: Date
-
-  """How it was paid; the partner's payout method when omitted"""
-  method: String
-
-  """The payment's reference, e.g. a transaction id"""
-  reference: String
-  note: String
-
   """
-  The amount paid; the whole amount owed when omitted, which must
-  reach the program's minimum payout
+  The agreement as the partner page shows it, with the partner's
+  details (and any custom deal) filled in. The program's agreement,
+  filled in with the partner's details, when omitted
   """
-  amount: BigFloat
-
-  """Their recent posts say they earn from their code"""
-  disclosureChecked: Boolean!
+  agreement: String
 }
 
-type RecordPartnerPayoutPayload {
-  payout: Payout
-}
-
-input VoidPartnerPayoutInput {
-  payoutId: UUID!
-  reason: String
-}
-
-type VoidPartnerPayoutPayload {
-  payout: Payout
-}
-
-enum PartnerCommissionReversalReason {
-  FRAUD
-  OTHER
-}
-
-input ReversePartnerCommissionInput {
-  commissionId: UUID!
-  reason: PartnerCommissionReversalReason!
-  note: String
-}
-
-type ReversePartnerCommissionPayload {
-  """The commission after the reversal"""
-  commission: Commission
+type SendPartnerOnboardingPayload {
+  """The partner, with the request's document and the day it was sent"""
+  partner: Partner
 }

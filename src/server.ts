@@ -27,6 +27,7 @@ import { armorPlugin, authenticationPlugin } from "lib/graphql/plugins";
 import idpWebhook from "lib/idp/idpWebhook";
 import { maintenanceMiddleware } from "lib/middleware/maintenance";
 import { startPartnerScheduler } from "lib/partners/scheduler";
+import signetWebhook from "lib/partners/signetWebhook";
 import heraldOptOutWebhook from "lib/people/heraldOptOutWebhook";
 import keystoneEventsWebhook from "lib/people/keystoneEventsWebhook";
 import peopleApi from "lib/people/peopleApi";
@@ -90,6 +91,8 @@ const app = new Elysia()
   .use(heraldOptOutWebhook)
   // Keystone site form senders join people (when turned on)
   .use(keystoneEventsWebhook)
+  // Signet onboarding requests a partner signed (or that were voided)
+  .use(signetWebhook)
   // A workspace's people for machine readers holding a workspace API key
   .use(peopleApi)
   // Variant print files for workspace members (TEMPORARY until Foundry)

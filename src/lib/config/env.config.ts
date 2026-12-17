@@ -66,6 +66,16 @@ export const {
   PRINT_FILES_S3_ACCESS_KEY_ID,
   PRINT_FILES_S3_SECRET_ACCESS_KEY,
   PRINT_FILES_S3_REGION,
+  // Signet (Omni e-signature), for sending a partner their agreement and a
+  // W-9 in one signing request. Unset disables Send onboarding
+  SIGNET_API_URL,
+  // Signet's web app, where a signed document opens (for the tax form link)
+  SIGNET_APP_URL,
+  // Mantle's integration key in Signet (SIGNET_INTEGRATION_KEYS there)
+  SIGNET_INTEGRATION_KEY,
+  // Shared secret Vortex signs Signet document events with, for
+  // POST /webhooks/signet
+  SIGNET_EVENTS_WEBHOOK_SECRET,
 } = process.env;
 
 /**
@@ -143,6 +153,20 @@ if (!KEYSTONE_EVENTS_WEBHOOK_SECRET)
 if (!KEYSTONE_FORM_SUBMISSIONS_SERVICE_KEY)
   console.warn(
     "KEYSTONE_FORM_SUBMISSIONS_SERVICE_KEY not set, Keystone form senders are not added to people and their messages are not shown",
+  );
+if (!SIGNET_API_URL)
+  console.warn(
+    "SIGNET_API_URL not set, partner onboarding through Signet disabled",
+  );
+if (!SIGNET_INTEGRATION_KEY)
+  console.warn(
+    "SIGNET_INTEGRATION_KEY not set, partner onboarding through Signet disabled",
+  );
+if (!SIGNET_APP_URL)
+  console.warn("SIGNET_APP_URL not set, links to signed tax forms disabled");
+if (!SIGNET_EVENTS_WEBHOOK_SECRET)
+  console.warn(
+    "SIGNET_EVENTS_WEBHOOK_SECRET not set, signed partner onboarding is not recorded",
   );
 if (!API_KEY_PEPPER)
   console.warn("API_KEY_PEPPER not set, Mantle API keys disabled");

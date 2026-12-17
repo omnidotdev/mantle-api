@@ -1,5 +1,5 @@
 {
-  "id": "f634fd4f-2251-41d1-ad86-5e96fd74b1ce",
+  "id": "c3329144-fde1-4bb9-84eb-65b6034bdac1",
   "prevId": "7e9937c4-f3ce-4b96-95c9-1c2023cd0667",
   "version": "7",
   "dialect": "postgresql",
@@ -840,46 +840,6 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.event_receipt": {
-      "name": "event_receipt",
-      "schema": "",
-      "columns": {
-        "organization_id": {
-          "name": "organization_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "event_key": {
-          "name": "event_key",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp(6) with time zone",
-          "primaryKey": false,
-          "notNull": false,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {},
-      "compositePrimaryKeys": {
-        "event_receipt_organization_id_event_key_pk": {
-          "name": "event_receipt_organization_id_event_key_pk",
-          "columns": [
-            "organization_id",
-            "event_key"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
     "public.inventory_adjustment": {
       "name": "inventory_adjustment",
       "schema": "",
@@ -1324,6 +1284,30 @@
           "primaryKey": false,
           "notNull": false
         },
+        "onboarding_document_id": {
+          "name": "onboarding_document_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "onboarding_sent_on": {
+          "name": "onboarding_sent_on",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "tax_form_received_on": {
+          "name": "tax_form_received_on",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "tax_form_url": {
+          "name": "tax_form_url",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "payout_method": {
           "name": "payout_method",
           "type": "text",
@@ -1438,6 +1422,21 @@
           "columns": [
             {
               "expression": "company_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "partner_onboarding_document_id_idx": {
+          "name": "partner_onboarding_document_id_idx",
+          "columns": [
+            {
+              "expression": "onboarding_document_id",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -4581,33 +4580,6 @@
           "notNull": true,
           "default": "'{}'::text[]"
         },
-        "people_from_keystone_forms": {
-          "name": "people_from_keystone_forms",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "people_from_keystone_newsletter": {
-          "name": "people_from_keystone_newsletter",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "people_from_keystone_skipped": {
-          "name": "people_from_keystone_skipped",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "people_from_keystone_skipped_at": {
-          "name": "people_from_keystone_skipped_at",
-          "type": "timestamp(6) with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp(6) with time zone",
@@ -4949,146 +4921,6 @@
       },
       "isRLSEnabled": false
     },
-    "public.person_activity": {
-      "name": "person_activity",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "organization_id": {
-          "name": "organization_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "person_id": {
-          "name": "person_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "source": {
-          "name": "source",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "source_id": {
-          "name": "source_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "site_id": {
-          "name": "site_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "form_name": {
-          "name": "form_name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "occurred_at": {
-          "name": "occurred_at",
-          "type": "timestamp(6) with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp(6) with time zone",
-          "primaryKey": false,
-          "notNull": false,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "person_activity_id_index": {
-          "name": "person_activity_id_index",
-          "columns": [
-            {
-              "expression": "id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "person_activity_person_id_occurred_at_idx": {
-          "name": "person_activity_person_id_occurred_at_idx",
-          "columns": [
-            {
-              "expression": "person_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "occurred_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "person_activity_organization_id_idx": {
-          "name": "person_activity_organization_id_idx",
-          "columns": [
-            {
-              "expression": "organization_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "person_activity_person_id_person_id_fk": {
-          "name": "person_activity_person_id_person_id_fk",
-          "tableFrom": "person_activity",
-          "tableTo": "person",
-          "columnsFrom": [
-            "person_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "person_activity_source_check": {
-          "name": "person_activity_source_check",
-          "value": "\"person_activity\".\"source\" in ('keystone.form', 'keystone.newsletter')"
-        }
-      },
-      "isRLSEnabled": false
-    },
     "public.person": {
       "name": "person",
       "schema": "",
@@ -5144,12 +4976,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": false
-        },
-        "email_consent_changed_at": {
-          "name": "email_consent_changed_at",
-          "type": "timestamp(6) with time zone",
-          "primaryKey": false,
-          "notNull": false
         },
         "avatar_url": {
           "name": "avatar_url",

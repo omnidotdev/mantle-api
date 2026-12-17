@@ -66,6 +66,21 @@ export const partnerTable = pgTable(
      * Until then nothing is sent to them and no payment can be recorded
      */
     agreementSignedOn: date("agreement_signed_on", { mode: "string" }),
+    /**
+     * The Signet document of the onboarding request (the agreement and a W-9
+     * in one signing request), set by sendPartnerOnboarding. Kept once
+     * signed; cleared when Signet voids an unsigned request
+     */
+    onboardingDocumentId: text("onboarding_document_id"),
+    /** The day the onboarding request was sent, cleared with its document */
+    onboardingSentOn: date("onboarding_sent_on", { mode: "string" }),
+    /**
+     * The day their tax form was received through Signet. No value from the
+     * form (such as a TIN) is ever stored in Mantle
+     */
+    taxFormReceivedOn: date("tax_form_received_on", { mode: "string" }),
+    /** The signed form in Signet, which only workspace members can open */
+    taxFormUrl: text("tax_form_url"),
     /** How they are paid, e.g. PayPal (details stay outside Mantle) */
     payoutMethod: text("payout_method"),
     taxFormStatus: text("tax_form_status")
@@ -91,6 +106,7 @@ export const partnerTable = pgTable(
     index("partner_program_id_idx").on(table.programId),
     index("partner_person_id_idx").on(table.personId),
     index("partner_company_id_idx").on(table.companyId),
+    index("partner_onboarding_document_id_idx").on(table.onboardingDocumentId),
     uniqueIndex("partner_program_person_idx").on(
       table.programId,
       table.personId,

@@ -96,7 +96,7 @@ const verifyOptions = {
  * caller's role in each workspace comes from userinfo, cached per user for a
  * minute. Membership itself always comes from the verified token
  */
-const userinfoUrl =
+export const userinfoUrl =
   AUTH_USERINFO_URL ??
   (AUTH_JWKS_URL
     ? new URL("/oauth2/userinfo", AUTH_JWKS_URL).toString()
