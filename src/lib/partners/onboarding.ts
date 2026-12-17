@@ -78,12 +78,23 @@ const formatAgreementDate = (isoDate: string) =>
 /**
  * A payment method as it reads mid-sentence ("paid by bank transfer (ACH)"):
  * the first letter lowercased when the value is in sentence case. A name
- * with capitals of its own (PayPal, Cash App) or an acronym (ACH) is kept
- * as written
+ * with capitals of its own (PayPal, Cash App), an acronym (ACH), or a payment
+ * brand (Zelle, Venmo) is kept as written
  */
+const PAYMENT_BRANDS = new Set([
+  "zelle",
+  "venmo",
+  "wise",
+  "payoneer",
+  "stripe",
+  "remitly",
+]);
+
 export const paymentMethodMidSentence = (method: string): string => {
   const [first, ...rest] = method.trim().split(/\s+/);
   if (!first || !/^[A-Z][a-z]+\W*$/.test(first)) return method.trim();
+  if (PAYMENT_BRANDS.has(first.replace(/\W+$/, "").toLowerCase()))
+    return method.trim();
   if (rest.some((word) => /^\W*[A-Z][a-z]/.test(word))) return method.trim();
   const trimmed = method.trim();
   return `${trimmed.charAt(0).toLowerCase()}${trimmed.slice(1)}`;
