@@ -239,16 +239,16 @@ describe("dispatchPartner", () => {
     expect(welcome!.subject).toBe(
       "Welcome to the MatterForge partner program",
     );
-    expect(welcome!.text).toContain("Hey Audrey!");
+    expect(welcome!.text).toContain("Hi Audrey,");
     expect(welcome!.text).toContain(
-      "Your code AUDREY gets your people 10% off",
+      "Your code, AUDREY, gives your audience 10% off",
     );
-    expect(welcome!.text).toContain("you earn 10% of every order");
+    expect(welcome!.text).toContain("you earn 10% on every order that uses it");
     expect(welcome!.text).toContain(
       "https://matterforgeco.etsy.com?coupon=AUDREY",
     );
-    expect(welcome!.text).toContain("past $25.00");
-    expect(welcome!.text).toContain("waits 30 days");
+    expect(welcome!.text).toContain("once your balance reaches $25.00");
+    expect(welcome!.text).toContain("after a 30-day window for returns");
     expect(welcome!.text).toContain("Brian\nMatterForge");
     expect(welcome!.html).toContain(
       '<a href="https://matterforgeco.etsy.com?coupon=AUDREY">',

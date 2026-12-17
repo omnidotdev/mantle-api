@@ -312,16 +312,17 @@ export const DEFAULT_WELCOME_SUBJECT = "Welcome to the [BRAND] partner program";
  * their link, how they earn and get paid, and that the agreement is on its
  * way through a secure signing link
  */
-export const DEFAULT_WELCOME_MESSAGE = `Hey [NAME]!
+export const DEFAULT_WELCOME_MESSAGE = `Hi [NAME],
 
-I'd love to have you as a [BRAND] partner.
+Welcome to the [BRAND] partner program, and thank you for joining.
 
-Your code [CODE] gets your people [DISCOUNT] off anything in the shop, and you earn [RATE] of every order that uses it, for as long as we're doing this. Here's the link with the code already applied: [LINK]
+Your code, [CODE], gives your audience [DISCOUNT] off anything in our shop, and you earn [RATE] on every order that uses it. Your personal link applies the code automatically: [LINK]
 
-You get paid monthly once you're past [MINIMUM] (each order waits [HOLD DAYS] days in case of returns), and every payment comes with a statement of the orders it covers. The only ask is tagging posts with the code as #ad, that's the FTC's rule. Either of us can end it anytime.
+Commissions are paid monthly once your balance reaches [MINIMUM], after a [HOLD DAYS]-day window for returns, and each payment comes with a statement of the orders it includes. The only requirement is disclosing the partnership in posts that share your code (for example, #ad), per FTC guidelines. Either of us can end the arrangement at any time.
 
-I just sent you the agreement and a W-9 through a secure signing link, so your tax info never sits in an email. It takes a few minutes.
+You'll also receive the partner agreement and a W-9 through a secure e-signature link, so your tax information is never shared over email. It only takes a few minutes.
 
+Best,
 [SENDER]
 [BRAND]`;
 
@@ -372,25 +373,26 @@ export const welcomeEmail = (
   return { subject, html: textToHtml(text.trim()), text };
 };
 
-const INVITE_SUBJECT = "Want to be a [BRAND] partner?";
+const INVITE_SUBJECT = "Partnering with [BRAND]";
 
 /**
  * The invite to partner prospects, sent as a Herald campaign the owner
  * writes and sends there. Prospects have no code yet, so it describes the
  * deal and asks; [NAME] becomes each contact's first name in Herald
  */
-const INVITE_MESSAGE = `Hey [NAME]!
+const INVITE_MESSAGE = `Hi [NAME],
 
-I'd love to have you as a [BRAND] partner.
+I'd like to invite you to join [BRAND] as a partner.
 
-You'd get your own code that gets your people [DISCOUNT] off anything in the shop, and you earn [RATE] of every order that uses it, for as long as we're doing this.
+You'd get your own code that gives your audience [DISCOUNT] off anything in our shop, and you earn a [RATE] commission on every order that uses it.
 
-You get paid monthly once you're past [MINIMUM] (each order waits [HOLD DAYS] days in case of returns), and every payment comes with a statement of the orders it covers. The only ask is tagging posts with the code as #ad, that's the FTC's rule. Either of us can end it anytime.
+Commissions are paid monthly once your balance reaches [MINIMUM], after a [HOLD DAYS]-day window for returns, and each payment comes with a statement of the orders it includes. The only requirement is disclosing the partnership in posts that share your code (for example, #ad), per FTC guidelines. Either of us can end the arrangement at any time.
 
-If you're in, I'll send the agreement and a W-9 through a secure signing link, so your tax info never sits in an email. Takes a few minutes.
+If you're interested, I'll send the partner agreement and a W-9 through a secure e-signature link, so your tax information is never shared over email. It only takes a few minutes.
 
-Want in?
+Would you like to join?
 
+Best,
 [SENDER]
 [BRAND]`;
 
