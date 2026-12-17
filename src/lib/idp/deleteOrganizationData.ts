@@ -13,6 +13,7 @@ import {
   documentNumberingConfigTable,
   emailCampaignTable,
   entitlementSnapshotTable,
+  eventReceiptTable,
   invoiceTable,
   listingTemplateTable,
   organizationSettingsTable,
@@ -38,7 +39,8 @@ type OrganizationDeletionCounts = Record<string, number>;
  * organization): its credit ledger, quotes, invoices (with their line items
  * and payments), document numbering, products (with their variants, external
  * links and inventory adjustments), listing templates, suppliers, companies and
- * people (with their memberships, external links and activities), partner programs (with
+ * people (with their memberships, external links and activities, and the
+ * receipts of the events that added them), partner programs (with
  * their partners, referral codes, commission rules, conversions,
  * commissions and payouts), custom field definitions, email campaigns (with their recipients), saved views, sales channel connections (and the
  * credentials they hold), API keys, its settings (including the workspace profile), its
@@ -93,6 +95,13 @@ export const deleteOrganizationData = async (
         .returning({ id: table.id });
       counts[name] = rows.length;
     }
+
+    // keyed by workspace and event, with no id of their own
+    const receipts = await tx
+      .delete(eventReceiptTable)
+      .where(eq(eventReceiptTable.organizationId, organizationId))
+      .returning({ key: eventReceiptTable.eventKey });
+    counts.eventReceipts = receipts.length;
 
     return counts;
   });

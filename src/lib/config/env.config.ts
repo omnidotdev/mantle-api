@@ -45,6 +45,11 @@ export const {
   // Shared secret Vortex signs Keystone events with (site form messages), for
   // POST /webhooks/keystone-events
   KEYSTONE_EVENTS_WEBHOOK_SECRET,
+  // Keystone's API, read for a site form sender's details and message (in
+  // cluster in production)
+  KEYSTONE_API_URL = "https://api.keystone.omni.dev",
+  // Key Mantle presents to Keystone to read a site form submission
+  KEYSTONE_FORM_SUBMISSIONS_SERVICE_KEY,
   // Herald (Omni email) API, for workspaces that send email campaigns
   HERALD_API_URL = "https://api.herald.omni.dev",
   // This API's public URL, where Herald delivers campaign events. Defaults to
@@ -134,6 +139,10 @@ if (!HERALD_EVENTS_WEBHOOK_SECRET)
 if (!KEYSTONE_EVENTS_WEBHOOK_SECRET)
   console.warn(
     "KEYSTONE_EVENTS_WEBHOOK_SECRET not set, Keystone form senders are not added to people",
+  );
+if (!KEYSTONE_FORM_SUBMISSIONS_SERVICE_KEY)
+  console.warn(
+    "KEYSTONE_FORM_SUBMISSIONS_SERVICE_KEY not set, Keystone form senders are not added to people and their messages are not shown",
   );
 if (!API_KEY_PEPPER)
   console.warn("API_KEY_PEPPER not set, Mantle API keys disabled");

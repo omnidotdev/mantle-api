@@ -57,7 +57,7 @@ const CASES: TableCase[] = [
   { table: "invoice_line_item", collection: "invoiceLineItems", single: "invoiceLineItem", type: "InvoiceLineItem", column: "description", field: "description" },
   { table: "payment", collection: "payments", single: "payment", type: "Payment", column: "reference", field: "reference" },
   { table: "person_external_link", collection: "personExternalLinks", single: "personExternalLink", type: "PersonExternalLink", column: "external_id", field: "externalId" },
-  { table: "person_activity", collection: "personActivities", single: "personActivity", type: "PersonActivity", column: "message", field: "message" },
+  { table: "person_activity", collection: "personActivities", single: "personActivity", type: "PersonActivity", column: "form_name", field: "formName" },
   { table: "product_external_link", collection: "productExternalLinks", single: "productExternalLink", type: "ProductExternalLink", column: "external_id", field: "externalId" },
   { table: "quote_line_item", collection: "quoteLineItems", single: "quoteLineItem", type: "QuoteLineItem", column: "description", field: "description" },
   { table: "partner_program", collection: "partnerPrograms", single: "partnerProgram", type: "PartnerProgram", column: "name", field: "name" },
@@ -187,7 +187,7 @@ const seedWorkspace = async (
       [invoice],
     ),
     person_activity: await one(
-      "insert into person_activity (organization_id, person_id, kind, message, dedupe_key, occurred_at) values ($1, $2, 'keystone_form', 'seed', $3, now()) returning id",
+      "insert into person_activity (organization_id, person_id, source, source_id, form_name, occurred_at) values ($1, $2, 'keystone.form', $3, 'seed', now()) returning id",
       [org, person, `seed-${org}`],
     ),
     person_external_link: await one(

@@ -17,24 +17,35 @@ import type { resolveLimits } from "lib/entitlements";
 
 /**
  * Withdraw the email consent of the person a Mantle-backed Herald audience
- * mailed. Matches on the workspace and the person id together, so an event can
- * only touch the workspace it names. Returns whether consent changed (false
- * when already withdrawn or the person is gone)
+ * mailed, recording the unsubscribe's time as the last consent change (so an
+ * older sign-up never grants it again). Matches on the workspace and the
+ * person id together, so an event can only touch the workspace it names.
+ * Returns whether consent changed (false when already withdrawn or the person
+ * is gone)
  */
 const withdrawEmailConsent = async (
   db: typeof dbPool,
   organizationId: string,
   personId: string,
+  at: string,
 ): Promise<boolean> => {
   const result = await db.execute(
-    sql`UPDATE person
-           SET email_consent = false, updated_at = now()
-         WHERE organization_id = ${organizationId}
-           AND id::text = ${personId}
-           AND email_consent
-     RETURNING id`,
+    sql`WITH target AS (
+          SELECT id, email_consent AS had_consent
+            FROM person
+           WHERE organization_id = ${organizationId}
+             AND id::text = ${personId}
+           FOR UPDATE
+        )
+        UPDATE person
+           SET email_consent = false,
+               email_consent_changed_at = greatest(coalesce(person.email_consent_changed_at, ${at}::timestamptz), ${at}::timestamptz),
+               updated_at = case when target.had_consent then now() else person.updated_at end
+          FROM target
+         WHERE person.id = target.id
+     RETURNING target.had_consent`,
   );
-  return result.rows.length > 0;
+  return result.rows.some((row) => row.had_consent === true);
 };
 
 /** The Herald sign-up integration of a workspace's Keystone newsletter */
@@ -66,9 +77,15 @@ interface HeraldOptOutWebhookDeps {
  *   (`signupIntegration: "keystone"`): the workspace's contacts with that
  *   address stop consenting to email, as Herald now suppresses it for the
  *   whole workspace
- * - `herald.contact.created` for a confirmed Keystone newsletter subscriber
- *   (`signupIntegration: "keystone"`): added to the workspace's contacts with
- *   email consent, when the workspace turned that on (see addKeystonePerson)
+ * - `herald.contact.created` for a Keystone newsletter subscriber
+ *   (`signupIntegration: "keystone"`) who confirmed by email
+ *   (`consentMethod: "double_opt_in"` with `confirmedAt`): added to the
+ *   workspace's contacts with email consent, when the workspace turned that on
+ *   and no later consent change was recorded (see addKeystonePerson). Herald
+ *   owns subscriptions and consent; Mantle mirrors them
+ *
+ * Every opt-out records its time as the contact's last consent change, so a
+ * delayed or replayed sign-up never grants consent back.
  *
  * Every other event, and opt-outs from Herald's own audiences, are acked
  * without effect. Nothing is announced back to Herald, so an opt-out cannot
@@ -114,6 +131,7 @@ export const createHeraldOptOutWebhook = ({
             db,
             organizationId,
             data.externalId,
+            eventTime(event.time),
           );
           // biome-ignore lint/suspicious/noConsole: webhook observability
           console.log(
@@ -127,6 +145,7 @@ export const createHeraldOptOutWebhook = ({
           const withdrawn = await withdrawConsentByEmail(
             organizationId,
             data.address,
+            eventTime(event.time),
             db,
           );
           // biome-ignore lint/suspicious/noConsole: webhook observability
@@ -139,13 +158,22 @@ export const createHeraldOptOutWebhook = ({
           nonEmptyString(data.address) &&
           nonEmptyString(data.contactId)
         ) {
+          const { address } = data;
           const outcome = await addKeystonePerson(
             {
               organizationId,
               kind: "newsletter",
-              email: data.address,
-              occurredAt: eventTime(event.time),
-              dedupeKey: `herald.contact:${data.contactId}`,
+              eventKey: `herald.contact:${data.contactId}`,
+              sourceId: data.contactId,
+              occurredAt: eventTime(data.confirmedAt ?? event.time),
+              // consent only for a confirmed double opt-in (Herald owns it)
+              confirmedAt:
+                data.consentMethod === "double_opt_in" &&
+                nonEmptyString(data.confirmedAt) &&
+                !Number.isNaN(Date.parse(data.confirmedAt))
+                  ? new Date(data.confirmedAt).toISOString()
+                  : undefined,
+              sender: async () => ({ email: address }),
             },
             db,
             limitsFor ? { limitsFor } : {},

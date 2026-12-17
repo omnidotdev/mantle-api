@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 import { createHmac } from "node:crypto";
 
 import { eq } from "drizzle-orm";
@@ -6,15 +6,22 @@ import { eq } from "drizzle-orm";
 import {
   companyMemberTable,
   companyTable,
+  eventReceiptTable,
   organizationSettingsTable,
   personActivityTable,
   personTable,
 } from "lib/db/schema";
+import { formSubmissions } from "lib/keystone/formSubmissions";
 import { createHeraldOptOutWebhook } from "lib/people/heraldOptOutWebhook";
 import { createKeystoneEventsWebhook } from "lib/people/keystoneEventsWebhook";
 import { setupTestContext } from "test/setup/testContext";
 
 import type { ResolvedLimits } from "lib/entitlements";
+import type {
+  FormSender,
+  FormSubmissionRead,
+  ReadFormSubmission,
+} from "lib/keystone/formSubmissions";
 
 const KEYSTONE_SECRET = "test-keystone-events-secret";
 const HERALD_SECRET = "test-herald-events-secret";
@@ -35,22 +42,61 @@ const unlimited = async (): Promise<ResolvedLimits> => ({
   source: "unconfigured",
 });
 
+const limitedTo = (max: number) => async (): Promise<ResolvedLimits> => ({
+  ...(await unlimited()),
+  limits: { ...(await unlimited()).limits, max_contacts: max },
+});
+
+/**
+ * A stand-in for the Keystone site inbox: submissions by id, each in one
+ * workspace, read the way Keystone answers (another workspace's is gone)
+ */
+const inbox = new Map<
+  string,
+  { organizationId: string; contact: FormSender; siteName: string }
+>();
+let inboxReads = 0;
+let keystoneDown = false;
+
+const readInbox: ReadFormSubmission = async (
+  organizationId,
+  submissionId,
+): Promise<FormSubmissionRead> => {
+  inboxReads += 1;
+  if (keystoneDown) throw new Error("Keystone answered 503");
+
+  const entry = inbox.get(submissionId);
+  if (!entry || entry.organizationId !== organizationId)
+    return { status: "gone" };
+
+  return {
+    status: "found",
+    submission: {
+      submissionId,
+      siteId: "site-1",
+      siteName: entry.siteName,
+      formName: "contact",
+      submittedAt: "2026-12-16T12:00:00.000Z",
+      contact: entry.contact,
+    },
+  };
+};
+
+/**
+ * A `keystone.form.submitted` event (ids only) for a submission put in the
+ * inbox with these details
+ */
 const formSubmitted = (
-  overrides: Record<string, unknown> = {},
-  contact: Record<string, unknown> = {},
-) => ({
-  specversion: "1.0",
-  type: "keystone.form.submitted",
-  source: "omni.keystone",
-  id: crypto.randomUUID(),
-  time: "2026-12-16T12:00:00.000Z",
-  data: {
-    organizationId: ORG,
-    siteId: "site-1",
+  contact: FormSender = {},
+  {
+    inboxOrganizationId = ORG,
+    eventOrganizationId = ORG,
+  }: { inboxOrganizationId?: string; eventOrganizationId?: string } = {},
+) => {
+  const submissionId = crypto.randomUUID();
+  inbox.set(submissionId, {
+    organizationId: inboxOrganizationId,
     siteName: "Ada's Bakery",
-    formName: "contact",
-    submissionId: crypto.randomUUID(),
-    submittedAt: "2026-12-16T12:00:00.000Z",
     contact: {
       email: "visitor@example.com",
       name: "Vera Visitor",
@@ -58,16 +104,34 @@ const formSubmitted = (
       message: "Do you cater weddings?",
       ...contact,
     },
-    ...overrides,
-  },
-});
+  });
 
-const heraldEvent = (type: string, data: Record<string, unknown>) => ({
+  return {
+    specversion: "1.0",
+    type: "keystone.form.submitted",
+    source: "omni.keystone",
+    id: crypto.randomUUID(),
+    time: "2026-12-16T12:00:00.000Z",
+    data: {
+      organizationId: eventOrganizationId,
+      siteId: "site-1",
+      formName: "contact",
+      submissionId,
+      submittedAt: "2026-12-16T12:00:00.000Z",
+    },
+  };
+};
+
+const heraldEvent = (
+  type: string,
+  data: Record<string, unknown>,
+  time = "2026-12-16T13:00:00.000Z",
+) => ({
   specversion: "1.0",
   type,
   source: "omni.herald",
   id: crypto.randomUUID(),
-  time: "2026-12-16T13:00:00.000Z",
+  time,
   data: {
     tenantId: "tenant-1",
     organizationId: ORG,
@@ -79,8 +143,28 @@ const heraldEvent = (type: string, data: Record<string, unknown>) => ({
   },
 });
 
+/** A confirmed sign-up to the workspace's Keystone newsletter */
+const created = (data: Record<string, unknown> = {}) =>
+  heraldEvent("herald.contact.created", {
+    consentMethod: "double_opt_in",
+    confirmedAt: "2026-12-16T12:30:00.000Z",
+    ...data,
+  });
+
+const unsubscribed = (time = "2026-12-16T13:00:00.000Z") =>
+  heraldEvent("herald.contact.unsubscribed", {}, time);
+
 describe("Keystone people", () => {
   const ctx = setupTestContext();
+
+  afterEach(() => {
+    inbox.clear();
+    inboxReads = 0;
+    keystoneDown = false;
+    formSubmissions.read = original;
+  });
+
+  const original = formSubmissions.read;
 
   const send = (
     path: "/webhooks/keystone-events" | "/webhooks/herald-events",
@@ -101,7 +185,12 @@ describe("Keystone people", () => {
     // biome-ignore lint/suspicious/noExplicitAny: test database client stands in for the pool
     const db = ctx.db as any;
     const app = keystone
-      ? createKeystoneEventsWebhook({ db, webhookSecret: key, limitsFor })
+      ? createKeystoneEventsWebhook({
+          db,
+          webhookSecret: key,
+          limitsFor,
+          readSubmission: readInbox,
+        })
       : createHeraldOptOutWebhook({ db, webhookSecret: key, limitsFor });
 
     return app.handle(
@@ -150,12 +239,21 @@ describe("Keystone people", () => {
       .from(personActivityTable)
       .where(eq(personActivityTable.organizationId, organizationId));
 
+  const settingsOf = async (organizationId: string) => {
+    const [row] = await ctx.db
+      .select()
+      .from(organizationSettingsTable)
+      .where(eq(organizationSettingsTable.organizationId, organizationId));
+    return row;
+  };
+
   describe("site form messages", () => {
-    test("are off by default", async () => {
+    test("are off by default, and Keystone is not read", async () => {
       const res = await send("/webhooks/keystone-events", formSubmitted());
 
       expect(res.status).toBe(200);
       expect(await peopleIn(ORG)).toHaveLength(0);
+      expect(inboxReads).toBe(0);
     });
 
     test("stay off when only the newsletter is on", async () => {
@@ -163,9 +261,10 @@ describe("Keystone people", () => {
       await send("/webhooks/keystone-events", formSubmitted());
 
       expect(await peopleIn(ORG)).toHaveLength(0);
+      expect(inboxReads).toBe(0);
     });
 
-    test("add the sender tagged website, without email consent, with where they came from", async () => {
+    test("add the sender tagged website, without email consent, referencing the message", async () => {
       await turnOn(ORG, { forms: true });
       const event = formSubmitted();
 
@@ -180,18 +279,19 @@ describe("Keystone people", () => {
         phone: "+15550100",
         tags: ["website"],
         emailConsent: false,
+        emailConsentChangedAt: null,
       });
 
       const [activity] = await activitiesIn(ORG);
       expect(activity).toMatchObject({
         personId: person?.id,
-        kind: "keystone_form",
-        sourceId: "site-1",
-        sourceName: "Ada's Bakery",
+        source: "keystone.form",
+        sourceId: event.data.submissionId,
+        siteId: "site-1",
         formName: "contact",
-        message: "Do you cater weddings?",
-        dedupeKey: `keystone.form:${event.data.submissionId}`,
       });
+      // the message stays in the site's inbox, never copied
+      expect(JSON.stringify(activity)).not.toContain("weddings");
       expect(new Date(activity?.occurredAt ?? "").toISOString()).toBe(
         "2026-12-16T12:00:00.000Z",
       );
@@ -233,17 +333,38 @@ describe("Keystone people", () => {
 
       await send("/webhooks/keystone-events", first);
       await send("/webhooks/keystone-events", first);
-      await send(
-        "/webhooks/keystone-events",
-        formSubmitted({}, { message: "Second question" }),
-      );
+      const second = formSubmitted({ message: "Second question" });
+      await send("/webhooks/keystone-events", second);
 
       const people = await peopleIn(ORG);
       expect(people).toHaveLength(1);
       expect(people[0]?.tags).toEqual(["website"]);
       expect(
-        (await activitiesIn(ORG)).map((activity) => activity.message).sort(),
-      ).toEqual(["Do you cater weddings?", "Second question"]);
+        (await activitiesIn(ORG)).map((activity) => activity.sourceId).sort(),
+      ).toEqual([first.data.submissionId, second.data.submissionId].sort());
+      // a redelivery is recognized before Keystone is read again
+      expect(inboxReads).toBe(2);
+    });
+
+    test("never bring back a deleted contact when an event is replayed", async () => {
+      await turnOn(ORG, { forms: true });
+      const event = formSubmitted();
+
+      await send("/webhooks/keystone-events", event);
+      const [person] = await peopleIn(ORG);
+      await ctx.db.delete(personTable).where(eq(personTable.id, person?.id ?? ""));
+      expect(await activitiesIn(ORG)).toHaveLength(0);
+
+      expect((await send("/webhooks/keystone-events", event)).status).toBe(200);
+
+      expect(await peopleIn(ORG)).toHaveLength(0);
+      const receipts = await ctx.db
+        .select()
+        .from(eventReceiptTable)
+        .where(eq(eventReceiptTable.organizationId, ORG));
+      expect(receipts.map((receipt) => receipt.eventKey)).toEqual([
+        `keystone.form:${event.data.submissionId}`,
+      ]);
     });
 
     test("stay inside the workspace the event names", async () => {
@@ -268,27 +389,44 @@ describe("Keystone people", () => {
       expect(await activitiesIn(OTHER_ORG)).toHaveLength(0);
     });
 
-    test("add no new contact past the plan's limit, but still merge", async () => {
+    test("never read another workspace's submission", async () => {
+      await turnOn(ORG, { forms: true });
+
+      // an event naming this workspace for a submission Keystone holds for
+      // another reads as gone
+      await send(
+        "/webhooks/keystone-events",
+        formSubmitted({}, { inboxOrganizationId: OTHER_ORG }),
+      );
+
+      expect(await peopleIn(ORG)).toHaveLength(0);
+      expect(await peopleIn(OTHER_ORG)).toHaveLength(0);
+    });
+
+    test("add no new contact past the plan's limit, count the skip once, and still merge", async () => {
       await turnOn(ORG, { forms: true });
       await ctx.db
         .insert(personTable)
         .values({ organizationId: ORG, firstName: "Only", emails: ["only@example.com"] });
-      const full = async (): Promise<ResolvedLimits> => ({
-        ...(await unlimited()),
-        limits: { ...(await unlimited()).limits, max_contacts: 1 },
-      });
+      const full = limitedTo(1);
+      const event = formSubmitted();
 
-      await send("/webhooks/keystone-events", formSubmitted(), { limitsFor: full });
+      await send("/webhooks/keystone-events", event, { limitsFor: full });
+      await send("/webhooks/keystone-events", event, { limitsFor: full });
       expect(await peopleIn(ORG)).toHaveLength(1);
       expect(await activitiesIn(ORG)).toHaveLength(0);
+      const settings = await settingsOf(ORG);
+      expect(settings?.peopleFromKeystoneSkipped).toBe(1);
+      expect(settings?.peopleFromKeystoneSkippedAt).not.toBeNull();
 
       await send(
         "/webhooks/keystone-events",
-        formSubmitted({}, { email: "only@example.com" }),
+        formSubmitted({ email: "only@example.com" }),
         { limitsFor: full },
       );
       const [only] = await peopleIn(ORG);
       expect(only?.tags).toEqual(["website"]);
+      expect((await settingsOf(ORG))?.peopleFromKeystoneSkipped).toBe(1);
     });
 
     test("link the one company the workspace has by that name", async () => {
@@ -303,11 +441,11 @@ describe("Keystone people", () => {
 
       await send(
         "/webhooks/keystone-events",
-        formSubmitted({}, { company: "analytical engines" }),
+        formSubmitted({ company: "analytical engines" }),
       );
       await send(
         "/webhooks/keystone-events",
-        formSubmitted({}, { company: "Unknown Co" }),
+        formSubmitted({ company: "Unknown Co" }),
       );
 
       const [person] = await peopleIn(ORG);
@@ -318,16 +456,32 @@ describe("Keystone people", () => {
       expect(links.map((link) => link.companyId)).toEqual([company?.id ?? ""]);
     });
 
-    test("ignore a message without an email address", async () => {
+    test("ignore a message without an email address, or one deleted before it is read", async () => {
       await turnOn(ORG, { forms: true });
 
-      const res = await send(
-        "/webhooks/keystone-events",
-        formSubmitted({}, { email: undefined }),
-      );
+      expect(
+        (await send("/webhooks/keystone-events", formSubmitted({ email: undefined })))
+          .status,
+      ).toBe(200);
 
-      expect(res.status).toBe(200);
+      const deleted = formSubmitted();
+      inbox.delete(deleted.data.submissionId);
+      expect((await send("/webhooks/keystone-events", deleted)).status).toBe(200);
+
       expect(await peopleIn(ORG)).toHaveLength(0);
+    });
+
+    test("are retried when Keystone cannot answer", async () => {
+      await turnOn(ORG, { forms: true });
+      const event = formSubmitted();
+
+      keystoneDown = true;
+      expect((await send("/webhooks/keystone-events", event)).status).toBe(500);
+      expect(await peopleIn(ORG)).toHaveLength(0);
+
+      keystoneDown = false;
+      expect((await send("/webhooks/keystone-events", event)).status).toBe(200);
+      expect(await peopleIn(ORG)).toHaveLength(1);
     });
 
     test("refuse an unsigned, badly signed, or unverifiable delivery", async () => {
@@ -353,16 +507,13 @@ describe("Keystone people", () => {
   });
 
   describe("confirmed newsletter subscribers", () => {
-    const created = (data: Record<string, unknown> = {}) =>
-      heraldEvent("herald.contact.created", data);
-
     test("are off by default", async () => {
       await send("/webhooks/herald-events", created());
 
       expect(await peopleIn(ORG)).toHaveLength(0);
     });
 
-    test("are added tagged newsletter, with email consent", async () => {
+    test("are added tagged newsletter, with email consent as of their confirmation", async () => {
       await turnOn(ORG, { newsletter: true });
 
       expect((await send("/webhooks/herald-events", created())).status).toBe(200);
@@ -374,18 +525,40 @@ describe("Keystone people", () => {
         tags: ["newsletter"],
         emailConsent: true,
       });
+      expect(new Date(person?.emailConsentChangedAt ?? "").toISOString()).toBe(
+        "2026-12-16T12:30:00.000Z",
+      );
       const [activity] = await activitiesIn(ORG);
       expect(activity).toMatchObject({
-        kind: "keystone_newsletter",
-        dedupeKey: "herald.contact:contact-1",
+        source: "keystone.newsletter",
+        sourceId: "contact-1",
       });
+    });
+
+    test("are never added from a sign-up nobody confirmed by email", async () => {
+      await turnOn(ORG, { newsletter: true });
+
+      await send(
+        "/webhooks/herald-events",
+        created({ consentMethod: "single_opt_in", confirmedAt: null }),
+      );
+      await send(
+        "/webhooks/herald-events",
+        created({ contactId: "contact-2", consentMethod: "double_opt_in", confirmedAt: null }),
+      );
+      await send(
+        "/webhooks/herald-events",
+        created({ contactId: "contact-3", consentMethod: undefined }),
+      );
+
+      expect(await peopleIn(ORG)).toHaveLength(0);
     });
 
     test("give consent to a form sender who later subscribes", async () => {
       await turnOn(ORG, { forms: true, newsletter: true });
       await send(
         "/webhooks/keystone-events",
-        formSubmitted({}, { email: "reader@example.com" }),
+        formSubmitted({ email: "reader@example.com" }),
       );
       expect((await peopleIn(ORG))[0]?.emailConsent).toBe(false);
 
@@ -413,14 +586,95 @@ describe("Keystone people", () => {
       const signup = created();
 
       await send("/webhooks/herald-events", signup);
-      await send(
-        "/webhooks/herald-events",
-        heraldEvent("herald.contact.unsubscribed", {}),
-      );
+      await send("/webhooks/herald-events", unsubscribed());
       expect((await peopleIn(ORG))[0]?.emailConsent).toBe(false);
 
       await send("/webhooks/herald-events", signup);
       expect((await peopleIn(ORG))[0]?.emailConsent).toBe(false);
+    });
+
+    test("a late sign-up confirmed before an unsubscribe never grants consent, a newer one does", async () => {
+      await turnOn(ORG, { forms: true, newsletter: true });
+      await send(
+        "/webhooks/keystone-events",
+        formSubmitted({ email: "reader@example.com" }),
+      );
+
+      // the unsubscribe lands first; the sign-up's first delivery failed
+      await send("/webhooks/herald-events", unsubscribed("2026-12-16T13:00:00.000Z"));
+      await send(
+        "/webhooks/herald-events",
+        created({ confirmedAt: "2026-12-16T12:30:00.000Z" }),
+      );
+      expect((await peopleIn(ORG))[0]?.emailConsent).toBe(false);
+
+      await send(
+        "/webhooks/herald-events",
+        created({ contactId: "contact-9", confirmedAt: "2026-12-16T14:00:00.000Z" }),
+      );
+      expect((await peopleIn(ORG))[0]?.emailConsent).toBe(true);
+    });
+
+    test("never bring back a deleted contact when a sign-up is replayed", async () => {
+      await turnOn(ORG, { newsletter: true });
+      const signup = created();
+
+      await send("/webhooks/herald-events", signup);
+      const [person] = await peopleIn(ORG);
+      await ctx.db.delete(personTable).where(eq(personTable.id, person?.id ?? ""));
+
+      await send("/webhooks/herald-events", signup);
+      expect(await peopleIn(ORG)).toHaveLength(0);
+    });
+
+    test("a consent change made in the app outranks an older sign-up", async () => {
+      await turnOn(ORG, { newsletter: true });
+      const [person] = await ctx.db
+        .insert(personTable)
+        .values({
+          organizationId: ORG,
+          firstName: "Reader",
+          emails: ["reader@example.com"],
+          emailConsent: true,
+        })
+        .returning();
+
+      const edit = await ctx
+        .graphqlAs({ id: "user-m", name: "M" }, [ORG], ["member"])
+        .execute(
+          `mutation ($input: UpdatePersonInput!) { updatePerson(input: $input) { person { emailConsent } } }`,
+          { input: { rowId: person?.id, patch: { emailConsent: false } } },
+        );
+      expect(edit.errors).toBeUndefined();
+      const [edited] = await peopleIn(ORG);
+      expect(edited?.emailConsentChangedAt).not.toBeNull();
+
+      // confirmed long before the edit
+      await send(
+        "/webhooks/herald-events",
+        created({ confirmedAt: "2020-01-01T00:00:00.000Z" }),
+      );
+      expect((await peopleIn(ORG))[0]?.emailConsent).toBe(false);
+    });
+
+    test("nobody can set when consent changed through GraphQL", async () => {
+      const [person] = await ctx.db
+        .insert(personTable)
+        .values({ organizationId: ORG, firstName: "Reader" })
+        .returning();
+
+      const res = await ctx
+        .graphqlAs({ id: "user-a", name: "A" }, [ORG], ["admin"])
+        .execute(
+          `mutation ($input: UpdatePersonInput!) { updatePerson(input: $input) { clientMutationId } }`,
+          {
+            input: {
+              rowId: person?.id,
+              patch: { emailConsentChangedAt: "2099-01-01T00:00:00Z" },
+            },
+          },
+        );
+      expect(res.errors).toBeDefined();
     });
 
     test("unsubscribing withdraws consent only inside the workspace", async () => {
@@ -439,80 +693,159 @@ describe("Keystone people", () => {
         },
       ]);
 
-      await send(
-        "/webhooks/herald-events",
-        heraldEvent("herald.contact.unsubscribed", {}),
-      );
+      await send("/webhooks/herald-events", unsubscribed());
 
-      expect((await peopleIn(ORG))[0]?.emailConsent).toBe(false);
+      const [mine] = await peopleIn(ORG);
+      expect(mine?.emailConsent).toBe(false);
+      expect(new Date(mine?.emailConsentChangedAt ?? "").toISOString()).toBe(
+        "2026-12-16T13:00:00.000Z",
+      );
       expect((await peopleIn(OTHER_ORG))[0]?.emailConsent).toBe(true);
     });
   });
 
-  test("only workspace owners and admins turn it on", async () => {
-    const [settings] = await ctx.db
-      .insert(organizationSettingsTable)
-      .values({ organizationId: ORG })
-      .returning();
-    const mutation = `mutation ($input: UpdateOrganizationSettingInput!) { updateOrganizationSetting(input: $input) { organizationSetting { peopleFromKeystoneForms } } }`;
-    const input = {
-      rowId: settings?.id,
-      patch: { peopleFromKeystoneForms: true },
-    };
+  describe("settings", () => {
+    test("only workspace owners and admins turn it on", async () => {
+      const [settings] = await ctx.db
+        .insert(organizationSettingsTable)
+        .values({ organizationId: ORG })
+        .returning();
+      const mutation = `mutation ($input: UpdateOrganizationSettingInput!) { updateOrganizationSetting(input: $input) { organizationSetting { peopleFromKeystoneForms } } }`;
+      const input = {
+        rowId: settings?.id,
+        patch: { peopleFromKeystoneForms: true },
+      };
 
-    const member = await ctx
-      .graphqlAs({ id: "user-m", name: "M" }, [ORG], ["member"])
-      .execute(mutation, { input });
-    expect(member.errors?.[0]?.message).toContain("owners and admins");
+      const member = await ctx
+        .graphqlAs({ id: "user-m", name: "M" }, [ORG], ["member"])
+        .execute(mutation, { input });
+      expect(member.errors?.[0]?.message).toContain("owners and admins");
 
-    const admin = await ctx
-      .graphqlAs({ id: "user-a", name: "A" }, [ORG], ["admin"])
-      .execute(mutation, { input });
-    expect(admin.errors).toBeUndefined();
+      const admin = await ctx
+        .graphqlAs({ id: "user-a", name: "A" }, [ORG], ["admin"])
+        .execute(mutation, { input });
+      expect(admin.errors).toBeUndefined();
 
-    const [row] = await ctx.db
-      .select()
-      .from(organizationSettingsTable)
-      .where(eq(organizationSettingsTable.organizationId, ORG));
-    expect(row).toMatchObject({
-      peopleFromKeystoneForms: true,
-      peopleFromKeystoneNewsletter: false,
+      expect(await settingsOf(ORG)).toMatchObject({
+        peopleFromKeystoneForms: true,
+        peopleFromKeystoneNewsletter: false,
+      });
+    });
+
+    test("the skipped count is read-only", async () => {
+      const [settings] = await ctx.db
+        .insert(organizationSettingsTable)
+        .values({ organizationId: ORG, peopleFromKeystoneSkipped: 3 })
+        .returning();
+      const as = ctx.graphqlAs({ id: "user-a", name: "A" }, [ORG], ["admin"]);
+
+      const write = await as.execute(
+        `mutation ($input: UpdateOrganizationSettingInput!) { updateOrganizationSetting(input: $input) { clientMutationId } }`,
+        { input: { rowId: settings?.id, patch: { peopleFromKeystoneSkipped: 0 } } },
+      );
+      expect(write.errors).toBeDefined();
+
+      const read = await as.execute<{
+        organizationSettings: { nodes: { peopleFromKeystoneSkipped: number }[] };
+      }>(`{ organizationSettings { nodes { peopleFromKeystoneSkipped } } }`);
+      expect(read.data?.organizationSettings.nodes).toEqual([
+        { peopleFromKeystoneSkipped: 3 },
+      ]);
     });
   });
 
-  test("a contact's activities are read through the contact, read-only", async () => {
-    await turnOn(ORG, { forms: true });
-    await send("/webhooks/keystone-events", formSubmitted());
-    const [person] = await peopleIn(ORG);
+  describe("where a contact came from", () => {
+    test("activities are read through the contact, read-only", async () => {
+      await turnOn(ORG, { forms: true });
+      await send("/webhooks/keystone-events", formSubmitted());
+      const [person] = await peopleIn(ORG);
 
-    const read = await ctx
-      .graphqlAs({ id: "user-a", name: "A" }, [ORG], ["member"])
-      .execute<{
-        person: { personActivities: { nodes: { kind: string; sourceName: string }[] } };
-      }>(
-        `query ($rowId: UUID!) { person(rowId: $rowId) { personActivities { nodes { kind sourceName } } } }`,
-        { rowId: person?.id },
-      );
-    expect(read.errors).toBeUndefined();
-    expect(read.data?.person.personActivities.nodes).toEqual([
-      { kind: "keystone_form", sourceName: "Ada's Bakery" },
-    ]);
+      const read = await ctx
+        .graphqlAs({ id: "user-a", name: "A" }, [ORG], ["member"])
+        .execute<{
+          person: {
+            personActivities: { nodes: { source: string; formName: string }[] };
+          };
+        }>(
+          `query ($rowId: UUID!) { person(rowId: $rowId) { personActivities { nodes { source formName } } } }`,
+          { rowId: person?.id },
+        );
+      expect(read.errors).toBeUndefined();
+      expect(read.data?.person.personActivities.nodes).toEqual([
+        { source: "keystone.form", formName: "contact" },
+      ]);
 
-    const write = await ctx
-      .graphqlAs({ id: "user-a", name: "A" }, [ORG], ["admin"])
-      .execute(
-        `mutation ($input: CreatePersonActivityInput!) { createPersonActivity(input: $input) { clientMutationId } }`,
-        {
-          input: {
-            personActivity: {
-              organizationId: ORG,
-              personId: person?.id,
-              kind: "keystone_form",
-              occurredAt: "2026-12-16T12:00:00Z",
+      const write = await ctx
+        .graphqlAs({ id: "user-a", name: "A" }, [ORG], ["admin"])
+        .execute(
+          `mutation ($input: CreatePersonActivityInput!) { createPersonActivity(input: $input) { clientMutationId } }`,
+          {
+            input: {
+              personActivity: {
+                organizationId: ORG,
+                personId: person?.id,
+                source: "keystone.form",
+                sourceId: "x",
+                occurredAt: "2026-12-16T12:00:00Z",
+              },
             },
           },
-        },
-      );
-    expect(write.errors).toBeDefined();
+        );
+      expect(write.errors).toBeDefined();
+    });
+
+    test("the message is read live from Keystone, and says when it was deleted", async () => {
+      await turnOn(ORG, { forms: true });
+      const event = formSubmitted();
+      await send("/webhooks/keystone-events", event);
+      const [activity] = await activitiesIn(ORG);
+      formSubmissions.read = readInbox;
+
+      const query = `query ($organizationId: String!, $activityId: UUID!) { keystoneFormMessage(organizationId: $organizationId, activityId: $activityId) { status siteName formName message } }`;
+      const vars = { organizationId: ORG, activityId: activity?.id };
+      const member = ctx.graphqlAs({ id: "user-m", name: "M" }, [ORG], ["member"]);
+
+      const found = await member.execute<{
+        keystoneFormMessage: Record<string, unknown>;
+      }>(query, vars);
+      expect(found.errors).toBeUndefined();
+      expect(found.data?.keystoneFormMessage).toEqual({
+        status: "found",
+        siteName: "Ada's Bakery",
+        formName: "contact",
+        message: "Do you cater weddings?",
+      });
+
+      keystoneDown = true;
+      const unavailable = await member.execute<{
+        keystoneFormMessage: { status: string; message: string | null };
+      }>(query, vars);
+      expect(unavailable.data?.keystoneFormMessage).toMatchObject({
+        status: "unavailable",
+        message: null,
+      });
+      keystoneDown = false;
+
+      inbox.delete(event.data.submissionId);
+      const deleted = await member.execute<{
+        keystoneFormMessage: { status: string; message: string | null };
+      }>(query, vars);
+      expect(deleted.data?.keystoneFormMessage).toMatchObject({
+        status: "deleted",
+        message: null,
+      });
+
+      const outsider = await ctx
+        .graphqlAs({ id: "user-o", name: "O" }, [OTHER_ORG], ["owner"])
+        .execute(query, vars);
+      expect(outsider.errors?.[0]?.message).toContain("Not authorized");
+      const crossed = await ctx
+        .graphqlAs({ id: "user-o", name: "O" }, [OTHER_ORG], ["owner"])
+        .execute<{ keystoneFormMessage: { status: string } }>(query, {
+          organizationId: OTHER_ORG,
+          activityId: activity?.id,
+        });
+      expect(crossed.data?.keystoneFormMessage.status).toBe("deleted");
+    });
   });
 });

@@ -2,9 +2,11 @@ import { sql } from "drizzle-orm";
 import {
   boolean,
   check,
+  integer,
   jsonb,
   pgTable,
   text,
+  timestamp,
   uniqueIndex,
   varchar,
 } from "drizzle-orm/pg-core";
@@ -66,6 +68,19 @@ export const organizationSettingsTable = pgTable(
     peopleFromKeystoneNewsletter: boolean("people_from_keystone_newsletter")
       .default(false)
       .notNull(),
+    /**
+     * People from Keystone not added because a new contact would pass the
+     * workspace's plan limit, and when that last happened (read-only), so the
+     * setting can say so
+     */
+    peopleFromKeystoneSkipped: integer("people_from_keystone_skipped")
+      .default(0)
+      .notNull(),
+    peopleFromKeystoneSkippedAt: timestamp("people_from_keystone_skipped_at", {
+      precision: 6,
+      mode: "string",
+      withTimezone: true,
+    }),
     createdAt: generateDefaultDate(),
     updatedAt: generateDefaultDate(),
   },

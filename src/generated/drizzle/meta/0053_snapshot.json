@@ -1,5 +1,5 @@
 {
-  "id": "150162fb-5a92-4316-ac09-5e987905b2b7",
+  "id": "f634fd4f-2251-41d1-ad86-5e96fd74b1ce",
   "prevId": "7e9937c4-f3ce-4b96-95c9-1c2023cd0667",
   "version": "7",
   "dialect": "postgresql",
@@ -835,6 +835,46 @@
         }
       },
       "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.event_receipt": {
+      "name": "event_receipt",
+      "schema": "",
+      "columns": {
+        "organization_id": {
+          "name": "organization_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "event_key": {
+          "name": "event_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp(6) with time zone",
+          "primaryKey": false,
+          "notNull": false,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {
+        "event_receipt_organization_id_event_key_pk": {
+          "name": "event_receipt_organization_id_event_key_pk",
+          "columns": [
+            "organization_id",
+            "event_key"
+          ]
+        }
+      },
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
@@ -4555,6 +4595,19 @@
           "notNull": true,
           "default": false
         },
+        "people_from_keystone_skipped": {
+          "name": "people_from_keystone_skipped",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "people_from_keystone_skipped_at": {
+          "name": "people_from_keystone_skipped_at",
+          "type": "timestamp(6) with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp(6) with time zone",
@@ -4919,8 +4972,8 @@
           "primaryKey": false,
           "notNull": true
         },
-        "kind": {
-          "name": "kind",
+        "source": {
+          "name": "source",
           "type": "text",
           "primaryKey": false,
           "notNull": true
@@ -4929,10 +4982,10 @@
           "name": "source_id",
           "type": "text",
           "primaryKey": false,
-          "notNull": false
+          "notNull": true
         },
-        "source_name": {
-          "name": "source_name",
+        "site_id": {
+          "name": "site_id",
           "type": "text",
           "primaryKey": false,
           "notNull": false
@@ -4942,18 +4995,6 @@
           "type": "text",
           "primaryKey": false,
           "notNull": false
-        },
-        "message": {
-          "name": "message",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "dedupe_key": {
-          "name": "dedupe_key",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
         },
         "occurred_at": {
           "name": "occurred_at",
@@ -4975,27 +5016,6 @@
           "columns": [
             {
               "expression": "id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "person_activity_organization_id_dedupe_key_idx": {
-          "name": "person_activity_organization_id_dedupe_key_idx",
-          "columns": [
-            {
-              "expression": "organization_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "dedupe_key",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -5062,9 +5082,9 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {
-        "person_activity_kind_check": {
-          "name": "person_activity_kind_check",
-          "value": "\"person_activity\".\"kind\" in ('keystone_form', 'keystone_newsletter')"
+        "person_activity_source_check": {
+          "name": "person_activity_source_check",
+          "value": "\"person_activity\".\"source\" in ('keystone.form', 'keystone.newsletter')"
         }
       },
       "isRLSEnabled": false
@@ -5124,6 +5144,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": false
+        },
+        "email_consent_changed_at": {
+          "name": "email_consent_changed_at",
+          "type": "timestamp(6) with time zone",
+          "primaryKey": false,
+          "notNull": false
         },
         "avatar_url": {
           "name": "avatar_url",

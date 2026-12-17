@@ -4,6 +4,7 @@ import { dbPool } from "lib/db/db";
 import {
   companyMemberTable,
   companyTable,
+  eventReceiptTable,
   organizationSettingsTable,
   personActivityTable,
   personTable,
@@ -16,36 +17,60 @@ import { hasRoomFor, resolveLimits } from "lib/entitlements";
  */
 type KeystonePersonKind = "form" | "newsletter";
 
-export interface KeystonePerson {
-  organizationId: string;
-  kind: KeystonePersonKind;
-  email: string;
+/** Who arrived, read only once the workspace turned this on */
+interface KeystoneSender {
+  email?: string;
   name?: string;
   phone?: string;
   company?: string;
-  message?: string;
+}
+
+export interface KeystoneArrival {
+  organizationId: string;
+  kind: KeystonePersonKind;
+  /**
+   * Names the event it came from (e.g. `keystone.form:<submission id>`), kept
+   * as a receipt so a redelivered or replayed event changes nothing, even
+   * after the contact was deleted
+   */
+  eventKey: string;
+  /** The record in the product that owns it: the Keystone submission, or the Herald contact */
+  sourceId: string;
   /** The Keystone site, for a form message */
   siteId?: string;
-  siteName?: string;
   formName?: string;
   /** ISO time it happened */
   occurredAt: string;
-  /** Names the event it came from, so a redelivery changes nothing */
-  dedupeKey: string;
+  /**
+   * For a newsletter subscriber: when they confirmed by email (a double
+   * opt-in). Without it nobody is added, and consent is granted only when it
+   * is newer than the contact's last consent change
+   */
+  confirmedAt?: string;
+  /**
+   * Read who arrived (a form's sender comes from the site's inbox in
+   * Keystone); null when the record is gone
+   */
+  sender: () => Promise<KeystoneSender | null>;
 }
 
 /**
- * What adding someone did: `added` a new contact, `merged` into the contact
- * with that email, `duplicate` (the event was seen before), `off` (the
- * workspace has not turned this on), or `limit` (a new contact would pass the
- * workspace's plan limit, so none was added)
+ * What an arrival did: `added` a new contact, `merged` into the contact with
+ * that email, `duplicate` (the event was seen before), `off` (the workspace
+ * has not turned this on), `limit` (a new contact would pass the plan's limit,
+ * so none was added and the skip was counted), `gone` (the record was deleted
+ * before it was read), `no_email` (nothing to match a contact on), or
+ * `unconfirmed` (a newsletter sign-up nobody confirmed by email)
  */
 export type KeystonePersonOutcome =
   | "added"
   | "merged"
   | "duplicate"
   | "off"
-  | "limit";
+  | "limit"
+  | "gone"
+  | "no_email"
+  | "unconfirmed";
 
 /** The tag each kind of arrival puts on a contact */
 const KEYSTONE_TAGS: Record<KeystonePersonKind, string> = {
@@ -53,9 +78,20 @@ const KEYSTONE_TAGS: Record<KeystonePersonKind, string> = {
   newsletter: "newsletter",
 };
 
-const ACTIVITY_KIND: Record<KeystonePersonKind, string> = {
-  form: "keystone_form",
-  newsletter: "keystone_newsletter",
+const ACTIVITY_SOURCE: Record<KeystonePersonKind, string> = {
+  form: "keystone.form",
+  newsletter: "keystone.newsletter",
+};
+
+/** A plausible address; the sending product checked it already */
+const EMAIL = /^[^\s@]{1,64}@[^\s@.]+(?:\.[^\s@.]+)+$/;
+
+/** Longest value kept per detail */
+const LIMITS = { email: 254, name: 200, phone: 40, company: 200 } as const;
+
+const cut = (value: string | undefined, max: number) => {
+  const trimmed = value?.trim();
+  return trimmed ? trimmed.slice(0, max) : undefined;
 };
 
 /** First and last name from a full name; the email's local part when there is none */
@@ -76,33 +112,36 @@ interface Deps {
 /**
  * Add someone who reached the workspace through Keystone to its contacts,
  * when the workspace turned that on in Workspace settings (each kind has its
- * own switch, both off by default).
+ * own switch, both off by default). Mantle owns people; the record they came
+ * from stays in the product that owns it, so only a reference is kept.
  *
  * Only ever inside `organizationId`: the contact with that email (matched
  * case-insensitively) is reused, so no duplicate is made, and a new one is
- * created only while the plan has room. Either way the contact gets the
- * kind's tag (`website` or `newsletter`), an empty phone is filled, and the
- * arrival is recorded as a person activity (the site, form and message), which
- * the app shows as where they came from. A company named in a form is linked
- * when the workspace already has exactly one company by that name; none is
- * created from a visitor's input.
+ * created only while the plan has room (a skip is counted on the workspace's
+ * settings, so the app can say so). Either way the contact gets the kind's tag
+ * (`website` or `newsletter`), an empty phone is filled, and the arrival is
+ * recorded as a person activity referencing the record (the Keystone
+ * submission, whose message the app reads live from Keystone). A company named
+ * in a form is linked when the workspace already has exactly one company by
+ * that name; none is created from a visitor's input.
  *
- * Email consent comes only from a confirmed newsletter subscription: a form
- * message is not consent to marketing, so it never sets it, and never clears
- * a consent the contact already gave. Opting out later goes through Herald as
- * for any contact (see heraldOptOutWebhook).
+ * Email consent mirrors Herald, which owns it: only a newsletter subscription
+ * confirmed by email grants it, and only when the confirmation is newer than
+ * the contact's last consent change, so a late or replayed sign-up never
+ * overrides a later unsubscribe. A form message is not consent to marketing,
+ * so it never sets it, and never clears a consent the contact already gave.
  *
- * Idempotent: the activity's `dedupeKey` is unique per workspace, and the
- * whole change runs under the lock every contact creation in the workspace
- * takes, so a redelivered event or a race never adds or changes anything twice
+ * Idempotent: the event's key is kept as a receipt not tied to the contact,
+ * and the change runs under the lock every contact creation in the workspace
+ * takes, so a redelivered event, a replay, or a race never adds or changes
+ * anything twice, and never brings back a deleted contact
  */
 export const addKeystonePerson = async (
-  input: KeystonePerson,
+  arrival: KeystoneArrival,
   db: typeof dbPool = dbPool,
   { limitsFor = resolveLimits }: Deps = {},
 ): Promise<KeystonePersonOutcome> => {
-  const { organizationId, kind } = input;
-  const email = input.email.trim().toLowerCase();
+  const { organizationId, kind } = arrival;
 
   const [settings] = await db
     .select({
@@ -114,10 +153,39 @@ export const addKeystonePerson = async (
     .limit(1);
 
   if (!settings?.[kind === "form" ? "forms" : "newsletter"]) return "off";
+  if (kind === "newsletter" && !arrival.confirmedAt) return "unconfirmed";
 
-  // a network call, so made before the transaction holds the lock
+  const seen = async (tx: typeof db | Tx) => {
+    const [row] = await tx
+      .select({ key: eventReceiptTable.eventKey })
+      .from(eventReceiptTable)
+      .where(
+        and(
+          eq(eventReceiptTable.organizationId, organizationId),
+          eq(eventReceiptTable.eventKey, arrival.eventKey),
+        ),
+      )
+      .limit(1);
+    return Boolean(row);
+  };
+
+  // nothing is read from another product for an event already handled
+  if (await seen(db)) return "duplicate";
+
+  const sender = await arrival.sender();
+  if (!sender) return "gone";
+
+  const email = cut(sender.email, LIMITS.email)?.toLowerCase();
+  if (!email || !EMAIL.test(email)) return "no_email";
+
+  const name = cut(sender.name, LIMITS.name);
+  const phone = cut(sender.phone, LIMITS.phone);
+  const company = cut(sender.company, LIMITS.company);
+
+  // network calls, so made before the transaction holds the lock
   const { limits } = await limitsFor(organizationId);
   const tag = KEYSTONE_TAGS[kind];
+  const confirmedAt = kind === "newsletter" ? arrival.confirmedAt : undefined;
 
   return db.transaction(async (tx) => {
     // the lock PlanLimits takes for every contact creation in the workspace
@@ -125,18 +193,13 @@ export const addKeystonePerson = async (
       sql`SELECT pg_advisory_xact_lock(hashtext(${`contact_created:${organizationId}`}))`,
     );
 
-    const [seen] = await tx
-      .select({ id: personActivityTable.id })
-      .from(personActivityTable)
-      .where(
-        and(
-          eq(personActivityTable.organizationId, organizationId),
-          eq(personActivityTable.dedupeKey, input.dedupeKey),
-        ),
-      )
-      .limit(1);
+    const [receipt] = await tx
+      .insert(eventReceiptTable)
+      .values({ organizationId, eventKey: arrival.eventKey })
+      .onConflictDoNothing()
+      .returning({ key: eventReceiptTable.eventKey });
 
-    if (seen) return "duplicate";
+    if (!receipt) return "duplicate";
 
     const [existing] = await tx
       .select({ id: personTable.id })
@@ -154,16 +217,27 @@ export const addKeystonePerson = async (
     let outcome: KeystonePersonOutcome;
 
     if (existing) {
+      // a confirmation older than the last consent change (an unsubscribe
+      // since, say) leaves consent as it is
+      const newer = confirmedAt
+        ? sql`(${personTable.emailConsentChangedAt} is null or ${personTable.emailConsentChangedAt} < ${confirmedAt}::timestamptz)`
+        : null;
+
       await tx
         .update(personTable)
         .set({
           tags: sql`case when ${tag} = any(coalesce(${personTable.tags}, '{}')) then ${personTable.tags} else array_append(coalesce(${personTable.tags}, '{}'), ${tag}::text) end`,
-          ...(input.phone
+          ...(phone
             ? {
-                phone: sql`coalesce(nullif(${personTable.phone}, ''), ${input.phone})`,
+                phone: sql`coalesce(nullif(${personTable.phone}, ''), ${phone})`,
               }
             : {}),
-          ...(kind === "newsletter" ? { emailConsent: true } : {}),
+          ...(newer
+            ? {
+                emailConsent: sql`case when ${newer} then true else ${personTable.emailConsent} end`,
+                emailConsentChangedAt: sql`case when ${newer} then ${confirmedAt}::timestamptz else ${personTable.emailConsentChangedAt} end`,
+              }
+            : {}),
           updatedAt: sql`now()`,
         })
         .where(
@@ -181,17 +255,29 @@ export const addKeystonePerson = async (
         .from(personTable)
         .where(eq(personTable.organizationId, organizationId));
 
-      if (!hasRoomFor(limits.max_contacts, row?.n ?? 0)) return "limit";
+      if (!hasRoomFor(limits.max_contacts, row?.n ?? 0)) {
+        // the receipt stays, so a redelivery is not counted twice
+        await tx
+          .update(organizationSettingsTable)
+          .set({
+            peopleFromKeystoneSkipped: sql`${organizationSettingsTable.peopleFromKeystoneSkipped} + 1`,
+            peopleFromKeystoneSkippedAt: sql`now()`,
+          })
+          .where(eq(organizationSettingsTable.organizationId, organizationId));
+
+        return "limit";
+      }
 
       const [created] = await tx
         .insert(personTable)
         .values({
           organizationId,
-          ...splitName(input.name, email),
+          ...splitName(name, email),
           emails: [email],
-          phone: input.phone ?? null,
+          phone: phone ?? null,
           tags: [tag],
-          emailConsent: kind === "newsletter",
+          emailConsent: Boolean(confirmedAt),
+          emailConsentChangedAt: confirmedAt ?? null,
         })
         .returning({ id: personTable.id });
 
@@ -201,23 +287,17 @@ export const addKeystonePerson = async (
       outcome = "added";
     }
 
-    if (input.company)
-      await linkCompany(tx, organizationId, personId, input.company);
+    if (company) await linkCompany(tx, organizationId, personId, company);
 
-    await tx
-      .insert(personActivityTable)
-      .values({
-        organizationId,
-        personId,
-        kind: ACTIVITY_KIND[kind],
-        sourceId: input.siteId ?? null,
-        sourceName: input.siteName ?? null,
-        formName: input.formName ?? null,
-        message: input.message ?? null,
-        dedupeKey: input.dedupeKey,
-        occurredAt: input.occurredAt,
-      })
-      .onConflictDoNothing();
+    await tx.insert(personActivityTable).values({
+      organizationId,
+      personId,
+      source: ACTIVITY_SOURCE[kind],
+      sourceId: arrival.sourceId,
+      siteId: arrival.siteId ?? null,
+      formName: arrival.formName ?? null,
+      occurredAt: arrival.occurredAt,
+    });
 
     return outcome;
   });
@@ -270,21 +350,28 @@ const linkCompany = async (
 /**
  * Withdraw the email consent of the workspace's contacts with an address,
  * after they unsubscribed from its Keystone newsletter (Herald suppresses the
- * address for the whole workspace, so Mantle's record follows). Only ever
- * inside `organizationId`. Returns how many contacts changed
+ * address for the whole workspace, so Mantle's record follows). Always
+ * withdraws, and records the unsubscribe's time as the last consent change,
+ * so a sign-up confirmed before it can never grant consent again. Only ever
+ * inside `organizationId`. Returns how many contacts were stamped
  */
 export const withdrawConsentByEmail = async (
   organizationId: string,
   address: string,
+  /** ISO time of the unsubscribe */
+  at: string,
   db: typeof dbPool = dbPool,
 ): Promise<number> => {
   const changed = await db
     .update(personTable)
-    .set({ emailConsent: false, updatedAt: sql`now()` })
+    .set({
+      emailConsent: false,
+      emailConsentChangedAt: sql`greatest(coalesce(${personTable.emailConsentChangedAt}, ${at}::timestamptz), ${at}::timestamptz)`,
+      updatedAt: sql`now()`,
+    })
     .where(
       and(
         eq(personTable.organizationId, organizationId),
-        eq(personTable.emailConsent, true),
         sql`exists (select 1 from unnest(${personTable.emails}) as e(address) where lower(e.address) = ${address.trim().toLowerCase()})`,
       ),
     )

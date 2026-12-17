@@ -6,6 +6,7 @@ import {
   jsonb,
   pgTable,
   text,
+  timestamp,
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
@@ -27,6 +28,15 @@ export const personTable = pgTable(
     phone: text(),
     internal: boolean().default(false).notNull(),
     emailConsent: boolean("email_consent").default(false).notNull(),
+    /**
+     * When email consent last changed, so a late event about an older consent
+     * (a delayed sign-up after an unsubscribe) never overrides a newer one
+     */
+    emailConsentChangedAt: timestamp("email_consent_changed_at", {
+      precision: 6,
+      mode: "string",
+      withTimezone: true,
+    }),
     avatarUrl: text("avatar_url"),
     tags: text().array(),
     notes: text(),

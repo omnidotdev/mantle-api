@@ -1891,6 +1891,7 @@ type Person implements Node {
   emailConsent: Boolean!
   customFields: JSON!
   referredById: UUID
+  emailConsentChangedAt: Datetime
 
   """Reads a single `Person` that is related to this `Person`."""
   referredBy: Person
@@ -3917,11 +3918,10 @@ type PersonActivity implements Node {
   rowId: UUID!
   organizationId: String!
   personId: UUID!
-  kind: String!
-  sourceId: String
-  sourceName: String
+  source: String!
+  sourceId: String!
+  siteId: String
   formName: String
-  message: String
   occurredAt: Datetime!
   createdAt: Datetime
 
@@ -5227,6 +5227,8 @@ type OrganizationSetting implements Node {
   enabledModules: [String]!
   peopleFromKeystoneForms: Boolean!
   peopleFromKeystoneNewsletter: Boolean!
+  peopleFromKeystoneSkipped: Int!
+  peopleFromKeystoneSkippedAt: Datetime
 }
 
 type SavedView implements Node {
@@ -9665,6 +9667,16 @@ type HeraldEmailActivity {
   hasMore: Boolean!
 }
 
+"""A Keystone site form message, read live from the site's inbox"""
+type KeystoneFormMessage {
+  """found, deleted (removed from the site's inbox), or unavailable"""
+  status: String!
+  siteName: String
+  formName: String
+  submittedAt: Datetime
+  message: String
+}
+
 type StartHeraldEmailPayload {
   """The Herald audience that reads the view's contacts"""
   audienceId: String!
@@ -11411,6 +11423,12 @@ type Query implements Node {
   contact or all of them, since a time. At most 500 per page
   """
   heraldEmailActivity(organizationId: String!, personId: UUID, since: Datetime, first: Int = 100, offset: Int = 0): HeraldEmailActivity!
+
+  """
+  The message behind one of a contact's Keystone form activities, read
+  live from Keystone
+  """
+  keystoneFormMessage(organizationId: String!, activityId: UUID!): KeystoneFormMessage!
 
   """
   Render an invoice as a self-contained HTML document suitable for

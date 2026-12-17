@@ -13,6 +13,7 @@ export * from "./documentNumberingConfig.table";
 export * from "./emailCampaign.table";
 export * from "./emailRecipient.table";
 export * from "./entitlementSnapshot.table";
+export * from "./eventReceipt.table";
 export * from "./inventoryAdjustment.table";
 export * from "./invoice.table";
 export * from "./invoiceLineItem.table";
