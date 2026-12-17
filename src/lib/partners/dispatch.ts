@@ -15,6 +15,7 @@
 import { sql } from "drizzle-orm";
 
 import { sendEmail } from "lib/herald/client";
+import { legalName } from "lib/people/legalName";
 import { askedCode, ensurePartnerCode, programChannel } from "./channelCodes";
 import {
   DEFAULT_WELCOME_MESSAGE,
@@ -85,7 +86,7 @@ const loadPartner = async (db: Db, organizationId: string, partnerId: string) =>
       db,
       sql`SELECT p.id, p.status, p.agreement_signed_on, p.welcome_sent_on,
                  p.onboarding_document_id, p.tax_form_url,
-                 pe.first_name, pe.last_name, co.name AS company,
+                 pe.first_name, pe.middle_name, pe.last_name, co.name AS company,
                  nullif(trim(coalesce(pe.emails[1], co.email, '')), '') AS email,
                  prog.id AS program_id, prog.name AS program_name, prog.etsy_shop,
                  prog.buyer_discount_percent, prog.minimum_payout, prog.hold_days,
@@ -170,10 +171,11 @@ export const dispatchPartner = async (
 
   const email = partner.email;
   const fullName =
-    [partner.first_name, partner.last_name]
-      .filter((p) => typeof p === "string" && p.trim())
-      .join(" ")
-      .trim() ||
+    legalName(
+      partner.first_name as string | null,
+      partner.middle_name as string | null,
+      partner.last_name as string | null,
+    ) ||
     (typeof partner.company === "string" ? partner.company : "") ||
     email;
   const firstName =

@@ -22,6 +22,8 @@ export const personTable = pgTable(
     id: generateDefaultId(),
     organizationId: text("organization_id").notNull(),
     firstName: text("first_name").notNull(),
+    /** Optional: only used where a full legal name is written out, such as agreements */
+    middleName: text("middle_name"),
     /** Optional: many contacts go by one name, and desks or inboxes have none */
     lastName: text("last_name").default("").notNull(),
     emails: text().array(),

@@ -11,6 +11,7 @@ import { sql } from "drizzle-orm";
 
 import { heraldCredentials } from "lib/emailCampaigns";
 import { sendEmail, verifiedDomains } from "lib/herald/client";
+import { personLegalNameSql } from "lib/people/legalName";
 import { codeAlerts } from "./codes";
 import { brandName, ownerDigest, payoutStatement } from "./emails";
 import { partnerImportStatus } from "./importStatus";
@@ -148,7 +149,7 @@ const digestFacts = async (
     const year = Number(day.slice(0, 4)) - 1;
     const paid = await rowsOf(
       db,
-      sql`SELECT coalesce(nullif(trim(concat_ws(' ', pe.first_name, pe.last_name)), ''), co.name, '') AS name,
+      sql`SELECT coalesce(${personLegalNameSql}, co.name, '') AS name,
                  sum(po.amount) AS paid
             FROM payout po
             JOIN partner p ON p.id = po.partner_id
@@ -158,7 +159,7 @@ const digestFacts = async (
              AND po.voided_at IS NULL
              AND po.paid_on >= make_date(${year}::int, 1, 1)
              AND po.paid_on < make_date(${year}::int + 1, 1, 1)
-           GROUP BY p.id, pe.first_name, pe.last_name, co.name
+           GROUP BY p.id, pe.first_name, pe.middle_name, pe.last_name, co.name
           HAVING sum(po.amount) >= 600
            ORDER BY 1`,
     );

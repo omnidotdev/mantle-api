@@ -1943,6 +1943,7 @@ type Person implements Node {
   customFields: JSON!
   referredById: UUID
   emailConsentChangedAt: Datetime
+  middleName: String
 
   """Reads a single `Person` that is related to this `Person`."""
   referredBy: Person
@@ -5515,6 +5516,7 @@ type OrganizationSetting implements Node {
   peopleFromKeystoneNewsletter: Boolean!
   peopleFromKeystoneSkipped: Int!
   peopleFromKeystoneSkippedAt: Datetime
+  signerTitle: String
 }
 
 type SavedView implements Node {
@@ -6975,6 +6977,7 @@ input OrganizationSettingInput {
   hiddenFields: JSON
   peopleFromKeystoneForms: Boolean
   peopleFromKeystoneNewsletter: Boolean
+  signerTitle: String
 }
 
 """The output of our create `Partner` mutation."""
@@ -7183,6 +7186,7 @@ input PersonInput {
   emailConsent: Boolean
   customFields: JSON
   referredById: UUID
+  middleName: String
 }
 
 """The output of our create `PersonExternalLink` mutation."""
@@ -8317,6 +8321,7 @@ input OrganizationSettingPatch {
   hiddenFields: JSON
   peopleFromKeystoneForms: Boolean
   peopleFromKeystoneNewsletter: Boolean
+  signerTitle: String
 }
 
 """The output of our update `Partner` mutation."""
@@ -8541,6 +8546,7 @@ input PersonPatch {
   emailConsent: Boolean
   customFields: JSON
   referredById: UUID
+  middleName: String
 }
 
 """The output of our update `PersonExternalLink` mutation."""

@@ -25,6 +25,8 @@ export const organizationSettingsTable = pgTable(
     companyName: text("company_name"),
     contactName: text("contact_name"),
     contactTitle: text("contact_title"),
+    /** The owner's title beside their name when they countersign agreements, e.g. "Owner" */
+    signerTitle: text("signer_title"),
     email: text(),
     phone: text(),
     website: text(),

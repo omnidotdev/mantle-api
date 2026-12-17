@@ -203,6 +203,53 @@ describe("sendPartnerOnboarding", () => {
     });
   });
 
+  test("the signer and the agreement carry the full legal name, middle name included", async () => {
+    await ctx.pool.query(
+      "update person set first_name = 'Jane', middle_name = ' Quinn ', last_name = 'Doe' where id = $1",
+      [personId],
+    );
+    const calls = mockSignet();
+
+    const result = await asOwner().execute(SEND, { input: { partnerId } });
+    expect(result.errors).toBeUndefined();
+
+    const body = calls[0]!.body as {
+      signers: unknown;
+      cover: { text: string };
+    };
+    expect(body.signers).toEqual([
+      { name: "Jane Quinn Doe", email: "jane@example.com" },
+    ]);
+    expect(body.cover.text).toContain("**Jane Quinn Doe**, starting");
+  });
+
+  test("the countersignature carries the workspace's signer title when set", async () => {
+    await ctx.pool.query(
+      "update organization_settings set signer_title = 'Owner' where organization_id = $1",
+      [ORG],
+    );
+    const calls = mockSignet();
+
+    const result = await asOwner().execute(SEND, { input: { partnerId } });
+    expect(result.errors).toBeUndefined();
+    expect((calls[0]!.body as { countersign: unknown }).countersign).toEqual({
+      label: "MatterForge LLC, by Brian Owner, Owner",
+    });
+  });
+
+  test("a blank middle name leaves no gap in the signer's name", async () => {
+    await ctx.pool.query("update person set middle_name = '  ' where id = $1", [
+      personId,
+    ]);
+    const calls = mockSignet();
+
+    const result = await asOwner().execute(SEND, { input: { partnerId } });
+    expect(result.errors).toBeUndefined();
+    expect((calls[0]!.body as { signers: unknown }).signers).toEqual([
+      { name: "Jane Doe", email: "jane@example.com" },
+    ]);
+  });
+
   test("the owner's countersign link shows only while it waits for them", async () => {
     const SIGN_URL = /* GraphQL */ `
       query ($id: UUID!) {

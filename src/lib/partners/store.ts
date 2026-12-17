@@ -18,6 +18,7 @@ import {
   personTable,
   referralCodeTable,
 } from "lib/db/schema";
+import { legalName } from "lib/people/legalName";
 import { rateConversions } from "./engine";
 
 import type { ChannelDb } from "lib/channels/store";
@@ -248,6 +249,7 @@ export const loadProgramContext = async (
       ownBuyerIds: partnerTable.ownBuyerIds,
       levelSales: partnerTable.levelSales,
       firstName: personTable.firstName,
+      middleName: personTable.middleName,
       lastName: personTable.lastName,
       companyName: companyTable.name,
     })
@@ -313,9 +315,7 @@ export const loadProgramContext = async (
     partners: partners.map((p) => ({
       id: p.id,
       name:
-        [p.firstName, p.lastName].filter(Boolean).join(" ").trim() ||
-        p.companyName ||
-        "",
+        legalName(p.firstName, p.middleName, p.lastName) || p.companyName || "",
       status: p.status,
       startedOn: p.startedOn,
       endedOn: p.endedOn,
