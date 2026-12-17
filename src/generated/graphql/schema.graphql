@@ -1679,6 +1679,40 @@ type Partner implements Node {
     orderBy: [PayoutOrderBy!] = [PRIMARY_KEY_ASC]
   ): PayoutConnection!
 
+  """Reads and enables pagination through a set of `PartnerApplication`."""
+  partnerApplications(
+    """Only read the first `n` values of the set."""
+    first: Int
+
+    """Only read the last `n` values of the set."""
+    last: Int
+
+    """
+    Skip the first `n` values from our `after` cursor, an alternative to cursor
+    based pagination. May not be used with `last`.
+    """
+    offset: Int
+
+    """Read all values in the set before (above) this cursor."""
+    before: Cursor
+
+    """Read all values in the set after (below) this cursor."""
+    after: Cursor
+
+    """
+    A condition to be used in determining which values should be returned by the collection.
+    """
+    condition: PartnerApplicationCondition
+
+    """
+    A filter to be used in determining which values should be returned by the collection.
+    """
+    filter: PartnerApplicationFilter
+
+    """The method to use when ordering `PartnerApplication`."""
+    orderBy: [PartnerApplicationOrderBy!] = [PRIMARY_KEY_ASC]
+  ): PartnerApplicationConnection!
+
   """
   Where the owner who sent onboarding countersigns the agreement in
   Signet, while it waits for their countersignature. Null otherwise.
@@ -2865,6 +2899,12 @@ input PartnerFilter {
   """Some related `payouts` exist."""
   payoutsExist: Boolean
 
+  """Filter by the object’s `partnerApplications` relation."""
+  partnerApplications: PartnerToManyPartnerApplicationFilter
+
+  """Some related `partnerApplications` exist."""
+  partnerApplicationsExist: Boolean
+
   """Filter by the object’s `company` relation."""
   company: CompanyFilter
 
@@ -3207,6 +3247,12 @@ input PartnerProgramFilter {
   """Some related `conversionsByProgramId` exist."""
   conversionsByProgramIdExist: Boolean
 
+  """Filter by the object’s `partnerApplicationsByProgramId` relation."""
+  partnerApplicationsByProgramId: PartnerProgramToManyPartnerApplicationFilter
+
+  """Some related `partnerApplicationsByProgramId` exist."""
+  partnerApplicationsByProgramIdExist: Boolean
+
   """Checks for all expressions in this list."""
   and: [PartnerProgramFilter!]
 
@@ -3255,6 +3301,67 @@ input PartnerProgramToManyConversionFilter {
   No related `Conversion` matches the filter criteria. All fields are combined with a logical ‘and.’
   """
   none: ConversionFilter
+}
+
+"""
+A filter to be used against many `PartnerApplication` object types. All fields are combined with a logical ‘and.’
+"""
+input PartnerProgramToManyPartnerApplicationFilter {
+  """
+  Every related `PartnerApplication` matches the filter criteria. All fields are combined with a logical ‘and.’
+  """
+  every: PartnerApplicationFilter
+
+  """
+  Some related `PartnerApplication` matches the filter criteria. All fields are combined with a logical ‘and.’
+  """
+  some: PartnerApplicationFilter
+
+  """
+  No related `PartnerApplication` matches the filter criteria. All fields are combined with a logical ‘and.’
+  """
+  none: PartnerApplicationFilter
+}
+
+"""
+A filter to be used against `PartnerApplication` object types. All fields are combined with a logical ‘and.’
+"""
+input PartnerApplicationFilter {
+  """Filter by the object’s `rowId` field."""
+  rowId: UUIDFilter
+
+  """Filter by the object’s `organizationId` field."""
+  organizationId: StringFilter
+
+  """Filter by the object’s `programId` field."""
+  programId: UUIDFilter
+
+  """Filter by the object’s `email` field."""
+  email: StringFilter
+
+  """Filter by the object’s `partnerId` field."""
+  partnerId: UUIDFilter
+
+  """Filter by the object’s `partner` relation."""
+  partner: PartnerFilter
+
+  """A related `partner` exists."""
+  partnerExists: Boolean
+
+  """Filter by the object’s `program` relation."""
+  program: PartnerProgramFilter
+
+  """A related `program` exists."""
+  programExists: Boolean
+
+  """Checks for all expressions in this list."""
+  and: [PartnerApplicationFilter!]
+
+  """Checks for any expressions in this list."""
+  or: [PartnerApplicationFilter!]
+
+  """Negates the expression."""
+  not: PartnerApplicationFilter
 }
 
 """
@@ -3315,6 +3422,26 @@ input PartnerToManyPayoutFilter {
   No related `Payout` matches the filter criteria. All fields are combined with a logical ‘and.’
   """
   none: PayoutFilter
+}
+
+"""
+A filter to be used against many `PartnerApplication` object types. All fields are combined with a logical ‘and.’
+"""
+input PartnerToManyPartnerApplicationFilter {
+  """
+  Every related `PartnerApplication` matches the filter criteria. All fields are combined with a logical ‘and.’
+  """
+  every: PartnerApplicationFilter
+
+  """
+  Some related `PartnerApplication` matches the filter criteria. All fields are combined with a logical ‘and.’
+  """
+  some: PartnerApplicationFilter
+
+  """
+  No related `PartnerApplication` matches the filter criteria. All fields are combined with a logical ‘and.’
+  """
+  none: PartnerApplicationFilter
 }
 
 """
@@ -4766,6 +4893,40 @@ type PartnerProgram implements Node {
     """The method to use when ordering `Conversion`."""
     orderBy: [ConversionOrderBy!] = [PRIMARY_KEY_ASC]
   ): ConversionConnection!
+
+  """Reads and enables pagination through a set of `PartnerApplication`."""
+  partnerApplicationsByProgramId(
+    """Only read the first `n` values of the set."""
+    first: Int
+
+    """Only read the last `n` values of the set."""
+    last: Int
+
+    """
+    Skip the first `n` values from our `after` cursor, an alternative to cursor
+    based pagination. May not be used with `last`.
+    """
+    offset: Int
+
+    """Read all values in the set before (above) this cursor."""
+    before: Cursor
+
+    """Read all values in the set after (below) this cursor."""
+    after: Cursor
+
+    """
+    A condition to be used in determining which values should be returned by the collection.
+    """
+    condition: PartnerApplicationCondition
+
+    """
+    A filter to be used in determining which values should be returned by the collection.
+    """
+    filter: PartnerApplicationFilter
+
+    """The method to use when ordering `PartnerApplication`."""
+    orderBy: [PartnerApplicationOrderBy!] = [PRIMARY_KEY_ASC]
+  ): PartnerApplicationConnection!
 }
 
 """A connection to a list of `Conversion` values."""
@@ -4852,6 +5013,102 @@ enum ConversionOrderBy {
   STATE_DESC
 }
 
+"""A connection to a list of `PartnerApplication` values."""
+type PartnerApplicationConnection {
+  """A list of `PartnerApplication` objects."""
+  nodes: [PartnerApplication]!
+
+  """
+  A list of edges which contains the `PartnerApplication` and cursor to aid in pagination.
+  """
+  edges: [PartnerApplicationEdge]!
+
+  """Information to aid in pagination."""
+  pageInfo: PageInfo!
+
+  """
+  The count of *all* `PartnerApplication` you could get from the connection.
+  """
+  totalCount: Int!
+}
+
+type PartnerApplication implements Node {
+  """
+  A globally unique identifier. Can be used in various places throughout the system to identify this single value.
+  """
+  id: ID!
+  rowId: UUID!
+  organizationId: String!
+  programId: UUID
+  name: String!
+  email: String!
+  channels: [String]!
+  audienceSize: String
+  message: String
+  source: String
+  status: String!
+  partnerId: UUID
+  reviewedAt: Datetime
+  reviewedBy: String
+  createdAt: Datetime
+  updatedAt: Datetime
+
+  """Reads a single `Partner` that is related to this `PartnerApplication`."""
+  partner: Partner
+
+  """
+  Reads a single `PartnerProgram` that is related to this `PartnerApplication`.
+  """
+  program: PartnerProgram
+}
+
+"""A `PartnerApplication` edge in the connection."""
+type PartnerApplicationEdge {
+  """A cursor for use in pagination."""
+  cursor: Cursor
+
+  """The `PartnerApplication` at the end of the edge."""
+  node: PartnerApplication
+}
+
+"""
+A condition to be used against `PartnerApplication` object types. All fields are
+tested for equality and combined with a logical ‘and.’
+"""
+input PartnerApplicationCondition {
+  """Checks for equality with the object’s `rowId` field."""
+  rowId: UUID
+
+  """Checks for equality with the object’s `organizationId` field."""
+  organizationId: String
+
+  """Checks for equality with the object’s `programId` field."""
+  programId: UUID
+
+  """Checks for equality with the object’s `email` field."""
+  email: String
+
+  """Checks for equality with the object’s `partnerId` field."""
+  partnerId: UUID
+}
+
+"""Methods to use when ordering `PartnerApplication`."""
+enum PartnerApplicationOrderBy {
+  NATURAL
+  PRIMARY_KEY_ASC
+  PRIMARY_KEY_DESC
+  ROW_ID_ASC
+  ROW_ID_DESC
+  ORGANIZATION_ID_ASC
+  ORGANIZATION_ID_DESC
+  PROGRAM_ID_ASC
+  PROGRAM_ID_DESC
+  EMAIL_ASC
+  EMAIL_DESC
+  PARTNER_ID_ASC
+  PARTNER_ID_DESC
+}
+
 """A connection to a list of `ReferralCode` values."""
 type ReferralCodeConnection {
   """A list of `ReferralCode` objects."""
@@ -4884,6 +5141,7 @@ type ReferralCode implements Node {
   updatedAt: Datetime
   etsyCouponOffAt: Datetime
   lateUses: JSON!
+  etsyCouponPending: Boolean!
 
   """Reads a single `Partner` that is related to this `ReferralCode`."""
   partner: Partner
@@ -7302,6 +7560,7 @@ input ReferralCodeInput {
   createdAt: Datetime
   updatedAt: Datetime
   etsyCouponOffAt: Datetime
+  etsyCouponPending: Boolean
 }
 
 """The output of our create `SavedView` mutation."""
@@ -8685,6 +8944,7 @@ input ReferralCodePatch {
   createdAt: Datetime
   updatedAt: Datetime
   etsyCouponOffAt: Datetime
+  etsyCouponPending: Boolean
 }
 
 """The output of our update `SavedView` mutation."""
@@ -9226,6 +9486,40 @@ type DeletePartnerPayload {
 
 """All input for the `deletePartner` mutation."""
 input DeletePartnerInput {
+  """
+  An arbitrary string value with no semantic meaning. Will be included in the
+  payload verbatim. May be used to track mutations by the client.
+  """
+  clientMutationId: String
+  rowId: UUID!
+}
+
+"""The output of our delete `PartnerApplication` mutation."""
+type DeletePartnerApplicationPayload {
+  """
+  The exact same `clientMutationId` that was provided in the mutation input,
+  unchanged and unused. May be used by a client to track mutations.
+  """
+  clientMutationId: String
+
+  """The `PartnerApplication` that was deleted by this mutation."""
+  partnerApplication: PartnerApplication
+  deletedPartnerApplicationId: ID
+
+  """
+  Our root query field type. Allows us to run any query from our mutation payload.
+  """
+  query: Query
+
+  """An edge for our `PartnerApplication`. May be used by Relay 1."""
+  partnerApplicationEdge(
+    """The method to use when ordering `PartnerApplication`."""
+    orderBy: [PartnerApplicationOrderBy!]! = [PRIMARY_KEY_ASC]
+  ): PartnerApplicationEdge
+}
+
+"""All input for the `deletePartnerApplication` mutation."""
+input DeletePartnerApplicationInput {
   """
   An arbitrary string value with no semantic meaning. Will be included in the
   payload verbatim. May be used to track mutations by the client.
@@ -9934,6 +10228,13 @@ type PartnerCodeUsedAfterEnd {
   latestOn: Date!
 }
 
+type PartnerCouponToCreate {
+  referralCodeId: UUID!
+  code: String!
+  partnerId: UUID!
+  partnerName: String!
+}
+
 type PartnerCouponToTurnOff {
   referralCodeId: UUID!
   code: String!
@@ -9956,6 +10257,13 @@ type PartnerCodeLateUse {
 }
 
 type PartnerCodeAlerts {
+  """
+  Codes Mantle made for an Etsy program (approving an application)
+  whose Etsy coupon is not confirmed live yet. Create the coupon in
+  Etsy, then clear the code's etsyCouponPending
+  """
+  couponsToCreate: [PartnerCouponToCreate!]!
+
   """
   Etsy coupons whose code stopped earning (switched off, or its partner
   paused, removed or past their end date), until the owner confirms the
@@ -10194,6 +10502,22 @@ type ReversePartnerCommissionPayload {
   commission: Commission
 }
 
+input SendPartnerOnboardingInput {
+  partnerId: UUID!
+
+  """
+  The agreement as the partner page shows it, with the partner's
+  details (and any custom deal) filled in. The program's agreement,
+  filled in with the partner's details, when omitted
+  """
+  agreement: String
+}
+
+type SendPartnerOnboardingPayload {
+  """The partner, with the request's document and the day it was sent"""
+  partner: Partner
+}
+
 """The root query type which gives access points into the data universe."""
 type Query implements Node {
   """
@@ -10266,6 +10590,9 @@ type Query implements Node {
 
   """Get a single `Partner`."""
   partner(rowId: UUID!): Partner
+
+  """Get a single `PartnerApplication`."""
+  partnerApplication(rowId: UUID!): PartnerApplication
 
   """Get a single `PartnerProgram`."""
   partnerProgram(rowId: UUID!): PartnerProgram
@@ -10465,6 +10792,14 @@ type Query implements Node {
     """The globally unique `ID` to be used in selecting a single `Partner`."""
     id: ID!
   ): Partner
+
+  """Reads a single `PartnerApplication` using its globally unique `ID`."""
+  partnerApplicationById(
+    """
+    The globally unique `ID` to be used in selecting a single `PartnerApplication`.
+    """
+    id: ID!
+  ): PartnerApplication
 
   """Reads a single `PartnerProgram` using its globally unique `ID`."""
   partnerProgramById(
@@ -11245,6 +11580,40 @@ type Query implements Node {
     """The method to use when ordering `Partner`."""
     orderBy: [PartnerOrderBy!] = [PRIMARY_KEY_ASC]
   ): PartnerConnection
+
+  """Reads and enables pagination through a set of `PartnerApplication`."""
+  partnerApplications(
+    """Only read the first `n` values of the set."""
+    first: Int
+
+    """Only read the last `n` values of the set."""
+    last: Int
+
+    """
+    Skip the first `n` values from our `after` cursor, an alternative to cursor
+    based pagination. May not be used with `last`.
+    """
+    offset: Int
+
+    """Read all values in the set before (above) this cursor."""
+    before: Cursor
+
+    """Read all values in the set after (below) this cursor."""
+    after: Cursor
+
+    """
+    A condition to be used in determining which values should be returned by the collection.
+    """
+    condition: PartnerApplicationCondition
+
+    """
+    A filter to be used in determining which values should be returned by the collection.
+    """
+    filter: PartnerApplicationFilter
+
+    """The method to use when ordering `PartnerApplication`."""
+    orderBy: [PartnerApplicationOrderBy!] = [PRIMARY_KEY_ASC]
+  ): PartnerApplicationConnection
 
   """Reads and enables pagination through a set of `PartnerProgram`."""
   partnerPrograms(
@@ -12267,6 +12636,14 @@ type Mutation {
     input: DeletePartnerInput!
   ): DeletePartnerPayload
 
+  """Deletes a single `PartnerApplication` using a unique key."""
+  deletePartnerApplication(
+    """
+    The exclusive input argument for this mutation. An object type, make sure to see documentation for this object’s fields.
+    """
+    input: DeletePartnerApplicationInput!
+  ): DeletePartnerApplicationPayload
+
   """Deletes a single `PartnerProgram` using a unique key."""
   deletePartnerProgram(
     """
@@ -12555,20 +12932,92 @@ type Mutation {
     """
     input: SendPartnerOnboardingInput!
   ): SendPartnerOnboardingPayload
-}
-
-input SendPartnerOnboardingInput {
-  partnerId: UUID!
 
   """
-  The agreement as the partner page shows it, with the partner's
-  details (and any custom deal) filled in. The program's agreement,
-  filled in with the partner's details, when omitted
+  Apply to a workspace's partner program, from the brand's site. One
+  open application per email: applying again while it waits updates
+  it. Limited per hour. Never approved on its own.
   """
-  agreement: String
+  submitPartnerApplication(
+    """
+    The exclusive input argument for this mutation. An object type, make sure to see documentation for this object’s fields.
+    """
+    input: SubmitPartnerApplicationInput!
+  ): SubmitPartnerApplicationPayload
+
+  """
+  Approve an application: add them as a partner on the program's
+  terms with a code named after them (an Etsy program lists the code
+  to create in Etsy). Sends nothing. Owners and admins, with Partners
+  on.
+  """
+  approvePartnerApplication(
+    """
+    The exclusive input argument for this mutation. An object type, make sure to see documentation for this object’s fields.
+    """
+    input: ApprovePartnerApplicationInput!
+  ): ApprovePartnerApplicationPayload
+
+  """
+  Decline an application. Sends nothing. Owners and admins, with
+  Partners on.
+  """
+  declinePartnerApplication(
+    """
+    The exclusive input argument for this mutation. An object type, make sure to see documentation for this object’s fields.
+    """
+    input: DeclinePartnerApplicationInput!
+  ): DeclinePartnerApplicationPayload
 }
 
-type SendPartnerOnboardingPayload {
-  """The partner, with the request's document and the day it was sent"""
+input SubmitPartnerApplicationInput {
+  """The workspace applied to; a workspace API key's own when omitted"""
+  organizationId: String
+
+  """The program applied to; the workspace's program when omitted"""
+  programId: UUID
+  name: String!
+  email: String!
+
+  """Where they post: profile or channel links (up to 10)"""
+  channels: [String!]
+
+  """Their audience as they describe it, e.g. 12k on Instagram"""
+  audienceSize: String
+
+  """Why they want to join"""
+  message: String
+
+  """Where the application came from, e.g. matterforge.io"""
+  source: String
+}
+
+type SubmitPartnerApplicationPayload {
+  """Always true; the application waits for review"""
+  received: Boolean!
+}
+
+input ApprovePartnerApplicationInput {
+  applicationId: UUID!
+
+  """The code to give them; one named after them when omitted"""
+  code: String
+}
+
+type ApprovePartnerApplicationPayload {
+  partnerApplication: PartnerApplication
+
+  """The partner added (or already in the program)"""
   partner: Partner
+
+  """Their code"""
+  code: String!
+}
+
+input DeclinePartnerApplicationInput {
+  applicationId: UUID!
+}
+
+type DeclinePartnerApplicationPayload {
+  partnerApplication: PartnerApplication
 }

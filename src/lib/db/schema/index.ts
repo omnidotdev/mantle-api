@@ -20,6 +20,7 @@ export * from "./invoiceLineItem.table";
 export * from "./listingTemplate.table";
 export * from "./organizationSettings.table";
 export * from "./partner.table";
+export * from "./partnerApplication.table";
 export * from "./partnerProgram.table";
 export * from "./payment.table";
 export * from "./payout.table";

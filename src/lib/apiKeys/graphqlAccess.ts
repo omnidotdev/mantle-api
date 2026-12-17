@@ -46,6 +46,12 @@ export const ORDERS_WRITE_SCOPE = "orders:write";
 /** Read partner programs, partners, codes, statements and import alerts */
 export const PARTNERS_READ_SCOPE = "partners:read";
 
+/**
+ * Submit partner applications, and nothing else: for a brand's site to post
+ * its "Become a partner" form. It cannot read applications back
+ */
+export const PARTNERS_APPLY_SCOPE = "partners:apply";
+
 interface ScopeAccess {
   query?: readonly string[];
   mutation?: readonly string[];
@@ -118,9 +124,14 @@ export const GRAPHQL_SCOPE_ACCESS: Readonly<Record<string, ScopeAccess>> = {
       "PartnerStatement",
       "PartnerImportStatus",
       "PartnerCodeAlerts",
+      "PartnerCouponToCreate",
       "PartnerCouponToTurnOff",
       "PartnerCodeLateUse",
     ],
+  },
+  [PARTNERS_APPLY_SCOPE]: {
+    mutation: ["submitPartnerApplication"],
+    types: ["SubmitPartnerApplicationPayload"],
   },
 };
 

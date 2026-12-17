@@ -1,8 +1,9 @@
 /**
  * Referral code lifecycle. A code orders used stays with its partner for
  * good, so a buyer's code never credits someone else. Etsy has no coupon API,
- * so a code that stopped earning is listed until the owner confirms its Etsy
- * coupon is off, and orders that still used it are listed per code
+ * so a code Mantle made is listed until the owner confirms its Etsy coupon is
+ * live, a code that stopped earning is listed until the owner confirms its
+ * Etsy coupon is off, and orders that still used it are listed per code
  */
 
 /** Runs one statement and returns its rows */
@@ -105,7 +106,16 @@ interface CodeUsedAfterEnd {
   latestOn: string;
 }
 
+/** An Etsy coupon Mantle made a code for, not yet confirmed live in Etsy */
+interface CouponToCreate {
+  referralCodeId: string;
+  code: string;
+  partnerId: string;
+  partnerName: string;
+}
+
 export interface CodeAlerts {
+  couponsToCreate: CouponToCreate[];
   couponsToTurnOff: CouponToTurnOff[];
   codesUsedAfterEnd: CodeUsedAfterEnd[];
 }
@@ -128,6 +138,21 @@ export const codeAlerts = async (
   organizationId: string,
   day: string = today(),
 ): Promise<CodeAlerts> => {
+  const toCreate = await query(
+    `SELECT rc.id, rc.code, p.id AS partner_id, ${PARTNER_NAME} AS partner_name
+       FROM referral_code rc
+       JOIN partner p ON p.id = rc.partner_id
+       LEFT JOIN person pe ON pe.id = p.person_id
+       LEFT JOIN company co ON co.id = p.company_id
+      WHERE rc.organization_id = $1
+        AND rc.channel = 'etsy'
+        AND rc.etsy_coupon_pending
+        AND rc.active
+        AND p.status NOT IN ('paused', 'removed')
+      ORDER BY rc.created_at, rc.code`,
+    [organizationId],
+  );
+
   const turnOff = await query(
     `SELECT rc.id, rc.code, p.id AS partner_id, ${PARTNER_NAME} AS partner_name,
             CASE
@@ -172,6 +197,12 @@ export const codeAlerts = async (
   );
 
   return {
+    couponsToCreate: toCreate.map((row) => ({
+      referralCodeId: String(row.id),
+      code: String(row.code),
+      partnerId: String(row.partner_id),
+      partnerName: String(row.partner_name),
+    })),
     couponsToTurnOff: turnOff.map((row) => ({
       referralCodeId: String(row.id),
       code: String(row.code),
