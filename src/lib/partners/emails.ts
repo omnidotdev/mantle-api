@@ -371,3 +371,31 @@ export const welcomeEmail = (
 
   return { subject, html: textToHtml(text.trim()), text };
 };
+
+export const INVITE_SUBJECT = "Want to be a [BRAND] partner?";
+
+/**
+ * The invite to partner prospects, sent as a Herald campaign the owner
+ * writes and sends there. Prospects have no code yet, so it describes the
+ * deal and asks; [NAME] becomes each contact's first name in Herald
+ */
+export const INVITE_MESSAGE = `Hey [NAME]!
+
+I'd love to have you as a [BRAND] partner.
+
+You'd get your own code that gets your people [DISCOUNT] off anything in the shop, and you earn [RATE] of every order that uses it, for as long as we're doing this.
+
+You get paid monthly once you're past [MINIMUM] (each order waits [HOLD DAYS] days in case of returns), and every payment comes with a statement of the orders it covers. The only ask is tagging posts with the code as #ad, that's the FTC's rule. Either of us can end it anytime.
+
+If you're in, I'll send the agreement and a W-9 through a secure signing link, so your tax info never sits in an email. Takes a few minutes.
+
+Want in?
+
+[SENDER]
+[BRAND]`;
+
+/** The invite with the program's facts filled in, for a Herald template */
+export const inviteEmail = (
+  values: Partial<Record<WelcomeBlank, string | null>>,
+): Email =>
+  welcomeEmail({ subject: INVITE_SUBJECT, message: INVITE_MESSAGE }, values);
