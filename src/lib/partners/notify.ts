@@ -28,7 +28,7 @@ type Db = typeof dbPool;
 export type Send = (apiKey: string, email: HeraldEmail) => Promise<unknown>;
 
 /** A workspace's sender: its Herald key, and its own address and name */
-interface Sender {
+export interface Sender {
   apiKey: string;
   address: string;
   name: string;
@@ -43,17 +43,21 @@ const today = () => new Date().toISOString().slice(0, 10);
 /**
  * The workspace's sender, or null (with the reason logged) when it has no
  * Herald connection, no email in Settings, or that email's domain is not
- * verified in its Herald
+ * verified in its Herald. `override` sends from another address of the
+ * workspace (a program's partner sender) under the same checks
  */
-const workspaceSender = async (
+export const workspaceSender = async (
   db: Db,
   organizationId: string,
+  override?: string | null,
 ): Promise<Sender | null> => {
   const [settings] = await rowsOf(
     db,
     sql`SELECT email, company_name FROM organization_settings WHERE organization_id = ${organizationId}`,
   );
-  const address = typeof settings?.email === "string" ? settings.email : "";
+  const address =
+    override?.trim() ||
+    (typeof settings?.email === "string" ? settings.email : "");
   const credentials = await heraldCredentials(db, organizationId);
 
   if (!credentials || !address) {
@@ -86,7 +90,7 @@ const workspaceSender = async (
 };
 
 /** An address with the workspace's name, e.g. "MatterForge" <hello@example.com> */
-const fromOf = (sender: Sender) =>
+export const fromOf = (sender: Sender) =>
   sender.name
     ? `"${sender.name.replaceAll('"', "")}" <${sender.address}>`
     : sender.address;
@@ -269,10 +273,12 @@ export const sendPayoutStatement = async (
       db,
       sql`SELECT po.id, po.partner_id, po.amount, po.currency, po.paid_on::text AS paid_on,
                  po.method, po.reference, po.created_at, p.agreement_signed_on,
+                 prog.partner_sender_email,
                  coalesce(nullif(trim(concat_ws(' ', pe.first_name, pe.last_name)), ''), co.name, '') AS name,
                  coalesce(pe.emails[1], co.email) AS email
             FROM payout po
             JOIN partner p ON p.id = po.partner_id
+            JOIN partner_program prog ON prog.id = p.program_id
             LEFT JOIN person pe ON pe.id = p.person_id
             LEFT JOIN company co ON co.id = p.company_id
            WHERE po.id = ${payoutId} AND po.organization_id = ${organizationId}
@@ -281,7 +287,11 @@ export const sendPayoutStatement = async (
     // Nothing reaches a partner before their agreement is signed
     if (!payout?.agreement_signed_on || !payout.email) return false;
 
-    const sender = await workspaceSender(db, organizationId);
+    const sender = await workspaceSender(
+      db,
+      organizationId,
+      payout.partner_sender_email as string | null,
+    );
     if (!sender) return false;
 
     const orders = await rowsOf(

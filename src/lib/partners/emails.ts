@@ -288,3 +288,86 @@ export const payoutStatement = (facts: StatementFacts): Email => {
     `Thank you for sharing ${facts.workspaceName}. Reply to this email with any questions.`,
   );
 };
+
+/** The blanks a welcome email may hold, filled from the partner and program */
+export const WELCOME_BLANKS = [
+  "[NAME]",
+  "[FULL NAME]",
+  "[CODE]",
+  "[LINK]",
+  "[DISCOUNT]",
+  "[RATE]",
+  "[MINIMUM]",
+  "[HOLD DAYS]",
+  "[BRAND]",
+  "[SENDER]",
+] as const;
+
+type WelcomeBlank = (typeof WELCOME_BLANKS)[number];
+
+export const DEFAULT_WELCOME_SUBJECT = "Welcome to the [BRAND] partner program";
+
+/**
+ * Mantle's welcome when a program has none of its own: the partner's code,
+ * their link, how they earn and get paid, and that the agreement is on its
+ * way through a secure signing link
+ */
+export const DEFAULT_WELCOME_MESSAGE = `Hey [NAME]!
+
+I'd love to have you as a [BRAND] partner.
+
+Your code [CODE] gets your people [DISCOUNT] off anything in the shop, and you earn [RATE] of every order that uses it, for as long as we're doing this. Here's the link with the code already applied: [LINK]
+
+You get paid monthly once you're past [MINIMUM] (each order waits [HOLD DAYS] days in case of returns), and every payment comes with a statement of the orders it covers. The only ask is tagging posts with the code as #ad, that's the FTC's rule. Either of us can end it anytime.
+
+I just sent you the agreement and a W-9 through a secure signing link, so your tax info never sits in an email. It takes a few minutes.
+
+[SENDER]
+[BRAND]`;
+
+const URL_PATTERN = /https?:\/\/[^\s<>"]+[^\s<>".,;:!?)]/g;
+
+/** Plain text as email HTML: paragraphs, line breaks and links */
+const textToHtml = (text: string) =>
+  text
+    .split(/\n{2,}/)
+    .map(
+      (paragraph) =>
+        `<p>${escapeHtml(paragraph)
+          .replace(URL_PATTERN, (url) => `<a href="${url}">${url}</a>`)
+          .replaceAll("\n", "<br>")}</p>`,
+    )
+    .join("\n");
+
+/** The blanks in a welcome's subject or message that have no value */
+export const missingWelcomeBlanks = (
+  template: { subject: string; message: string },
+  values: Partial<Record<WelcomeBlank, string | null>>,
+): WelcomeBlank[] =>
+  WELCOME_BLANKS.filter(
+    (blank) =>
+      (template.subject.includes(blank) || template.message.includes(blank)) &&
+      !values[blank]?.trim(),
+  );
+
+/**
+ * A partner's welcome email: the program's subject and message (Mantle's own
+ * when it has none) with every blank filled. The caller checks no blank is
+ * missing first
+ */
+export const welcomeEmail = (
+  template: { subject?: string | null; message?: string | null },
+  values: Partial<Record<WelcomeBlank, string | null>>,
+): Email => {
+  const fill = (text: string) =>
+    WELCOME_BLANKS.reduce(
+      (filled, blank) => filled.replaceAll(blank, values[blank]?.trim() ?? ""),
+      text,
+    );
+  const subject = fill(
+    template.subject?.trim() || DEFAULT_WELCOME_SUBJECT,
+  ).replace(/\s+/g, " ");
+  const text = `${fill(template.message?.trim() || DEFAULT_WELCOME_MESSAGE).trim()}\n`;
+
+  return { subject, html: textToHtml(text.trim()), text };
+};

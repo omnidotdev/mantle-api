@@ -40,6 +40,7 @@ const POLICY: SchemaSurfacePolicy = {
     mantleCallingCode: "pure function over its arguments (no data)",
     mantleRegionFromCountry: "pure function over its arguments (no data)",
     mantleNormalizePhone: "pure function over its arguments (no data)",
+    defaultPartnerWelcome: "Mantle's built-in welcome template (no data)",
     invoiceHtml: "invoice's workspace membership (invoicePdf plugin)",
     workspacePlan: "member of the workspace (assertWorkspaceAccess)",
     workspaceModules: "member of the workspace (assertWorkspaceAccess)",
@@ -98,6 +99,10 @@ const POLICY: SchemaSurfacePolicy = {
       "a workspace API key with partners:apply (its own workspace), or a trusted service or owner or admin of the workspace (assertWorkspaceAdmin); answers only that it was received",
     approvePartnerApplication:
       "owner or admin of the application's workspace (assertWorkspaceAdmin), Partners on (assertModuleEnabled)",
+    dispatchPartner:
+      "owner or admin of the partner's workspace (assertWorkspaceAdmin), Partners on (assertModuleEnabled), signed in as a person (Signet and the welcome send on their behalf)",
+    confirmEtsyCoupon:
+      "owner or admin of the code's workspace (assertWorkspaceAdmin), Partners on (assertModuleEnabled); sending a held dispatch needs a signed-in person",
     declinePartnerApplication:
       "owner or admin of the application's workspace (assertWorkspaceAdmin), Partners on (assertModuleEnabled)",
   },

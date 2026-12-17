@@ -11,11 +11,10 @@
 import { sql } from "drizzle-orm";
 
 import { hasRoomFor, resolveLimits } from "lib/entitlements";
-import { codeUnavailableReason } from "./codes";
+import { askedCode, ensurePartnerCode, programChannel } from "./channelCodes";
 import { PartnerLedgerError } from "./store";
 
 import type { dbPool } from "lib/db/db";
-import type { CodeQuery } from "./codes";
 
 /** The database, with its pool for plain queries */
 type Db = typeof dbPool;
@@ -65,9 +64,6 @@ export const APPLICATIONS_PER_HOUR = 30;
 const MAX_OPEN_APPLICATIONS = 500;
 
 const EMAIL = /^[^\s@]{1,64}@[^\s@.]+(?:\.[^\s@.]+)+$/;
-
-/** A code: uppercase letters and digits, up to 20 */
-const CODE = /^[A-Z0-9]{1,20}$/;
 
 const refuse = (message: string, code: string): never => {
   throw new PartnerLedgerError(message, code);
@@ -273,41 +269,6 @@ export const submitPartnerApplication = async (
   });
 };
 
-/** Letters and digits of a name, uppercased, accents dropped */
-const codePart = (value: string) =>
-  value
-    .normalize("NFKD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toUpperCase()
-    .replace(/[^A-Z0-9]/g, "");
-
-/**
- * Codes to try for someone, best first: their first name, then with their
- * last initial, then their full name, then their first name numbered. From
- * the email's name when theirs has no usable letters
- */
-export const codeCandidates = (name: string, email: string): string[] => {
-  const words = name.split(/\s+/).map(codePart).filter(Boolean);
-  const first = words[0] ?? codePart(email.split("@")[0] ?? "");
-  const last = words.length > 1 ? (words[words.length - 1] ?? "") : "";
-  const base = (first || "PARTNER").slice(0, 18);
-
-  const candidates = [
-    base,
-    last ? `${base}${last[0]}` : null,
-    last ? `${first}${last}`.slice(0, 20) : null,
-    ...Array.from({ length: 98 }, (_, i) => `${base}${i + 2}`),
-  ].filter((c): c is string => !!c && CODE.test(c));
-
-  return [...new Set(candidates)];
-};
-
-/** A code a person asked for, uppercased, or null when unusable */
-const normalizeCode = (code: string | null | undefined) => {
-  const upper = code?.trim().toUpperCase() ?? "";
-  return CODE.test(upper) ? upper : null;
-};
-
 interface ApproveInput {
   organizationId: string;
   applicationId: string;
@@ -320,7 +281,7 @@ interface ApproveInput {
 export interface ApprovedApplication {
   partnerId: string;
   /** Their code (new, or the one they already had) */
-  code: string | null;
+  code: string;
   /** Whether the partner was added now, not found already in the program */
   created: boolean;
 }
@@ -382,14 +343,7 @@ export const approvePartnerApplication = async (
   }: ApproveDeps = {},
 ): Promise<ApprovedApplication> => {
   const { organizationId, applicationId } = input;
-  const askedCode =
-    input.code === undefined || input.code === null || input.code === ""
-      ? null
-      : (normalizeCode(input.code) ??
-        refuse(
-          "A code is 1 to 20 letters and digits, e.g. AUDREY.",
-          "INVALID_CODE",
-        ));
+  const requestedCode = askedCode(input.code);
 
   // network call, so made before the transaction holds its locks
   const { limits } = await limitsFor(organizationId);
@@ -507,47 +461,14 @@ export const approvePartnerApplication = async (
     }
 
     // Their code: the active one they have, else a new one
-    const [held] = await rowsOf(
-      tx,
-      sql`SELECT code FROM referral_code
-           WHERE partner_id = ${partnerId} AND active
-           ORDER BY created_at LIMIT 1`,
-    );
-    let code = held ? String(held.code) : null;
-    if (!code) {
-      const query: CodeQuery = async (text, values) =>
-        (await tx.execute(bindPositional(text, values))).rows as Record<
-          string,
-          unknown
-        >[];
-
-      const candidates = askedCode ? [askedCode] : codeCandidates(name, email);
-      for (const candidate of candidates) {
-        const reason = await codeUnavailableReason(
-          query,
-          organizationId,
-          candidate,
-          partnerId,
-        );
-        if (!reason) {
-          code = candidate;
-          break;
-        }
-        if (askedCode) return refuse(reason, "CODE_TAKEN");
-      }
-      if (!code)
-        return refuse(
-          "No code named after them is free. Approve again with a code of your choice.",
-          "CODE_TAKEN",
-        );
-
-      // Etsy has no coupon API: the owner creates it there, then confirms
-      await tx.execute(
-        sql`INSERT INTO referral_code (organization_id, partner_id, code, etsy_coupon_pending)
-            VALUES (${organizationId}, ${partnerId}, ${code},
-                    ${application.etsy_shop != null})`,
-      );
-    }
+    const { code } = await ensurePartnerCode(tx, {
+      organizationId,
+      partnerId,
+      name,
+      email,
+      channel: programChannel(application),
+      code: requestedCode,
+    });
 
     await tx.execute(
       sql`UPDATE partner_application
@@ -564,19 +485,6 @@ export const approvePartnerApplication = async (
   if (createdRow) emitPartnerCreated(createdRow);
 
   return result;
-};
-
-/**
- * A statement written with positional parameters ($1, $2, ...), as codes.ts
- * shares them, bound as drizzle parameters
- */
-const bindPositional = (text: string, values: readonly unknown[]) => {
-  const parts = text.split(/\$(\d+)/);
-  let query = sql.raw(parts[0] ?? "");
-  for (let i = 1; i < parts.length; i += 2)
-    query = sql`${query}${values[Number(parts[i]) - 1]}${sql.raw(parts[i + 1] ?? "")}`;
-
-  return query;
 };
 
 /**

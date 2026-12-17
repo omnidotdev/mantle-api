@@ -30,6 +30,7 @@ import IssueCreditPlugin from "lib/graphql/plugins/issueCredit.plugin";
 import KeystoneFormMessagePlugin from "lib/graphql/plugins/keystoneFormMessage.plugin";
 import ListingTemplatesPlugin from "lib/graphql/plugins/listingTemplates.plugin";
 import PartnerApplicationsPlugin from "lib/graphql/plugins/partnerApplications.plugin";
+import PartnerDispatchPlugin from "lib/graphql/plugins/partnerDispatch.plugin";
 import PartnerLifecyclePlugin from "lib/graphql/plugins/partnerLifecycle.plugin";
 import PartnerOnboardingPlugin from "lib/graphql/plugins/partnerOnboarding.plugin";
 import PartnersPlugin from "lib/graphql/plugins/partners.plugin";
@@ -89,6 +90,7 @@ const graphilePreset: GraphileConfig.Preset = {
     PartnersPlugin,
     PartnerOnboardingPlugin,
     PartnerApplicationsPlugin,
+    PartnerDispatchPlugin,
     // Last, so it wraps every other mutation plugin: events are emitted only
     // after all of their side effects succeed, with the final row state
     EventEmissionPlugin,

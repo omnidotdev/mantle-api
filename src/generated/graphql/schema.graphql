@@ -1533,6 +1533,8 @@ type Partner implements Node {
   taxFormReceivedOn: Date
   taxFormUrl: String
   onboardingPartnerSignedOn: Date
+  welcomeSentOn: Date
+  dispatchHeldOn: Date
 
   """Reads a single `Company` that is related to this `Partner`."""
   company: Company
@@ -4825,6 +4827,9 @@ type PartnerProgram implements Node {
   lastImportAt: Datetime
   lastImportedOrderOn: Date
   lastDigestOn: Date
+  partnerSenderEmail: String
+  welcomeSubject: String
+  welcomeMessage: String
 
   """Reads and enables pagination through a set of `Partner`."""
   partnersByProgramId(
@@ -7072,6 +7077,9 @@ input PartnerProgramInput {
   terms: String
   createdAt: Datetime
   updatedAt: Datetime
+  partnerSenderEmail: String
+  welcomeSubject: String
+  welcomeMessage: String
 }
 
 """The output of our create `Payment` mutation."""
@@ -8418,6 +8426,9 @@ input PartnerProgramPatch {
   terms: String
   createdAt: Datetime
   updatedAt: Datetime
+  partnerSenderEmail: String
+  welcomeSubject: String
+  welcomeMessage: String
 }
 
 """The output of our update `Payment` mutation."""
@@ -10518,6 +10529,58 @@ type SendPartnerOnboardingPayload {
   partner: Partner
 }
 
+input SubmitPartnerApplicationInput {
+  """The workspace applied to; a workspace API key's own when omitted"""
+  organizationId: String
+
+  """The program applied to; the workspace's program when omitted"""
+  programId: UUID
+  name: String!
+  email: String!
+
+  """Where they post: profile or channel links (up to 10)"""
+  channels: [String!]
+
+  """Their audience as they describe it, e.g. 12k on Instagram"""
+  audienceSize: String
+
+  """Why they want to join"""
+  message: String
+
+  """Where the application came from, e.g. matterforge.io"""
+  source: String
+}
+
+type SubmitPartnerApplicationPayload {
+  """Always true; the application waits for review"""
+  received: Boolean!
+}
+
+input ApprovePartnerApplicationInput {
+  applicationId: UUID!
+
+  """The code to give them; one named after them when omitted"""
+  code: String
+}
+
+type ApprovePartnerApplicationPayload {
+  partnerApplication: PartnerApplication
+
+  """The partner added (or already in the program)"""
+  partner: Partner
+
+  """Their code"""
+  code: String!
+}
+
+input DeclinePartnerApplicationInput {
+  applicationId: UUID!
+}
+
+type DeclinePartnerApplicationPayload {
+  partnerApplication: PartnerApplication
+}
+
 """The root query type which gives access points into the data universe."""
 type Query implements Node {
   """
@@ -12132,6 +12195,12 @@ type Query implements Node {
   has synced since. Any member of the workspace.
   """
   partnerImportStatus(organizationId: String!): PartnerImportStatus!
+
+  """
+  Mantle's welcome email, used by a program with none of its own, and
+  the blanks a program's welcome may hold
+  """
+  defaultPartnerWelcome: PartnerWelcomeTemplate!
 }
 
 """
@@ -12968,56 +13037,84 @@ type Mutation {
     """
     input: DeclinePartnerApplicationInput!
   ): DeclinePartnerApplicationPayload
+
+  """
+  Dispatch a partner: give them a code named after them when they
+  have none, send their Signet onboarding (agreement and W-9, which
+  you then countersign) and their welcome email (code and link) from
+  the program's partner sender. On an Etsy program a new code must be
+  created in Etsy first: the dispatch is held, sending nothing, until
+  confirmEtsyCoupon. Owners and admins, signed in, with Partners on.
+  """
+  dispatchPartner(
+    """
+    The exclusive input argument for this mutation. An object type, make sure to see documentation for this object’s fields.
+    """
+    input: DispatchPartnerInput!
+  ): DispatchPartnerPayload
+
+  """
+  Confirm a code's Etsy coupon exists in Etsy, and optionally send its
+  partner's held dispatch. Owners and admins, with Partners on.
+  """
+  confirmEtsyCoupon(
+    """
+    The exclusive input argument for this mutation. An object type, make sure to see documentation for this object’s fields.
+    """
+    input: ConfirmEtsyCouponInput!
+  ): ConfirmEtsyCouponPayload
 }
 
-input SubmitPartnerApplicationInput {
-  """The workspace applied to; a workspace API key's own when omitted"""
-  organizationId: String
-
-  """The program applied to; the workspace's program when omitted"""
-  programId: UUID
-  name: String!
-  email: String!
-
-  """Where they post: profile or channel links (up to 10)"""
-  channels: [String!]
-
-  """Their audience as they describe it, e.g. 12k on Instagram"""
-  audienceSize: String
-
-  """Why they want to join"""
-  message: String
-
-  """Where the application came from, e.g. matterforge.io"""
-  source: String
-}
-
-type SubmitPartnerApplicationPayload {
-  """Always true; the application waits for review"""
-  received: Boolean!
-}
-
-input ApprovePartnerApplicationInput {
-  applicationId: UUID!
-
-  """The code to give them; one named after them when omitted"""
-  code: String
-}
-
-type ApprovePartnerApplicationPayload {
-  partnerApplication: PartnerApplication
-
-  """The partner added (or already in the program)"""
-  partner: Partner
+type PartnerDispatch {
+  """sent, or held until their Etsy code is confirmed live"""
+  status: String!
 
   """Their code"""
   code: String!
+
+  """The welcome email went out in this request"""
+  welcomeSent: Boolean!
+
+  """The Signet onboarding went out in this request"""
+  onboardingSent: Boolean!
 }
 
-input DeclinePartnerApplicationInput {
-  applicationId: UUID!
+input DispatchPartnerInput {
+  partnerId: UUID!
+
+  """
+  The code to give them when they have none; one named after them when omitted
+  """
+  code: String
 }
 
-type DeclinePartnerApplicationPayload {
-  partnerApplication: PartnerApplication
+type DispatchPartnerPayload {
+  partner: Partner
+  dispatch: PartnerDispatch
+}
+
+input ConfirmEtsyCouponInput {
+  referralCodeId: UUID!
+
+  """
+  Also send the partner's held dispatch (welcome and onboarding), if
+  one is waiting on this code
+  """
+  dispatch: Boolean
+}
+
+type ConfirmEtsyCouponPayload {
+  referralCode: ReferralCode
+  partner: Partner
+
+  """The held dispatch sent with it; null when none was sent"""
+  dispatch: PartnerDispatch
+}
+
+type PartnerWelcomeTemplate {
+  subject: String!
+  message: String!
+
+  """The blanks a welcome may hold, e.g. [NAME], [CODE], [LINK]"""
+  blanks: [String!]!
 }

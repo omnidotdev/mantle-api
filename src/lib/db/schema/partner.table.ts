@@ -72,6 +72,17 @@ export const partnerTable = pgTable(
      * signed; cleared when Signet voids an unsigned request
      */
     onboardingDocumentId: text("onboarding_document_id"),
+    /**
+     * The day their welcome email (their code and link, from the program's
+     * partner sender) was sent by dispatchPartner. Sent once
+     */
+    welcomeSentOn: date("welcome_sent_on", { mode: "string" }),
+    /**
+     * The day the owner dispatched them while their Etsy code was not live
+     * yet: nothing is sent until the owner confirms the coupon exists in Etsy
+     * and sends the held dispatch. Cleared once sent
+     */
+    dispatchHeldOn: date("dispatch_held_on", { mode: "string" }),
     /** The day the onboarding request was sent, cleared with its document */
     onboardingSentOn: date("onboarding_sent_on", { mode: "string" }),
     /**
