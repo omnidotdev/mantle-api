@@ -20,7 +20,7 @@ import type { Rule } from "./dispatch";
 type Db = typeof dbPool;
 
 /** The tag that marks a contact as a partner prospect */
-export const PROSPECT_TAG = "partner prospect";
+const PROSPECT_TAG = "partner prospect";
 
 const PROSPECT_VIEW_NAME = "Partner prospects";
 
