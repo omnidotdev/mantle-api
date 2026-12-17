@@ -241,7 +241,7 @@ describe("dispatchPartner", () => {
     );
     expect(welcome!.text).toContain("Hi Audrey,");
     expect(welcome!.text).toContain(
-      "Your code AUDREY gets your people 10% off",
+      "Your code, AUDREY, gives your audience 10% off",
     );
     expect(welcome!.text).toContain("you earn 10% of every order");
     expect(welcome!.text).toContain(
