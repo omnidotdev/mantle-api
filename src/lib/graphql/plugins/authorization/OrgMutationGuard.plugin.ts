@@ -35,6 +35,7 @@ export const TABLE_OWNERSHIP: Record<string, Ownership> = {
   partner_program: { kind: "org" },
   payout: { kind: "org" },
   person: { kind: "org" },
+  person_activity: { kind: "org" },
   product: { kind: "org" },
   product_variant: { kind: "org" },
   quote: { kind: "org" },

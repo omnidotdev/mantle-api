@@ -1,57 +1,55 @@
-import { createHmac, timingSafeEqual } from "node:crypto";
-
 import { sql } from "drizzle-orm";
 import { Elysia, t } from "elysia";
 
 import { HERALD_EVENTS_WEBHOOK_SECRET } from "lib/config/env.config";
 import { dbPool } from "lib/db/db";
+import {
+  addKeystonePerson,
+  withdrawConsentByEmail,
+} from "lib/people/keystonePeople";
+import {
+  eventTime,
+  nonEmptyString,
+  readVortexEvent,
+} from "lib/vortex/signedEvent";
 
-/** Constant-time check of a hex HMAC-SHA256 signature over the raw body */
-const verifySignature = (
-  rawBody: string,
-  signature: string,
-  secret: string,
-): boolean => {
-  try {
-    const expected = createHmac("sha256", secret).update(rawBody).digest("hex");
-    const a = Buffer.from(signature, "hex");
-    const b = Buffer.from(expected, "hex");
-    return a.length === b.length && timingSafeEqual(a, b);
-  } catch {
-    return false;
-  }
-};
-
-/** A CloudEvent as Vortex delivers it in envelope mode */
-interface HeraldEvent {
-  type?: unknown;
-  data?: Record<string, unknown>;
-}
-
-const nonEmptyString = (value: unknown): value is string =>
-  typeof value === "string" && value.length > 0;
+import type { resolveLimits } from "lib/entitlements";
 
 /**
  * Withdraw the email consent of the person a Mantle-backed Herald audience
- * mailed. Matches on the workspace and the person id together, so an event can
- * only touch the workspace it names. Returns whether consent changed (false
- * when already withdrawn or the person is gone)
+ * mailed, recording the unsubscribe's time as the last consent change (so an
+ * older sign-up never grants it again). Matches on the workspace and the
+ * person id together, so an event can only touch the workspace it names.
+ * Returns whether consent changed (false when already withdrawn or the person
+ * is gone)
  */
 const withdrawEmailConsent = async (
   db: typeof dbPool,
   organizationId: string,
   personId: string,
+  at: string,
 ): Promise<boolean> => {
   const result = await db.execute(
-    sql`UPDATE person
-           SET email_consent = false, updated_at = now()
-         WHERE organization_id = ${organizationId}
-           AND id::text = ${personId}
-           AND email_consent
-     RETURNING id`,
+    sql`WITH target AS (
+          SELECT id, email_consent AS had_consent
+            FROM person
+           WHERE organization_id = ${organizationId}
+             AND id::text = ${personId}
+           FOR UPDATE
+        )
+        UPDATE person
+           SET email_consent = false,
+               email_consent_changed_at = greatest(coalesce(person.email_consent_changed_at, ${at}::timestamptz), ${at}::timestamptz),
+               updated_at = case when target.had_consent then now() else person.updated_at end
+          FROM target
+         WHERE person.id = target.id
+     RETURNING target.had_consent`,
   );
-  return result.rows.length > 0;
+  return result.rows.some((row) => row.had_consent === true);
 };
+
+/** The Herald sign-up integration of a workspace's Keystone newsletter */
+const KEYSTONE_INTEGRATION = "keystone";
 
 interface HeraldOptOutWebhookDeps {
   /** Database client, defaults to the production pool */
@@ -62,6 +60,8 @@ interface HeraldOptOutWebhookDeps {
    * closed)
    */
   webhookSecret?: string;
+  /** The workspace's plan limits, defaults to the billing lookup */
+  limitsFor?: typeof resolveLimits;
 }
 
 /**
@@ -69,76 +69,162 @@ interface HeraldOptOutWebhookDeps {
  * Vortex as HMAC-signed CloudEvents (envelope mode, `x-vortex-signature`, hex
  * HMAC-SHA256 of the raw body).
  *
- * Handles `herald.contact.unsubscribed` from a Mantle-backed audience
- * (`audienceSource: "mantle"`): the person (`externalId`) in the workspace
- * (`organizationId`) stops consenting to email, so every Mantle-backed audience
- * leaves them out from then on. Opt-outs from Herald's own audiences are not
- * Mantle people and are acked without effect, as is every other event.
+ * - `herald.contact.unsubscribed` from a Mantle-backed audience
+ *   (`audienceSource: "mantle"`): the person (`externalId`) in the workspace
+ *   (`organizationId`) stops consenting to email, so every Mantle-backed
+ *   audience leaves them out from then on
+ * - `herald.contact.unsubscribed` from the workspace's Keystone newsletter
+ *   (`signupIntegration: "keystone"`): the workspace's contacts with that
+ *   address stop consenting to email, as Herald now suppresses it for the
+ *   whole workspace
+ * - `herald.contact.removed` from the workspace's Keystone newsletter (the
+ *   workspace took the subscriber off the list in Keystone or Herald, or
+ *   deleted the list): the workspace's contacts with that address stop
+ *   consenting to email, since Herald (the source of truth for subscriptions)
+ *   no longer mails that contact. Timed by `removedAt`, and only for a contact
+ *   whose consent last changed before it: unlike an unsubscribe, a removal is
+ *   one contact off one list, so a removal delivered after the person signed
+ *   up again and confirmed never takes that newer consent back. A subscriber
+ *   removed while still `pending` never had consent, so nothing changes
+ * - `herald.contact.created` for a Keystone newsletter subscriber
+ *   (`signupIntegration: "keystone"`) who confirmed by email
+ *   (`consentMethod: "double_opt_in"` with `confirmedAt`): added to the
+ *   workspace's contacts with email consent, when the workspace turned that on
+ *   and no later consent change was recorded (see addKeystonePerson). Herald
+ *   owns subscriptions and consent; Mantle mirrors them
  *
- * Nothing is announced back to Herald, so an opt-out cannot loop. Herald keeps
- * its own suppression for the address regardless.
+ * Every opt-out and applied removal records its time as the contact's last
+ * consent change, so a delayed or replayed sign-up never grants consent back. A
+ * Keystone newsletter opt-out or removal also records that subscriber's
+ * sign-up as handled, so a sign-up delivered after it never adds a new contact
+ * with consent either. Opt-outs and removals apply whether or not the
+ * workspace turned on newsletter subscribers: they only ever withdraw.
+ *
+ * Every other event, and opt-outs from Herald's own audiences, are acked
+ * without effect. Nothing is announced back to Herald, so an opt-out cannot
+ * loop. Herald keeps its own suppression for the address regardless.
  *
  * No secret is a 503, a missing or bad signature a 401, an unreadable body a
- * 400, and a failed update a 500 so Vortex retries it (the update is
+ * 400, and a failed write a 500 so Vortex retries it (every write is
  * idempotent). Never logs the event body, which carries an email address
  */
 export const createHeraldOptOutWebhook = ({
   db = dbPool,
   webhookSecret = HERALD_EVENTS_WEBHOOK_SECRET,
+  limitsFor,
 }: HeraldOptOutWebhookDeps = {}) =>
   new Elysia({ name: "herald-opt-out-webhook" }).post(
     "/webhooks/herald-events",
     async ({ request, headers, set }) => {
-      const rawBody = await request.text();
-      const signature = headers["x-vortex-signature"];
-
-      if (!webhookSecret) {
-        console.warn(
-          "HERALD_EVENTS_WEBHOOK_SECRET not set, rejecting unverifiable Herald event",
-        );
-        set.status = 503;
-        return { error: "Webhook secret not configured" };
-      }
-      if (!signature) {
-        set.status = 401;
-        return { error: "Missing signature" };
-      }
-      if (!verifySignature(rawBody, signature, webhookSecret)) {
-        set.status = 401;
-        return { error: "Invalid signature" };
+      const read = readVortexEvent(
+        await request.text(),
+        headers["x-vortex-signature"],
+        webhookSecret,
+        "HERALD_EVENTS_WEBHOOK_SECRET",
+      );
+      if (!read.ok) {
+        set.status = read.status;
+        return { error: read.error };
       }
 
-      let event: HeraldEvent;
-      try {
-        event = JSON.parse(rawBody);
-      } catch {
-        set.status = 400;
-        return { error: "Invalid JSON" };
-      }
-
+      const { event } = read;
       const data = event.data ?? {};
-      if (
-        event.type !== "herald.contact.unsubscribed" ||
-        data.audienceSource !== "mantle" ||
-        !nonEmptyString(data.organizationId) ||
-        !nonEmptyString(data.externalId)
-      ) {
-        return { received: true };
-      }
+      const { organizationId } = data;
+      if (!nonEmptyString(organizationId)) return { received: true };
+
+      const fromKeystone = data.signupIntegration === KEYSTONE_INTEGRATION;
 
       try {
-        const withdrawn = await withdrawEmailConsent(
-          db,
-          data.organizationId,
-          data.externalId,
-        );
-        // biome-ignore lint/suspicious/noConsole: webhook observability
-        console.log(
-          `[Herald events] unsubscribe for person ${data.externalId}: ${withdrawn ? "consent withdrawn" : "no change"}`,
-        );
+        if (
+          event.type === "herald.contact.unsubscribed" &&
+          data.audienceSource === "mantle" &&
+          nonEmptyString(data.externalId)
+        ) {
+          const withdrawn = await withdrawEmailConsent(
+            db,
+            organizationId,
+            data.externalId,
+            eventTime(event.time),
+          );
+          // biome-ignore lint/suspicious/noConsole: webhook observability
+          console.log(
+            `[Herald events] unsubscribe for person ${data.externalId}: ${withdrawn ? "consent withdrawn" : "no change"}`,
+          );
+        } else if (
+          (event.type === "herald.contact.unsubscribed" ||
+            event.type === "herald.contact.removed") &&
+          fromKeystone &&
+          nonEmptyString(data.address)
+        ) {
+          const removal = event.type === "herald.contact.removed";
+          // a removal is timed by when Herald removed the contact, not when
+          // Vortex delivered it
+          const at =
+            removal &&
+            nonEmptyString(data.removedAt) &&
+            !Number.isNaN(Date.parse(data.removedAt))
+              ? data.removedAt
+              : event.time;
+          // a subscriber removed before confirming never had consent to take
+          // back (and their sign-up is never announced)
+          const withdrawn =
+            removal && data.status === "pending"
+              ? 0
+              : await withdrawConsentByEmail(
+                  organizationId,
+                  data.address,
+                  eventTime(at),
+                  db,
+                  {
+                    // a sign-up for this contact delivered after this event is
+                    // already handled, so it never adds them with consent
+                    receiptKey: nonEmptyString(data.contactId)
+                      ? `herald.contact:${data.contactId}`
+                      : undefined,
+                    // an unsubscribe suppresses the address for the whole
+                    // workspace, so it always applies; a removal only when it
+                    // is newer than the last consent change
+                    onlyIfNewer: removal,
+                  },
+                );
+          // biome-ignore lint/suspicious/noConsole: webhook observability
+          console.log(
+            `[Herald events] Keystone newsletter ${removal ? "removal" : "unsubscribe"} in ${organizationId}: ${withdrawn} contact(s) changed`,
+          );
+        } else if (
+          event.type === "herald.contact.created" &&
+          fromKeystone &&
+          nonEmptyString(data.address) &&
+          nonEmptyString(data.contactId)
+        ) {
+          const { address } = data;
+          const outcome = await addKeystonePerson(
+            {
+              organizationId,
+              kind: "newsletter",
+              eventKey: `herald.contact:${data.contactId}`,
+              sourceId: data.contactId,
+              occurredAt: eventTime(data.confirmedAt ?? event.time),
+              // consent only for a confirmed double opt-in (Herald owns it)
+              confirmedAt:
+                data.consentMethod === "double_opt_in" &&
+                nonEmptyString(data.confirmedAt) &&
+                !Number.isNaN(Date.parse(data.confirmedAt))
+                  ? new Date(data.confirmedAt).toISOString()
+                  : undefined,
+              sender: async () => ({ email: address }),
+            },
+            db,
+            limitsFor ? { limitsFor } : {},
+          );
+          // biome-ignore lint/suspicious/noConsole: webhook observability
+          console.log(
+            `[Herald events] Keystone newsletter subscriber in ${organizationId}: ${outcome}`,
+          );
+        }
       } catch (err) {
         console.error(
-          "[Herald events] failed to withdraw email consent:",
+          "[Herald events] failed to apply event:",
           err instanceof Error ? err.message : "unknown error",
         );
         set.status = 500;

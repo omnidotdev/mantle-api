@@ -18,6 +18,7 @@ import ChannelOrdersPlugin from "lib/graphql/plugins/channelOrders.plugin";
 import ConvertQuoteToInvoicePlugin from "lib/graphql/plugins/convertQuoteToInvoice.plugin";
 import CustomFieldsPlugin from "lib/graphql/plugins/customFields.plugin";
 import EmailCampaignsPlugin from "lib/graphql/plugins/emailCampaigns.plugin";
+import EmailConsentStampPlugin from "lib/graphql/plugins/emailConsentStamp.plugin";
 import { EventEmissionPlugin } from "lib/graphql/plugins/events";
 import GenerateDocumentNumberPlugin from "lib/graphql/plugins/generateDocumentNumber.plugin";
 import HeraldEmailActivityPlugin from "lib/graphql/plugins/heraldEmailActivity.plugin";
@@ -26,6 +27,7 @@ import HideInternalDataPlugin from "lib/graphql/plugins/hideInternalData.plugin"
 import InventoryAdjustmentPlugin from "lib/graphql/plugins/inventoryAdjustment.plugin";
 import InvoicePdfPlugin from "lib/graphql/plugins/invoicePdf.plugin";
 import IssueCreditPlugin from "lib/graphql/plugins/issueCredit.plugin";
+import KeystoneFormMessagePlugin from "lib/graphql/plugins/keystoneFormMessage.plugin";
 import ListingTemplatesPlugin from "lib/graphql/plugins/listingTemplates.plugin";
 import PartnerLifecyclePlugin from "lib/graphql/plugins/partnerLifecycle.plugin";
 import PartnerOnboardingPlugin from "lib/graphql/plugins/partnerOnboarding.plugin";
@@ -64,8 +66,10 @@ const graphilePreset: GraphileConfig.Preset = {
     PartnerLifecyclePlugin,
     ValidatePaymentLinkPlugin,
     CustomFieldsPlugin,
+    EmailConsentStampPlugin,
     EmailCampaignsPlugin,
     HeraldEmailActivityPlugin,
+    KeystoneFormMessagePlugin,
     HeraldOutreachPlugin,
     ApiKeysPlugin,
     GenerateDocumentNumberPlugin,

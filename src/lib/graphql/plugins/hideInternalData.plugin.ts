@@ -54,6 +54,14 @@ import { jsonPgSmartTags } from "postgraphile/utils";
  * ledger (lib/partners/store) is their only writer, through the Partners
  * mutations
  *
+ * Person activities (where a contact came from, e.g. a Keystone site form)
+ * are read-only (`-insert -update -delete`): Mantle's event webhooks are their
+ * only writer, and they go with their contact. The receipts those webhooks
+ * recognize a redelivered event by (`event_receipt`) are hidden (`-*`). When a
+ * person's email consent last changed (`email_consent_changed_at`) and the
+ * count of people from Keystone a plan limit kept out
+ * (`people_from_keystone_skipped*`) are read-only: the server stamps them
+ *
  * Channel orders and their lines are read-only (`-insert -update -delete`):
  * the order sync (lib/channels/orders) and markOrderShipped are the only
  * writes. An order's link to its channel connection is hidden (`-*`), so a
@@ -116,6 +124,7 @@ const WORKSPACE_TABLES = [
   "partner_program",
   "payout",
   "person",
+  "person_activity",
   "product",
   "product_variant",
   "quote",
@@ -130,6 +139,7 @@ const HideInternalDataPlugin = jsonPgSmartTags(
     config: {
       class: {
         usage_event: { tags: HIDDEN },
+        event_receipt: { tags: HIDDEN },
         entitlement_snapshot: { tags: HIDDEN },
         credit_transaction: { tags: APPEND_ONLY },
         api_key: { tags: READ_ONLY },
@@ -138,6 +148,7 @@ const HideInternalDataPlugin = jsonPgSmartTags(
         conversion: { tags: READ_ONLY },
         commission: { tags: READ_ONLY },
         payout: { tags: READ_ONLY },
+        person_activity: { tags: READ_ONLY },
         email_campaign: { tags: CAMPAIGN_HISTORY },
         email_recipient: { tags: RECIPIENT_HISTORY },
       },
@@ -153,6 +164,13 @@ const HideInternalDataPlugin = jsonPgSmartTags(
         "channel_order.shipping_address": { tags: UNSEARCHABLE },
         "channel_order.ship_claimed_at": { tags: HIDDEN },
         "organization_settings.enabled_modules": { tags: SERVER_ONLY },
+        "person.email_consent_changed_at": { tags: SERVER_ONLY },
+        "organization_settings.people_from_keystone_skipped": {
+          tags: SERVER_ONLY,
+        },
+        "organization_settings.people_from_keystone_skipped_at": {
+          tags: SERVER_ONLY,
+        },
         "custom_field.entity": { tags: CREATE_ONLY },
         "custom_field.type": { tags: CREATE_ONLY },
         "inventory_adjustment.product_id": { tags: CREATE_ONLY },

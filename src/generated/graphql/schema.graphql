@@ -1895,6 +1895,7 @@ type Person implements Node {
   emailConsent: Boolean!
   customFields: JSON!
   referredById: UUID
+  emailConsentChangedAt: Datetime
 
   """Reads a single `Person` that is related to this `Person`."""
   referredBy: Person
@@ -2068,6 +2069,40 @@ type Person implements Node {
     """The method to use when ordering `Partner`."""
     orderBy: [PartnerOrderBy!] = [PRIMARY_KEY_ASC]
   ): PartnerConnection!
+
+  """Reads and enables pagination through a set of `PersonActivity`."""
+  personActivities(
+    """Only read the first `n` values of the set."""
+    first: Int
+
+    """Only read the last `n` values of the set."""
+    last: Int
+
+    """
+    Skip the first `n` values from our `after` cursor, an alternative to cursor
+    based pagination. May not be used with `last`.
+    """
+    offset: Int
+
+    """Read all values in the set before (above) this cursor."""
+    before: Cursor
+
+    """Read all values in the set after (below) this cursor."""
+    after: Cursor
+
+    """
+    A condition to be used in determining which values should be returned by the collection.
+    """
+    condition: PersonActivityCondition
+
+    """
+    A filter to be used in determining which values should be returned by the collection.
+    """
+    filter: PersonActivityFilter
+
+    """The method to use when ordering `PersonActivity`."""
+    orderBy: [PersonActivityOrderBy!] = [PRIMARY_KEY_ASC]
+  ): PersonActivityConnection!
 }
 
 """
@@ -2478,6 +2513,12 @@ input PersonFilter {
 
   """Some related `partners` exist."""
   partnersExist: Boolean
+
+  """Filter by the object’s `personActivities` relation."""
+  personActivities: PersonToManyPersonActivityFilter
+
+  """Some related `personActivities` exist."""
+  personActivitiesExist: Boolean
 
   """Filter by the object’s `referredBy` relation."""
   referredBy: PersonFilter
@@ -3270,6 +3311,55 @@ input PartnerToManyPayoutFilter {
 }
 
 """
+A filter to be used against many `PersonActivity` object types. All fields are combined with a logical ‘and.’
+"""
+input PersonToManyPersonActivityFilter {
+  """
+  Every related `PersonActivity` matches the filter criteria. All fields are combined with a logical ‘and.’
+  """
+  every: PersonActivityFilter
+
+  """
+  Some related `PersonActivity` matches the filter criteria. All fields are combined with a logical ‘and.’
+  """
+  some: PersonActivityFilter
+
+  """
+  No related `PersonActivity` matches the filter criteria. All fields are combined with a logical ‘and.’
+  """
+  none: PersonActivityFilter
+}
+
+"""
+A filter to be used against `PersonActivity` object types. All fields are combined with a logical ‘and.’
+"""
+input PersonActivityFilter {
+  """Filter by the object’s `rowId` field."""
+  rowId: UUIDFilter
+
+  """Filter by the object’s `organizationId` field."""
+  organizationId: StringFilter
+
+  """Filter by the object’s `personId` field."""
+  personId: UUIDFilter
+
+  """Filter by the object’s `occurredAt` field."""
+  occurredAt: DatetimeFilter
+
+  """Filter by the object’s `person` relation."""
+  person: PersonFilter
+
+  """Checks for all expressions in this list."""
+  and: [PersonActivityFilter!]
+
+  """Checks for any expressions in this list."""
+  or: [PersonActivityFilter!]
+
+  """Negates the expression."""
+  not: PersonActivityFilter
+}
+
+"""
 A filter to be used against many `Quote` object types. All fields are combined with a logical ‘and.’
 """
 input CompanyToManyQuoteFilter {
@@ -3813,6 +3903,84 @@ enum PartnerOrderBy {
   COMPANY_ID_DESC
   ONBOARDING_DOCUMENT_ID_ASC
   ONBOARDING_DOCUMENT_ID_DESC
+}
+
+"""A connection to a list of `PersonActivity` values."""
+type PersonActivityConnection {
+  """A list of `PersonActivity` objects."""
+  nodes: [PersonActivity]!
+
+  """
+  A list of edges which contains the `PersonActivity` and cursor to aid in pagination.
+  """
+  edges: [PersonActivityEdge]!
+
+  """Information to aid in pagination."""
+  pageInfo: PageInfo!
+
+  """The count of *all* `PersonActivity` you could get from the connection."""
+  totalCount: Int!
+}
+
+type PersonActivity implements Node {
+  """
+  A globally unique identifier. Can be used in various places throughout the system to identify this single value.
+  """
+  id: ID!
+  rowId: UUID!
+  organizationId: String!
+  personId: UUID!
+  source: String!
+  sourceId: String!
+  siteId: String
+  formName: String
+  occurredAt: Datetime!
+  createdAt: Datetime
+
+  """Reads a single `Person` that is related to this `PersonActivity`."""
+  person: Person
+}
+
+"""A `PersonActivity` edge in the connection."""
+type PersonActivityEdge {
+  """A cursor for use in pagination."""
+  cursor: Cursor
+
+  """The `PersonActivity` at the end of the edge."""
+  node: PersonActivity
+}
+
+"""
+A condition to be used against `PersonActivity` object types. All fields are
+tested for equality and combined with a logical ‘and.’
+"""
+input PersonActivityCondition {
+  """Checks for equality with the object’s `rowId` field."""
+  rowId: UUID
+
+  """Checks for equality with the object’s `organizationId` field."""
+  organizationId: String
+
+  """Checks for equality with the object’s `personId` field."""
+  personId: UUID
+
+  """Checks for equality with the object’s `occurredAt` field."""
+  occurredAt: Datetime
+}
+
+"""Methods to use when ordering `PersonActivity`."""
+enum PersonActivityOrderBy {
+  NATURAL
+  PRIMARY_KEY_ASC
+  PRIMARY_KEY_DESC
+  ROW_ID_ASC
+  ROW_ID_DESC
+  ORGANIZATION_ID_ASC
+  ORGANIZATION_ID_DESC
+  PERSON_ID_ASC
+  PERSON_ID_DESC
+  OCCURRED_AT_ASC
+  OCCURRED_AT_DESC
 }
 
 """A `CompanyMember` edge in the connection."""
@@ -5069,6 +5237,10 @@ type OrganizationSetting implements Node {
   registrationState: String
   hiddenFields: JSON!
   enabledModules: [String]!
+  peopleFromKeystoneForms: Boolean!
+  peopleFromKeystoneNewsletter: Boolean!
+  peopleFromKeystoneSkipped: Int!
+  peopleFromKeystoneSkippedAt: Datetime
 }
 
 type SavedView implements Node {
@@ -6527,6 +6699,8 @@ input OrganizationSettingInput {
   logoUrl: String
   registrationState: String
   hiddenFields: JSON
+  peopleFromKeystoneForms: Boolean
+  peopleFromKeystoneNewsletter: Boolean
 }
 
 """The output of our create `Partner` mutation."""
@@ -7863,6 +8037,8 @@ input OrganizationSettingPatch {
   logoUrl: String
   registrationState: String
   hiddenFields: JSON
+  peopleFromKeystoneForms: Boolean
+  peopleFromKeystoneNewsletter: Boolean
 }
 
 """The output of our update `Partner` mutation."""
@@ -9503,6 +9679,16 @@ type HeraldEmailActivity {
   hasMore: Boolean!
 }
 
+"""A Keystone site form message, read live from the site's inbox"""
+type KeystoneFormMessage {
+  """found, deleted (removed from the site's inbox), or unavailable"""
+  status: String!
+  siteName: String
+  formName: String
+  submittedAt: Datetime
+  message: String
+}
+
 type StartHeraldEmailPayload {
   """The Herald audience that reads the view's contacts"""
   audienceId: String!
@@ -10086,6 +10272,9 @@ type Query implements Node {
   """Get a single `Person`."""
   person(rowId: UUID!): Person
 
+  """Get a single `PersonActivity`."""
+  personActivity(rowId: UUID!): PersonActivity
+
   """Get a single `PersonExternalLink`."""
   personExternalLink(rowId: UUID!): PersonExternalLink
 
@@ -10295,6 +10484,14 @@ type Query implements Node {
     """The globally unique `ID` to be used in selecting a single `Person`."""
     id: ID!
   ): Person
+
+  """Reads a single `PersonActivity` using its globally unique `ID`."""
+  personActivityById(
+    """
+    The globally unique `ID` to be used in selecting a single `PersonActivity`.
+    """
+    id: ID!
+  ): PersonActivity
 
   """Reads a single `PersonExternalLink` using its globally unique `ID`."""
   personExternalLinkById(
@@ -11178,6 +11375,40 @@ type Query implements Node {
     orderBy: [PersonOrderBy!] = [PRIMARY_KEY_ASC]
   ): PersonConnection
 
+  """Reads and enables pagination through a set of `PersonActivity`."""
+  personActivities(
+    """Only read the first `n` values of the set."""
+    first: Int
+
+    """Only read the last `n` values of the set."""
+    last: Int
+
+    """
+    Skip the first `n` values from our `after` cursor, an alternative to cursor
+    based pagination. May not be used with `last`.
+    """
+    offset: Int
+
+    """Read all values in the set before (above) this cursor."""
+    before: Cursor
+
+    """Read all values in the set after (below) this cursor."""
+    after: Cursor
+
+    """
+    A condition to be used in determining which values should be returned by the collection.
+    """
+    condition: PersonActivityCondition
+
+    """
+    A filter to be used in determining which values should be returned by the collection.
+    """
+    filter: PersonActivityFilter
+
+    """The method to use when ordering `PersonActivity`."""
+    orderBy: [PersonActivityOrderBy!] = [PRIMARY_KEY_ASC]
+  ): PersonActivityConnection
+
   """Reads and enables pagination through a set of `PersonExternalLink`."""
   personExternalLinks(
     """Only read the first `n` values of the set."""
@@ -11490,6 +11721,12 @@ type Query implements Node {
   contact or all of them, since a time. At most 500 per page
   """
   heraldEmailActivity(organizationId: String!, personId: UUID, since: Datetime, first: Int = 100, offset: Int = 0): HeraldEmailActivity!
+
+  """
+  The message behind one of a contact's Keystone form activities, read
+  live from Keystone
+  """
+  keystoneFormMessage(organizationId: String!, activityId: UUID!): KeystoneFormMessage!
 
   """
   Render an invoice as a self-contained HTML document suitable for
