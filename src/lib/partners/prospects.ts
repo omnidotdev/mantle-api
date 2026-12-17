@@ -1,0 +1,145 @@
+/**
+ * Partner prospects: contacts tagged `partner prospect`, invited by a Herald
+ * campaign the owner writes and sends in Herald like any other. Mantle only
+ * gets it ready: a "Partner prospects" contact view (that tag), its Herald
+ * audience, and a "Partner invite" template in Herald with the program's
+ * deal filled in. Nothing is ever sent from here
+ */
+
+import { sql } from "drizzle-orm";
+
+import { heraldCredentials } from "lib/emailCampaigns";
+import { ensureTemplate, outreachAudience } from "lib/herald/client";
+import { rateText } from "./dispatch";
+import { brandName, formatMoney, inviteEmail } from "./emails";
+import { PartnerLedgerError, toCents } from "./store";
+
+import type { dbPool } from "lib/db/db";
+import type { Rule } from "./dispatch";
+
+type Db = typeof dbPool;
+
+/** The tag that marks a contact as a partner prospect */
+const PROSPECT_TAG = "partner prospect";
+
+const PROSPECT_VIEW_NAME = "Partner prospects";
+
+const INVITE_TEMPLATE_NAME = "Partner invite";
+
+/** Herald's merge tag for each contact's first name */
+const FIRST_NAME_TAG = "{{firstName}}";
+
+const refuse = (message: string, code: string): never => {
+  throw new PartnerLedgerError(message, code);
+};
+
+const rowsOf = async (db: Db, query: ReturnType<typeof sql>) =>
+  (await db.execute(query)).rows as Record<string, unknown>[];
+
+export interface PreparedInvite {
+  /** The "Partner prospects" contact view */
+  savedViewId: string;
+  /** The Herald audience that reads it */
+  audienceId: string;
+  /** The "Partner invite" template in Herald */
+  templateId: string;
+  /** Whether the template was made just now (an existing one is kept as edited) */
+  templateCreated: boolean;
+}
+
+interface PrepareDeps {
+  ensureAudience?: typeof outreachAudience;
+  ensureInviteTemplate?: typeof ensureTemplate;
+}
+
+/**
+ * Get the workspace ready to invite its partner prospects from Herald: the
+ * contact view, its audience, and the invite template. The caller has
+ * checked the owner is an owner or admin with Partners on. Refused without a
+ * Herald connection or an active program. Sends nothing
+ */
+export const preparePartnerInvite = async (
+  db: Db,
+  input: { organizationId: string; senderName?: string | null },
+  {
+    ensureAudience = outreachAudience,
+    ensureInviteTemplate = ensureTemplate,
+  }: PrepareDeps = {},
+): Promise<PreparedInvite> => {
+  const { organizationId } = input;
+
+  const credentials = await heraldCredentials(db, organizationId);
+  if (!credentials)
+    return refuse(
+      "Connect Herald to invite partner prospects.",
+      "HERALD_NOT_CONNECTED",
+    );
+
+  const [program] = await rowsOf(
+    db,
+    sql`SELECT prog.name, prog.buyer_discount_percent, prog.minimum_payout,
+               prog.hold_days, prog.currency, s.company_name,
+               (SELECT jsonb_build_object('rate', r.rate, 'levels', r.levels)
+                  FROM commission_rule r
+                 WHERE r.program_id = prog.id AND r.partner_id IS NULL
+                 ORDER BY r.created_at LIMIT 1) AS rule
+          FROM partner_program prog
+          LEFT JOIN organization_settings s ON s.organization_id = prog.organization_id
+         WHERE prog.organization_id = ${organizationId} AND prog.status = 'active'
+         ORDER BY prog.created_at, prog.id LIMIT 1`,
+  );
+  if (!program)
+    return refuse(
+      "Start a partner program before inviting prospects.",
+      "NO_PROGRAM",
+    );
+
+  // The view of contacts tagged as prospects, made the first time
+  const [view] = await rowsOf(
+    db,
+    sql`INSERT INTO saved_view (organization_id, entity, name, filters)
+        VALUES (${organizationId}, 'person', ${PROSPECT_VIEW_NAME},
+                ${JSON.stringify({ tag: PROSPECT_TAG })}::jsonb)
+        ON CONFLICT (organization_id, entity, name)
+          DO UPDATE SET updated_at = saved_view.updated_at
+        RETURNING id`,
+  );
+  const savedViewId = String(view?.id);
+
+  const audience = await ensureAudience(credentials.apiKey, {
+    viewId: savedViewId,
+    name: PROSPECT_VIEW_NAME,
+  });
+
+  const brand =
+    (typeof program.company_name === "string" &&
+      brandName(program.company_name)) ||
+    String(program.name);
+  const email = inviteEmail({
+    "[NAME]": FIRST_NAME_TAG,
+    "[BRAND]": brand,
+    "[DISCOUNT]":
+      program.buyer_discount_percent == null
+        ? null
+        : `${Number(program.buyer_discount_percent)}%`,
+    "[RATE]": rateText(program.rule as Rule) ?? "a share",
+    "[MINIMUM]": formatMoney(
+      toCents(String(program.minimum_payout ?? "0")),
+      String(program.currency ?? "USD"),
+    ),
+    "[HOLD DAYS]":
+      program.hold_days == null ? null : String(Number(program.hold_days)),
+    "[SENDER]": input.senderName?.trim() || brand,
+  });
+  const template = await ensureInviteTemplate(credentials.apiKey, {
+    name: INVITE_TEMPLATE_NAME,
+    ...email,
+  });
+
+  return {
+    savedViewId,
+    audienceId: audience.id,
+    templateId: template.id,
+    templateCreated: template.created,
+  };
+};

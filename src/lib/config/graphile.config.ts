@@ -33,6 +33,7 @@ import PartnerApplicationsPlugin from "lib/graphql/plugins/partnerApplications.p
 import PartnerDispatchPlugin from "lib/graphql/plugins/partnerDispatch.plugin";
 import PartnerLifecyclePlugin from "lib/graphql/plugins/partnerLifecycle.plugin";
 import PartnerOnboardingPlugin from "lib/graphql/plugins/partnerOnboarding.plugin";
+import PartnerProspectsPlugin from "lib/graphql/plugins/partnerProspects.plugin";
 import PartnersPlugin from "lib/graphql/plugins/partners.plugin";
 import RecomputeInvoiceTotalsPlugin from "lib/graphql/plugins/recomputeInvoiceTotals.plugin";
 import RecordOverpaymentCreditPlugin from "lib/graphql/plugins/recordOverpaymentCredit.plugin";
@@ -91,6 +92,7 @@ const graphilePreset: GraphileConfig.Preset = {
     PartnerOnboardingPlugin,
     PartnerApplicationsPlugin,
     PartnerDispatchPlugin,
+    PartnerProspectsPlugin,
     // Last, so it wraps every other mutation plugin: events are emitted only
     // after all of their side effects succeed, with the final row state
     EventEmissionPlugin,

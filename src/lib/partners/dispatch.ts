@@ -109,10 +109,10 @@ const loadPartner = async (db: Db, organizationId: string, partnerId: string) =>
     )
   )[0];
 
-type Rule = { rate?: string | number | null; levels?: unknown } | null;
+export type Rule = { rate?: string | number | null; levels?: unknown } | null;
 
 /** A commission rule as the welcome states it, e.g. 10% or 10% and up */
-const rateText = (rule: Rule): string | null => {
+export const rateText = (rule: Rule): string | null => {
   if (!rule) return null;
   if (rule.rate !== null && rule.rate !== undefined)
     return `${Number((Number(rule.rate) * 100).toFixed(2))}%`;
