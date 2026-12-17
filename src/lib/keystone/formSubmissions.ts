@@ -3,13 +3,16 @@ import {
   KEYSTONE_FORM_SUBMISSIONS_SERVICE_KEY,
 } from "lib/config/env.config";
 
-/** A site form sender's recognized details, as Keystone answers them */
+/**
+ * A site form sender's recognized details, as Keystone answers them. Never the
+ * message: Keystone leaves it out of this read, and it is only ever read on
+ * its own to show it (see {@link createFormMessageReader})
+ */
 export interface FormSender {
   email?: string;
   name?: string;
   phone?: string;
   company?: string;
-  message?: string;
 }
 
 /** A site form submission, read from the site's inbox in Keystone */
@@ -128,7 +131,6 @@ export const createFormSubmissionReader =
           name: str(contact.name),
           phone: str(contact.phone),
           company: str(contact.company),
-          message: str(contact.message),
         },
       },
     };

@@ -13,7 +13,7 @@ const respond =
   };
 
 describe("reading a Keystone form submission", () => {
-  test("asks for the workspace's submission with the service key", async () => {
+  test("asks for the workspace's submission with the service key, keeping only the sender's details", async () => {
     const seen: Request[] = [];
     const read = createFormSubmissionReader({
       baseUrl: "http://keystone.test",
@@ -51,7 +51,6 @@ describe("reading a Keystone form submission", () => {
           name: undefined,
           phone: undefined,
           company: undefined,
-          message: "Hi",
         },
       },
     });
