@@ -99,6 +99,7 @@ export const recordVoided = async (
                agreement_text = NULL,
                agreement_sha256 = NULL,
                agreement_version = NULL,
+               agreement_terms_version = NULL,
                agreement_sent_at = NULL,
                tax_form_status = CASE WHEN tax_form_status = 'requested'
                  THEN 'missing' ELSE tax_form_status END,

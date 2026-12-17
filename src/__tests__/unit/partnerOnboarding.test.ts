@@ -1,11 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
-import {
-  agreementBlanks,
-  countersignLabel,
-  coverText,
-  fillPartnerAgreement,
-} from "lib/partners/onboarding";
+import { agreementBlanks, fillPartnerAgreement } from "lib/partners/agreement";
+import { countersignLabel, coverText } from "lib/partners/onboarding";
 import { onboardingSignUrl } from "lib/signet/links";
 
 /** The agreement Signet gets as the onboarding request's cover document */
@@ -49,8 +45,8 @@ describe("partner onboarding agreement", () => {
 
     expect(agreementBlanks(filled)).toEqual([
       "[CODE]",
-      "[PAYMENT METHOD]",
       "[10]",
+      "[PAYMENT METHOD]",
     ]);
   });
 

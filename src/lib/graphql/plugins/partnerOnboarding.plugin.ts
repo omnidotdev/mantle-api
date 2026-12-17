@@ -87,6 +87,33 @@ const sendPartnerOnboarding = EXPORTABLE(
   [],
 );
 
+/** A partner's agreement as onboarding would send it, and the blanks left */
+type AgreementDraft = { text: string; blanks: string[] } | null;
+
+const agreementDraft = EXPORTABLE(
+  () =>
+    async (partner: {
+      id: string;
+      organizationId: string;
+    }): Promise<AgreementDraft> => {
+      const { dbPool } = await import("lib/db/db");
+      const { agreementBlanks, fillPartnerAgreement, loadAgreementSource } =
+        await import("lib/partners/agreement");
+
+      const source = await loadAgreementSource(
+        dbPool,
+        partner.organizationId,
+        partner.id,
+      );
+      const terms = source?.terms?.trim();
+      if (!source || !terms) return null;
+
+      const text = fillPartnerAgreement(terms, source.facts);
+      return { text, blanks: agreementBlanks(text) };
+    },
+  [],
+);
+
 /**
  * Partners module: Send onboarding. Asks Signet (Omni e-signature) to send a
  * partner the program's agreement and a W-9 in one signing request, only
@@ -108,9 +135,9 @@ const PartnerOnboardingPlugin = makeExtendSchemaPlugin((build) => {
 			input SendPartnerOnboardingInput {
 				partnerId: UUID!
 				"""
-				The agreement as the partner page shows it, with the partner's
-				details (and any custom deal) filled in. The program's agreement,
-				filled in with the partner's details, when omitted
+				The agreement to send in place of the program's. Its blanks are
+				filled the same way. The program's agreement, filled in for the
+				partner (see Partner.agreementDraft), when omitted
 				"""
 				agreement: String
 			}
@@ -120,7 +147,28 @@ const PartnerOnboardingPlugin = makeExtendSchemaPlugin((build) => {
 				partner: Partner
 			}
 
+			type PartnerAgreementDraft {
+				"""
+				The program's agreement filled in for the partner from the
+				workspace settings, the program and the partner, exactly as Send
+				onboarding sends it (Signet's own signature lines replace the
+				signature blanks)
+				"""
+				text: String!
+				"""
+				Blanks with nothing to fill them, e.g. [STATE OF FORMATION]. Send
+				onboarding is refused while any are left
+				"""
+				blanks: [String!]!
+			}
+
 			extend type Partner {
+				"""
+				The program's agreement as this partner would get it now. Null when
+				the program has no agreement.
+				"""
+				agreementDraft: PartnerAgreementDraft
+
 				"""
 				Where the owner who sent onboarding countersigns the agreement in
 				Signet, while it waits for their countersignature. Null otherwise.
@@ -132,8 +180,9 @@ const PartnerOnboardingPlugin = makeExtendSchemaPlugin((build) => {
 				"""
 				Ask Signet to email a partner the program's agreement and a W-9 to
 				sign, in one signing request. Refused when the partner already
-				signed, has a request out, was removed or has no email, and when the
-				program has no agreement. Once they sign, the agreement is recorded
+				signed, has a request out, was removed or has no email, when the
+				program has no agreement, and while the agreement has a blank with
+				nothing to fill it. Once they sign, the agreement is recorded
 				as signed and the W-9 as on file. Owners and admins, with Partners
 				on.
 				"""
@@ -144,6 +193,18 @@ const PartnerOnboardingPlugin = makeExtendSchemaPlugin((build) => {
 		`,
     plans: {
       Partner: {
+        agreementDraft: EXPORTABLE(
+          (agreementDraft, lambda, object) =>
+            ($partner: { get: (key: string) => Step }) =>
+              lambda(
+                object({
+                  id: $partner.get("id"),
+                  organizationId: $partner.get("organization_id"),
+                }) as Step<{ id: string; organizationId: string }>,
+                agreementDraft,
+              ),
+          [agreementDraft, lambda, object],
+        ),
         onboardingSignUrl: EXPORTABLE(
           (SIGNET_APP_URL, lambda, object, onboardingSignUrl) =>
             ($partner: { get: (key: string) => Step }) =>

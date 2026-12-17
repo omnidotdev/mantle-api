@@ -21,6 +21,11 @@ import {
   sendSignetTemplate,
   signetConfig,
 } from "lib/signet/client";
+import {
+  agreementBlanks,
+  fillPartnerAgreement,
+  loadAgreementSource,
+} from "./agreement";
 import { brandName } from "./emails";
 import { PartnerLedgerError } from "./store";
 
@@ -47,16 +52,6 @@ const MAX_SIGNATURE_LABEL = 200;
 /** A send claimed this recently, without its document yet, is still in flight */
 const CLAIM_SECONDS = 120;
 
-/** The blanks a program's agreement holds until a partner's details fill them */
-const AGREEMENT_PLACEHOLDERS = [
-  "[PARTNER NAME]",
-  "[CODE]",
-  "[START DATE]",
-  "[PAYMENT METHOD]",
-  "[10]",
-  "[COMPANY NAME]",
-] as const;
-
 /**
  * A signature blank such as `**Jane Doe**: ______  Date: ______`. Signet ends
  * the cover with its own signature and date lines, for the partner and then
@@ -66,80 +61,6 @@ const SIGNATURE_BLANK = /^[^\n:]+:\s*_{3,}\s+Date:\s*_{3,}[ \t]*$/gim;
 
 /** Today as a UTC date (YYYY-MM-DD) */
 const today = () => new Date().toISOString().slice(0, 10);
-
-/** A date as the agreement states it, e.g. October 1, 2026 */
-const formatAgreementDate = (isoDate: string) =>
-  new Intl.DateTimeFormat("en-US", {
-    month: "long",
-    day: "numeric",
-    year: "numeric",
-    timeZone: "UTC",
-  }).format(new Date(`${isoDate}T00:00:00Z`));
-
-/**
- * A payment method as it reads mid-sentence ("paid by bank transfer (ACH)"):
- * the first letter lowercased when the value is in sentence case. A name
- * with capitals of its own (PayPal, Cash App), an acronym (ACH), or a payment
- * brand (Zelle, Venmo) is kept as written
- */
-const PAYMENT_BRANDS = new Set([
-  "zelle",
-  "venmo",
-  "wise",
-  "payoneer",
-  "stripe",
-  "remitly",
-]);
-
-export const paymentMethodMidSentence = (method: string): string => {
-  const [first, ...rest] = method.trim().split(/\s+/);
-  if (!first || !/^[A-Z][a-z]+\W*$/.test(first)) return method.trim();
-  if (PAYMENT_BRANDS.has(first.replace(/\W+$/, "").toLowerCase()))
-    return method.trim();
-  if (rest.some((word) => /^\W*[A-Z][a-z]/.test(word))) return method.trim();
-  const trimmed = method.trim();
-  return `${trimmed.charAt(0).toLowerCase()}${trimmed.slice(1)}`;
-};
-
-/**
- * Fill a partner's details into the program's terms, the way the partner
- * page shows them. A placeholder whose value is missing stays in place
- */
-export const fillPartnerAgreement = (
-  terms: string,
-  details: {
-    partnerName: string | null;
-    code: string | null;
-    startDate: string | null;
-    paymentMethod: string | null;
-    discountPercent: number | null;
-  },
-): string => {
-  const values: [string, string | null | undefined][] = [
-    ["[PARTNER NAME]", details.partnerName?.trim()],
-    ["[CODE]", details.code?.trim()],
-    [
-      "[START DATE]",
-      details.startDate ? formatAgreementDate(details.startDate) : null,
-    ],
-    [
-      "[PAYMENT METHOD]",
-      details.paymentMethod?.trim()
-        ? paymentMethodMidSentence(details.paymentMethod)
-        : null,
-    ],
-    [
-      "[10]",
-      details.discountPercent == null ? null : String(details.discountPercent),
-    ],
-  ];
-
-  return values.reduce(
-    (text, [placeholder, value]) =>
-      value ? text.replaceAll(placeholder, value) : text,
-    terms,
-  );
-};
 
 /** The longest version label kept from an agreement */
 const MAX_VERSION_LABEL = 100;
@@ -164,12 +85,6 @@ export const agreementSnapshot = (text: string) => ({
   sha256: createHash("sha256").update(text, "utf8").digest("hex"),
   version: agreementVersion(text),
 });
-
-/** The blanks still left in an agreement, in the order they are listed */
-export const agreementBlanks = (agreement: string): string[] =>
-  AGREEMENT_PLACEHOLDERS.filter((placeholder) =>
-    agreement.includes(placeholder),
-  );
 
 /** The agreement as Signet's cover document: without its signature blanks */
 export const coverText = (agreement: string): string =>
@@ -213,8 +128,8 @@ interface SendOnboardingInput {
   /** The owner or admin who asked, as Signet's integration auth names them */
   owner: Omit<SignetOwner, "organizationId">;
   /**
-   * The agreement as the partner page shows it (with the partner's details
-   * and any custom deal); the program's terms filled in when omitted
+   * An agreement to send in place of the program's, its blanks filled the
+   * same way (lib/partners/agreement); the program's terms when omitted
    */
   agreement?: string | null;
 }
@@ -302,9 +217,9 @@ const OUTSTANDING = sql`(p.onboarding_document_id IS NOT NULL
  * signed. The caller has checked that the owner is an owner or admin of the
  * workspace with Partners on. Refused when Signet is not
  * configured, the partner was removed, already signed, has a request out,
- * or has no email, and when the program has no agreement or it still has
- * blanks. The agreement sent is kept on the partner (its text, hash and
- * version). Each send carries an idempotency key that is kept until Signet
+ * or has no email, and when the program has no agreement or it still has a
+ * blank nothing fills (each named). The agreement sent is kept on the partner
+ * (its text, hash, version label and the program's terms version). Each send carries an idempotency key that is kept until Signet
  * confirms it: a send that timed out or failed in transit is retried with
  * the same key and the same agreement, so Signet answers with the document
  * it may already have created instead of sending a second request. Returns
@@ -328,17 +243,14 @@ export const sendPartnerOnboarding = async (
 
   const rows = (
     await db.execute(
-      sql`SELECT p.status, p.agreement_signed_on, p.started_on::text AS started_on,
-                 p.payout_method, p.onboarding_sent_on::text AS onboarding_sent_on,
+      sql`SELECT p.status, p.agreement_signed_on,
+                 p.onboarding_sent_on::text AS onboarding_sent_on,
                  p.onboarding_request_key, p.agreement_text,
                  ${OUTSTANDING} AS outstanding,
                  coalesce(${personLegalNameSql}, co.name, '') AS name,
                  nullif(trim(coalesce(pe.emails[1], co.email, '')), '') AS email,
-                 prog.name AS program_name, prog.terms, prog.buyer_discount_percent,
-                 s.company_name, s.signer_title,
-                 (SELECT rc.code FROM referral_code rc
-                   WHERE rc.partner_id = p.id
-                   ORDER BY rc.active DESC, rc.created_at LIMIT 1) AS code
+                 prog.name AS program_name,
+                 s.company_name, s.signer_title
             FROM partner p
             JOIN partner_program prog ON prog.id = p.program_id
             LEFT JOIN person pe ON pe.id = p.person_id
@@ -380,33 +292,29 @@ export const sendPartnerOnboarding = async (
     partner.agreement_text.length > 0;
 
   let text: string;
+  let termsVersion: number | null = null;
   if (unconfirmed) {
     text = partner.agreement_text as string;
   } else {
-    const terms = typeof partner.terms === "string" ? partner.terms.trim() : "";
-    if (!terms)
+    const source = await loadAgreementSource(db, organizationId, partnerId);
+    const terms = source?.terms?.trim() ?? "";
+    if (!source || !terms)
       return refuse(
         "Add a partner agreement to the program before sending onboarding.",
         "NO_AGREEMENT",
       );
 
-    const agreement = input.agreement?.trim()
-      ? input.agreement
-      : fillPartnerAgreement(terms, {
-          partnerName,
-          code: (partner.code as string | null) ?? null,
-          startDate: (partner.started_on as string | null) ?? null,
-          paymentMethod: (partner.payout_method as string | null) ?? null,
-          discountPercent:
-            partner.buyer_discount_percent == null
-              ? null
-              : Number(partner.buyer_discount_percent),
-        });
+    const facts = { ...source.facts, partnerName };
+    termsVersion = facts.termsVersion ?? null;
+    const agreement = fillPartnerAgreement(
+      input.agreement?.trim() ? input.agreement : terms,
+      facts,
+    );
 
     const blanks = agreementBlanks(agreement);
     if (blanks.length)
       return refuse(
-        `The agreement still has blanks to fill in (${blanks.join(", ")}). Add the missing details to the partner first.`,
+        `The agreement still has blanks with nothing to fill them (${blanks.join(", ")}). Add the missing details to the workspace settings, the program or the partner first.`,
         "AGREEMENT_INCOMPLETE",
       );
 
@@ -439,6 +347,8 @@ export const sendPartnerOnboarding = async (
                  THEN ${snapshot.sha256} ELSE p.agreement_sha256 END,
                agreement_version = CASE WHEN p.onboarding_request_key IS NULL OR p.agreement_text IS NULL
                  THEN ${snapshot.version} ELSE p.agreement_version END,
+               agreement_terms_version = CASE WHEN p.onboarding_request_key IS NULL OR p.agreement_text IS NULL
+                 THEN ${termsVersion}::int ELSE p.agreement_terms_version END,
                agreement_sent_at = CASE WHEN p.onboarding_request_key IS NULL OR p.agreement_text IS NULL
                  THEN now() ELSE p.agreement_sent_at END,
                updated_at = now()
@@ -480,6 +390,7 @@ export const sendPartnerOnboarding = async (
                      agreement_text = NULL,
                      agreement_sha256 = NULL,
                      agreement_version = NULL,
+                     agreement_terms_version = NULL,
                      agreement_sent_at = NULL,
                      updated_at = now()
                WHERE id = ${partnerId} AND onboarding_document_id IS NULL

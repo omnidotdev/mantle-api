@@ -3,6 +3,7 @@ import {
   check,
   date,
   index,
+  integer,
   numeric,
   pgTable,
   text,
@@ -106,6 +107,8 @@ export const partnerTable = pgTable(
      * null when it has none
      */
     agreementVersion: text("agreement_version"),
+    /** The program's terms version the agreement sent was filled from */
+    agreementTermsVersion: integer("agreement_terms_version"),
     /** When the agreement was sent to Signet */
     agreementSentAt: timestamp("agreement_sent_at", {
       precision: 6,

@@ -10,12 +10,12 @@ import { sql } from "drizzle-orm";
 
 import { heraldCredentials } from "lib/emailCampaigns";
 import { ensureTemplate, outreachAudience } from "lib/herald/client";
-import { RULE_IN_FORCE_ORDER, rateText } from "./dispatch";
-import { brandName, formatMoney, inviteEmail } from "./emails";
+import { RULE_IN_FORCE_ORDER, formatWholeMoney, rateText } from "./agreement";
+import { brandName, inviteEmail } from "./emails";
 import { PartnerLedgerError, toCents } from "./store";
 
 import type { dbPool } from "lib/db/db";
-import type { Rule } from "./dispatch";
+import type { Rule } from "./agreement";
 
 type Db = typeof dbPool;
 
@@ -123,7 +123,7 @@ export const preparePartnerInvite = async (
         ? null
         : `${Number(program.buyer_discount_percent)}%`,
     "[RATE]": rateText(program.rule as Rule) ?? "a share",
-    "[MINIMUM]": formatMoney(
+    "[MINIMUM]": formatWholeMoney(
       toCents(String(program.minimum_payout ?? "0")),
       String(program.currency ?? "USD"),
     ),

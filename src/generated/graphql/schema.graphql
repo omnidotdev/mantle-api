@@ -1540,6 +1540,7 @@ type Partner implements Node {
   agreementVersion: String
   agreementSentAt: Datetime
   pauseReason: String
+  agreementTermsVersion: Int
 
   """Reads a single `Company` that is related to this `Partner`."""
   company: Company
@@ -1719,6 +1720,12 @@ type Partner implements Node {
     """The method to use when ordering `PartnerApplication`."""
     orderBy: [PartnerApplicationOrderBy!] = [PRIMARY_KEY_ASC]
   ): PartnerApplicationConnection!
+
+  """
+  The program's agreement as this partner would get it now. Null when
+  the program has no agreement.
+  """
+  agreementDraft: PartnerAgreementDraft
 
   """
   Where the owner who sent onboarding countersigns the agreement in
@@ -4836,6 +4843,8 @@ type PartnerProgram implements Node {
   partnerSenderEmail: String
   welcomeSubject: String
   welcomeMessage: String
+  termsVersion: Int!
+  termsVersionDate: Date!
 
   """Reads and enables pagination through a set of `Partner`."""
   partnersByProgramId(
@@ -5520,6 +5529,9 @@ type OrganizationSetting implements Node {
   peopleFromKeystoneSkipped: Int!
   peopleFromKeystoneSkippedAt: Datetime
   signerTitle: String
+  stateOfFormation: String
+  entityType: String
+  privacyUrl: String
 }
 
 type SavedView implements Node {
@@ -6933,6 +6945,9 @@ input OrganizationSettingInput {
   peopleFromKeystoneForms: Boolean
   peopleFromKeystoneNewsletter: Boolean
   signerTitle: String
+  stateOfFormation: String
+  entityType: String
+  privacyUrl: String
 }
 
 """The output of our create `Partner` mutation."""
@@ -7043,6 +7058,8 @@ input PartnerProgramInput {
   partnerSenderEmail: String
   welcomeSubject: String
   welcomeMessage: String
+  termsVersion: Int
+  termsVersionDate: Date
 }
 
 """The output of our create `Payment` mutation."""
@@ -8228,6 +8245,9 @@ input OrganizationSettingPatch {
   peopleFromKeystoneForms: Boolean
   peopleFromKeystoneNewsletter: Boolean
   signerTitle: String
+  stateOfFormation: String
+  entityType: String
+  privacyUrl: String
 }
 
 """The output of our update `Partner` mutation."""
@@ -8345,6 +8365,8 @@ input PartnerProgramPatch {
   partnerSenderEmail: String
   welcomeSubject: String
   welcomeMessage: String
+  termsVersion: Int
+  termsVersionDate: Date
 }
 
 """The output of our update `Payment` mutation."""
@@ -10467,9 +10489,9 @@ input SendPartnerOnboardingInput {
   partnerId: UUID!
 
   """
-  The agreement as the partner page shows it, with the partner's
-  details (and any custom deal) filled in. The program's agreement,
-  filled in with the partner's details, when omitted
+  The agreement to send in place of the program's. Its blanks are
+  filled the same way. The program's agreement, filled in for the
+  partner (see Partner.agreementDraft), when omitted
   """
   agreement: String
 }
@@ -10477,6 +10499,22 @@ input SendPartnerOnboardingInput {
 type SendPartnerOnboardingPayload {
   """The partner, with the request's document and the day it was sent"""
   partner: Partner
+}
+
+type PartnerAgreementDraft {
+  """
+  The program's agreement filled in for the partner from the
+  workspace settings, the program and the partner, exactly as Send
+  onboarding sends it (Signet's own signature lines replace the
+  signature blanks)
+  """
+  text: String!
+
+  """
+  Blanks with nothing to fill them, e.g. [STATE OF FORMATION]. Send
+  onboarding is refused while any are left
+  """
+  blanks: [String!]!
 }
 
 input SubmitPartnerApplicationInput {
@@ -13009,8 +13047,9 @@ type Mutation {
   """
   Ask Signet to email a partner the program's agreement and a W-9 to
   sign, in one signing request. Refused when the partner already
-  signed, has a request out, was removed or has no email, and when the
-  program has no agreement. Once they sign, the agreement is recorded
+  signed, has a request out, was removed or has no email, when the
+  program has no agreement, and while the agreement has a blank with
+  nothing to fill it. Once they sign, the agreement is recorded
   as signed and the W-9 as on file. Owners and admins, with Partners
   on.
   """

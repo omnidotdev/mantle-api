@@ -10,6 +10,7 @@ import {
   codeUndeletableReason,
 } from "lib/partners/codes";
 import { applyPartnerLifecycle } from "lib/partners/lifecycle";
+import { termsVersionRefusal } from "lib/partners/termsVersion";
 
 import type { CodeQuery } from "lib/partners/codes";
 import type { PgClient, PgExecutor } from "postgraphile/@dataplan/pg";
@@ -149,6 +150,33 @@ const checkPauseReason = async (
     );
 };
 
+/**
+ * Before a program is edited: refuse a change to what its agreement says
+ * while a partner holds a copy of the current version, unless the version is
+ * raised (lib/partners/termsVersion)
+ */
+const checkTermsVersion = async (
+  db: Db,
+  caller: Caller,
+  input: Record<string, unknown> | null,
+): Promise<void> => {
+  const patch = input?.patch as Record<string, unknown> | null | undefined;
+  if (!patch || typeof input?.rowId !== "string") return;
+
+  const query = queryOf(db);
+  const [row] = await query(
+    "SELECT organization_id FROM partner_program WHERE id = $1",
+    [input.rowId],
+  );
+  if (!row || !writesIn(caller.organizationIds, row.organization_id)) return;
+
+  const reason = await termsVersionRefusal(query, input.rowId, patch);
+  if (reason)
+    throw new GraphQLError(reason, {
+      extensions: { code: "TERMS_VERSION_REQUIRED" },
+    });
+};
+
 /** Before a partner is created or edited: the agreement writer and pause checks */
 const checkPartnerWrite = async (
   db: Db,
@@ -243,6 +271,9 @@ const afterPartnerWrite: PlanWrapperFn = EXPORTABLE(
  * Only owners and admins record when a partner signed their agreement,
  * which unlocks emailing and paying them.
  *
+ * A program's agreement is versioned: once a partner was sent its current
+ * version, a change to what it says must raise the version.
+ *
  * Referral codes are reserved for good once orders used them
  * (lib/partners/codes): a taken or reserved code is refused with the reason,
  * and a used code cannot be deleted, only switched off
@@ -255,6 +286,7 @@ const PartnerLifecyclePlugin = wrapPlans({
       afterPartnerWrite,
     ),
     updatePartner: checkBefore(checkPartnerWrite, ["input"], afterPartnerWrite),
+    updatePartnerProgram: checkBefore(checkTermsVersion, ["input"]),
     createReferralCode: checkBefore(checkNewCode, ["input", "referralCode"]),
     deleteReferralCode: checkBefore(checkCodeDelete, ["input"]),
   },

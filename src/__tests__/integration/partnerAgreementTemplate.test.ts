@@ -1,0 +1,273 @@
+import { beforeEach, describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { HttpResponse, http } from "msw";
+
+import { setModule } from "lib/modules";
+import { mswServer } from "test/setup/mswServer";
+import { setupTestContext } from "test/setup/testContext";
+
+import type { ExecutionResult } from "graphql";
+
+/**
+ * The canonical partner agreement, filled from the workspace's settings, the
+ * program and the partner, and the version every partner's copy is tied to.
+ * Signet is a mock here; every address is a placeholder
+ */
+
+const SIGNET = "https://api.signet.test";
+const ORG = "org-partner-agreement-template";
+const owner = {
+  id: "gatekeeper-user-owner",
+  email: "owner@northwind.test",
+  name: "Olive Owner",
+};
+
+const TEMPLATE = readFileSync(
+  join(import.meta.dir, "../fixtures/partnerAgreementTemplate.md"),
+  "utf8",
+);
+
+const SEND = /* GraphQL */ `
+  mutation ($input: SendPartnerOnboardingInput!) {
+    sendPartnerOnboarding(input: $input) {
+      partner {
+        onboardingDocumentId
+        agreementVersion
+        agreementTermsVersion
+      }
+    }
+  }
+`;
+
+const DRAFT = /* GraphQL */ `
+  query ($id: UUID!) {
+    partner(rowId: $id) {
+      agreementDraft {
+        text
+        blanks
+      }
+    }
+  }
+`;
+
+const UPDATE_PROGRAM = /* GraphQL */ `
+  mutation ($input: UpdatePartnerProgramInput!) {
+    updatePartnerProgram(input: $input) {
+      partnerProgram {
+        termsVersion
+        termsVersionDate
+      }
+    }
+  }
+`;
+
+/** A Signet that accepts every send, keeping each cover text */
+const mockSignet = () => {
+  const covers: string[] = [];
+  mswServer.use(
+    http.post(`${SIGNET}/api/templates/:id/send`, async ({ request }) => {
+      const body = (await request.json()) as { cover: { text: string } };
+      covers.push(body.cover.text);
+      return HttpResponse.json(
+        {
+          ok: true,
+          documentId: "doc-0001",
+          status: "sent",
+          documentUrl: "https://signet.test/documents/doc-0001",
+        },
+        { status: 201 },
+      );
+    }),
+  );
+  return covers;
+};
+
+const errorOf = (result: ExecutionResult<unknown>) => {
+  const error = result.errors?.[0] as
+    | { message: string; extensions?: { code?: string } }
+    | undefined;
+  return { code: error?.extensions?.code, message: error?.message ?? "" };
+};
+
+describe("the partner agreement template", () => {
+  const ctx = setupTestContext();
+  const asOwner = () => ctx.graphqlAs(owner, [ORG]);
+
+  const one = async (text: string, values: unknown[]) =>
+    (await ctx.pool.query<{ id: string }>(text, values)).rows[0]!.id;
+
+  let programId: string;
+  let partnerId: string;
+
+  /** A workspace with every legal fact set, the template as terms, and Jane */
+  beforeEach(async () => {
+    await setModule(ctx.db, ORG, "partners", true);
+    await ctx.pool.query(
+      `update organization_settings
+          set company_name = 'Northwind Goods LLC', state_of_formation = 'Minnesota',
+              entity_type = 'limited liability company',
+              privacy_url = 'northwind.example/privacy'
+        where organization_id = $1`,
+      [ORG],
+    );
+    programId = await one(
+      `insert into partner_program (organization_id, name, terms, buyer_discount_percent,
+         etsy_shop, hold_days, minimum_payout, terms_version, terms_version_date)
+       values ($1, 'Northwind partners', $2, 10, 'northwindco', 30, 25, 1, '2026-12-17')
+       returning id`,
+      [ORG, TEMPLATE],
+    );
+    await ctx.pool.query(
+      "insert into commission_rule (organization_id, program_id, rate, effective_on) values ($1, $2, 0.1, '2026-01-01')",
+      [ORG, programId],
+    );
+    const personId = await one(
+      "insert into person (organization_id, first_name, middle_name, last_name, emails) values ($1, 'Jane', 'Quinn', 'Doe', $2) returning id",
+      [ORG, ["jane@example.com"]],
+    );
+    partnerId = await one(
+      "insert into partner (organization_id, program_id, person_id, started_on, payout_method) values ($1, $2, $3, '2026-12-17', 'Zelle') returning id",
+      [ORG, programId, personId],
+    );
+    await ctx.pool.query(
+      "insert into referral_code (organization_id, partner_id, code) values ($1, $2, 'JANE')",
+      [ORG, partnerId],
+    );
+  });
+
+  const draft = async () =>
+    (
+      await asOwner().execute<{
+        partner: { agreementDraft: { text: string; blanks: string[] } | null };
+      }>(DRAFT, { id: partnerId })
+    ).data?.partner.agreementDraft;
+
+  test("every blank is filled, and Signet gets exactly the draft the page shows", async () => {
+    const covers = mockSignet();
+
+    const shown = await draft();
+    expect(shown?.blanks).toEqual([]);
+    expect(shown?.text).toContain(
+      'This agreement is between **Northwind Goods LLC**, a Minnesota limited liability company\n("Northwind Goods"), and **Jane Quinn Doe** ("you"), starting **December 17, 2026**.',
+    );
+    expect(shown?.text).toContain(
+      "`JANE` gives your audience **10% off** at the Northwind Goods Etsy shop",
+    );
+    expect(shown?.text).toContain("`https://northwindco.etsy.com?coupon=JANE`");
+    expect(shown?.text).toContain("**Your commission:** 10% of the item total");
+    expect(shown?.text).toContain("by **Zelle**, when your balance reaches **$25**.");
+    expect(shown?.text).toContain("Version 1 (December 17, 2026)");
+
+    const result = await asOwner().execute<{
+      sendPartnerOnboarding: {
+        partner: { agreementVersion: string; agreementTermsVersion: number };
+      };
+    }>(SEND, { input: { partnerId } });
+    expect(result.errors).toBeUndefined();
+    expect(result.data?.sendPartnerOnboarding.partner).toMatchObject({
+      agreementVersion: "1 (December 17, 2026)",
+      agreementTermsVersion: 1,
+    });
+
+    // The draft without its signature blanks, which Signet replaces
+    const withoutSignatures = shown!.text
+      .split("\n")
+      .filter((line) => !/:\s*_{3,}\s+Date:\s*_{3,}\s*$/.test(line))
+      .join("\n")
+      .replace(/\n{3,}/g, "\n\n")
+      .trim();
+    expect(covers).toEqual([`${withoutSignatures}\n`]);
+  });
+
+  test("an agreement with a blank nothing fills is never sent, and the blanks are named", async () => {
+    const covers = mockSignet();
+    await ctx.pool.query(
+      "update organization_settings set state_of_formation = null, entity_type = ' ', privacy_url = null where organization_id = $1",
+      [ORG],
+    );
+
+    expect((await draft())?.blanks).toEqual([
+      "[STATE OF FORMATION]",
+      "[ENTITY TYPE]",
+      "[PRIVACY URL]",
+    ]);
+
+    const error = errorOf(await asOwner().execute(SEND, { input: { partnerId } }));
+    expect(error.code).toBe("AGREEMENT_INCOMPLETE");
+    expect(error.message).toContain(
+      "[STATE OF FORMATION], [ENTITY TYPE], [PRIVACY URL]",
+    );
+    expect(covers).toHaveLength(0);
+  });
+
+  test("an agreement given in place of the program's is checked for blanks too", async () => {
+    const covers = mockSignet();
+
+    const error = errorOf(
+      await asOwner().execute(SEND, {
+        input: { partnerId, agreement: "Terms for [PARTNER NAME], see [SCHEDULE A]." },
+      }),
+    );
+    expect(error.code).toBe("AGREEMENT_INCOMPLETE");
+    expect(error.message).toContain("[SCHEDULE A]");
+    expect(error.message).not.toContain("[PARTNER NAME]");
+    expect(covers).toHaveLength(0);
+  });
+
+  test("before any partner has the current version, its terms are edited in place", async () => {
+    const result = await asOwner().execute(UPDATE_PROGRAM, {
+      input: { rowId: programId, patch: { terms: `${TEMPLATE}\nAn added line.` } },
+    });
+    expect(result.errors).toBeUndefined();
+  });
+
+  test("once a partner has the current version, a change to what it says needs a new version", async () => {
+    mockSignet();
+    expect((await asOwner().execute(SEND, { input: { partnerId } })).errors)
+      .toBeUndefined();
+
+    const update = (patch: Record<string, unknown>) =>
+      asOwner().execute<{
+        updatePartnerProgram: {
+          partnerProgram: { termsVersion: number; termsVersionDate: string };
+        };
+      }>(UPDATE_PROGRAM, { input: { rowId: programId, patch } });
+
+    const refused = errorOf(await update({ terms: `${TEMPLATE}\nAn added line.` }));
+    expect(refused.code).toBe("TERMS_VERSION_REQUIRED");
+    expect(refused.message).toContain("Save it as version 2");
+
+    // A program setting filled into the agreement counts as a change too
+    expect(errorOf(await update({ holdDays: 45 })).code).toBe(
+      "TERMS_VERSION_REQUIRED",
+    );
+    expect(errorOf(await update({ minimumPayout: "50.00" })).code).toBe(
+      "TERMS_VERSION_REQUIRED",
+    );
+
+    // Saving the same values, or what the agreement does not state, is fine
+    expect((await update({ holdDays: 30, minimumPayout: "25.00" })).errors)
+      .toBeUndefined();
+    expect((await update({ name: "Northwind creators" })).errors).toBeUndefined();
+
+    const bumped = await update({
+      terms: `${TEMPLATE}\nAn added line.`,
+      termsVersion: 2,
+      termsVersionDate: "2027-01-05",
+    });
+    expect(bumped.errors).toBeUndefined();
+    expect(bumped.data?.updatePartnerProgram.partnerProgram).toEqual({
+      termsVersion: 2,
+      termsVersionDate: "2027-01-05",
+    });
+
+    // Partners already sent a version keep it, and the version never goes back
+    expect(errorOf(await update({ termsVersion: 1 })).code).toBe(
+      "TERMS_VERSION_REQUIRED",
+    );
+    // Nobody has version 2 yet, so it is still edited in place
+    expect((await update({ terms: `${TEMPLATE}\nAnother line.` })).errors)
+      .toBeUndefined();
+  });
+});
