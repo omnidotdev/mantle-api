@@ -18,8 +18,10 @@ import { setupTestContext } from "test/setup/testContext";
 
 import type { ResolvedLimits } from "lib/entitlements";
 import type {
+  FormMessageRead,
   FormSender,
   FormSubmissionRead,
+  ReadFormMessage,
   ReadFormSubmission,
 } from "lib/keystone/formSubmissions";
 
@@ -78,6 +80,31 @@ const readInbox: ReadFormSubmission = async (
       formName: "contact",
       submittedAt: "2026-12-16T12:00:00.000Z",
       contact: entry.contact,
+    },
+  };
+};
+
+let messageReads = 0;
+
+/** The fake inbox's message-only read (`?part=message`), no sender details */
+const readInboxMessage: ReadFormMessage = async (
+  organizationId,
+  submissionId,
+): Promise<FormMessageRead> => {
+  messageReads += 1;
+  if (keystoneDown) throw new Error("Keystone answered 503");
+
+  const entry = inbox.get(submissionId);
+  if (!entry || entry.organizationId !== organizationId)
+    return { status: "gone" };
+
+  return {
+    status: "found",
+    message: {
+      siteName: entry.siteName,
+      formName: "contact",
+      submittedAt: "2026-12-16T12:00:00.000Z",
+      message: entry.contact.message,
     },
   };
 };
@@ -172,10 +199,13 @@ describe("Keystone people", () => {
     inbox.clear();
     inboxReads = 0;
     keystoneDown = false;
+    messageReads = 0;
     formSubmissions.read = original;
+    formSubmissions.readMessage = originalMessage;
   });
 
   const original = formSubmissions.read;
+  const originalMessage = formSubmissions.readMessage;
 
   const send = (
     path: "/webhooks/keystone-events" | "/webhooks/herald-events",
@@ -946,7 +976,12 @@ describe("Keystone people", () => {
       const event = formSubmitted();
       await send("/webhooks/keystone-events", event);
       const [activity] = await activitiesIn(ORG);
-      formSubmissions.read = readInbox;
+      // showing the message reads only the message, never the sender
+      formSubmissions.readMessage = readInboxMessage;
+      formSubmissions.read = async () => {
+        throw new Error("the sender's details must not be read to show a message");
+      };
+      inboxReads = 0;
 
       const query = `query ($organizationId: String!, $activityId: UUID!) { keystoneFormMessage(organizationId: $organizationId, activityId: $activityId) { status siteName formName message } }`;
       const vars = { organizationId: ORG, activityId: activity?.id };
@@ -962,6 +997,8 @@ describe("Keystone people", () => {
         formName: "contact",
         message: "Do you cater weddings?",
       });
+      expect(messageReads).toBe(1);
+      expect(inboxReads).toBe(0);
 
       keystoneDown = true;
       const unavailable = await member.execute<{

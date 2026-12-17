@@ -47,7 +47,7 @@ const KeystoneFormMessagePlugin = makeExtendSchemaPlugin({
             const { assertWorkspaceAccess } = await import(
               "lib/graphql/workspaceAccess"
             );
-            const { readFormSubmission } = await import(
+            const { readFormMessage } = await import(
               "lib/keystone/formSubmissions"
             );
 
@@ -79,7 +79,8 @@ const KeystoneFormMessagePlugin = makeExtendSchemaPlugin({
             if (!activity) return { status: "deleted", ...reference };
 
             try {
-              const read = await readFormSubmission(
+              // only the message: showing it never fetches the sender's details
+              const read = await readFormMessage(
                 args.organizationId,
                 activity.sourceId,
               );
@@ -89,11 +90,10 @@ const KeystoneFormMessagePlugin = makeExtendSchemaPlugin({
 
               return {
                 status: "found",
-                siteName: read.submission.siteName || null,
-                formName: read.submission.formName || reference.formName,
-                submittedAt:
-                  read.submission.submittedAt || reference.submittedAt,
-                message: read.submission.contact.message ?? null,
+                siteName: read.message.siteName || null,
+                formName: read.message.formName || reference.formName,
+                submittedAt: read.message.submittedAt || reference.submittedAt,
+                message: read.message.message ?? null,
               };
             } catch (error) {
               console.error("[Mantle API] keystone_form_message_error", {
