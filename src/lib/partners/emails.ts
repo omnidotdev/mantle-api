@@ -372,14 +372,14 @@ export const welcomeEmail = (
   return { subject, html: textToHtml(text.trim()), text };
 };
 
-export const INVITE_SUBJECT = "Want to be a [BRAND] partner?";
+const INVITE_SUBJECT = "Want to be a [BRAND] partner?";
 
 /**
  * The invite to partner prospects, sent as a Herald campaign the owner
  * writes and sends there. Prospects have no code yet, so it describes the
  * deal and asks; [NAME] becomes each contact's first name in Herald
  */
-export const INVITE_MESSAGE = `Hey [NAME]!
+const INVITE_MESSAGE = `Hey [NAME]!
 
 I'd love to have you as a [BRAND] partner.
 
