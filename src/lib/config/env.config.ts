@@ -42,6 +42,9 @@ export const {
   // Shared secret Vortex signs Herald events with (opt-outs from Mantle-backed
   // audiences), for POST /webhooks/herald-events
   HERALD_EVENTS_WEBHOOK_SECRET,
+  // Shared secret Vortex signs Keystone events with (site form messages), for
+  // POST /webhooks/keystone-events
+  KEYSTONE_EVENTS_WEBHOOK_SECRET,
   // Herald (Omni email) API, for workspaces that send email campaigns
   HERALD_API_URL = "https://api.herald.omni.dev",
   // This API's public URL, where Herald delivers campaign events. Defaults to
@@ -127,6 +130,10 @@ if (!IDP_WEBHOOK_SECRET)
 if (!HERALD_EVENTS_WEBHOOK_SECRET)
   console.warn(
     "HERALD_EVENTS_WEBHOOK_SECRET not set, Herald unsubscribes do not withdraw email consent",
+  );
+if (!KEYSTONE_EVENTS_WEBHOOK_SECRET)
+  console.warn(
+    "KEYSTONE_EVENTS_WEBHOOK_SECRET not set, Keystone form senders are not added to people",
   );
 if (!API_KEY_PEPPER)
   console.warn("API_KEY_PEPPER not set, Mantle API keys disabled");

@@ -52,6 +52,11 @@ import { jsonPgSmartTags } from "postgraphile/utils";
  * ledger (lib/partners/store) is their only writer, through the Partners
  * mutations
  *
+ * Person activities (where a contact came from, e.g. a Keystone site form)
+ * are read-only (`-insert -update -delete`): Mantle's event webhooks are their
+ * only writer, and they go with their contact. The key a redelivered event is
+ * recognized by (`dedupe_key`) is internal (`-*`)
+ *
  * Channel orders and their lines are read-only (`-insert -update -delete`):
  * the order sync (lib/channels/orders) and markOrderShipped are the only
  * writes. An order's link to its channel connection is hidden (`-*`), so a
@@ -114,6 +119,7 @@ const WORKSPACE_TABLES = [
   "partner_program",
   "payout",
   "person",
+  "person_activity",
   "product",
   "product_variant",
   "quote",
@@ -136,6 +142,7 @@ const HideInternalDataPlugin = jsonPgSmartTags(
         conversion: { tags: READ_ONLY },
         commission: { tags: READ_ONLY },
         payout: { tags: READ_ONLY },
+        person_activity: { tags: READ_ONLY },
         email_campaign: { tags: CAMPAIGN_HISTORY },
         email_recipient: { tags: RECIPIENT_HISTORY },
       },
@@ -151,6 +158,7 @@ const HideInternalDataPlugin = jsonPgSmartTags(
         "channel_order.shipping_address": { tags: UNSEARCHABLE },
         "channel_order.ship_claimed_at": { tags: HIDDEN },
         "organization_settings.enabled_modules": { tags: SERVER_ONLY },
+        "person_activity.dedupe_key": { tags: HIDDEN },
         "custom_field.entity": { tags: CREATE_ONLY },
         "custom_field.type": { tags: CREATE_ONLY },
         "inventory_adjustment.product_id": { tags: CREATE_ONLY },

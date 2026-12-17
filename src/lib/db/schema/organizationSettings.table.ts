@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import {
+  boolean,
   check,
   jsonb,
   pgTable,
@@ -50,6 +51,21 @@ export const organizationSettingsTable = pgTable(
       .array()
       .notNull()
       .default(sql`'{}'::text[]`),
+    /**
+     * Add the people who send a form on the workspace's Keystone sites to its
+     * contacts (tagged `website`, without email consent). Off by default
+     */
+    peopleFromKeystoneForms: boolean("people_from_keystone_forms")
+      .default(false)
+      .notNull(),
+    /**
+     * Add the people who confirm a subscription to the workspace's Keystone
+     * newsletter to its contacts (tagged `newsletter`, with email consent).
+     * Off by default
+     */
+    peopleFromKeystoneNewsletter: boolean("people_from_keystone_newsletter")
+      .default(false)
+      .notNull(),
     createdAt: generateDefaultDate(),
     updatedAt: generateDefaultDate(),
   },

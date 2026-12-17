@@ -23,6 +23,7 @@ export * from "./partnerProgram.table";
 export * from "./payment.table";
 export * from "./payout.table";
 export * from "./person.table";
+export * from "./personActivity.table";
 export * from "./personExternalLink.table";
 export * from "./product.table";
 export * from "./productExternalLink.table";

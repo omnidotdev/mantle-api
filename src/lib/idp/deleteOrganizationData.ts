@@ -19,6 +19,7 @@ import {
   partnerProgramTable,
   partnerTable,
   payoutTable,
+  personActivityTable,
   personTable,
   productTable,
   productVariantTable,
@@ -37,7 +38,7 @@ type OrganizationDeletionCounts = Record<string, number>;
  * organization): its credit ledger, quotes, invoices (with their line items
  * and payments), document numbering, products (with their variants, external
  * links and inventory adjustments), listing templates, suppliers, companies and
- * people (with their memberships and external links), partner programs (with
+ * people (with their memberships, external links and activities), partner programs (with
  * their partners, referral codes, commission rules, conversions,
  * commissions and payouts), custom field definitions, email campaigns (with their recipients), saved views, sales channel connections (and the
  * credentials they hold), API keys, its settings (including the workspace profile), its
@@ -73,6 +74,7 @@ export const deleteOrganizationData = async (
       ["partners", partnerTable],
       ["partnerPrograms", partnerProgramTable],
       ["companies", companyTable],
+      ["personActivities", personActivityTable],
       ["people", personTable],
       ["emailCampaigns", emailCampaignTable],
       ["customFields", customFieldTable],

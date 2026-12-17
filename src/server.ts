@@ -28,6 +28,7 @@ import idpWebhook from "lib/idp/idpWebhook";
 import { maintenanceMiddleware } from "lib/middleware/maintenance";
 import { startPartnerScheduler } from "lib/partners/scheduler";
 import heraldOptOutWebhook from "lib/people/heraldOptOutWebhook";
+import keystoneEventsWebhook from "lib/people/keystoneEventsWebhook";
 import peopleApi from "lib/people/peopleApi";
 import printFileDownloadRoute from "lib/printFiles/downloadRoute";
 import registerEventSchemas from "lib/providers/eventSchemas";
@@ -84,8 +85,11 @@ const app = new Elysia()
   // Gatekeeper identity events (a deleted workspace's data goes with it)
   .use(idpWebhook)
   // Herald delivery and engagement events for campaign emails
-  // Herald opt-outs from Mantle-backed audiences withdraw email consent
+  // Herald opt-outs from Mantle-backed audiences withdraw email consent, and
+  // confirmed Keystone newsletter subscribers join people (when turned on)
   .use(heraldOptOutWebhook)
+  // Keystone site form senders join people (when turned on)
+  .use(keystoneEventsWebhook)
   // A workspace's people for machine readers holding a workspace API key
   .use(peopleApi)
   // Variant print files for workspace members (TEMPORARY until Foundry)

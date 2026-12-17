@@ -372,6 +372,13 @@
       "when": 1797448709624,
       "tag": "0052_wise_fantastic_four",
       "breakpoints": true
+    },
+    {
+      "idx": 53,
+      "version": "7",
+      "when": 1797480569858,
+      "tag": "0053_woozy_maximus",
+      "breakpoints": true
     }
   ]
 }

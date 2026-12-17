@@ -1,35 +1,19 @@
-import { createHmac, timingSafeEqual } from "node:crypto";
-
 import { sql } from "drizzle-orm";
 import { Elysia, t } from "elysia";
 
 import { HERALD_EVENTS_WEBHOOK_SECRET } from "lib/config/env.config";
 import { dbPool } from "lib/db/db";
+import {
+  addKeystonePerson,
+  withdrawConsentByEmail,
+} from "lib/people/keystonePeople";
+import {
+  eventTime,
+  nonEmptyString,
+  readVortexEvent,
+} from "lib/vortex/signedEvent";
 
-/** Constant-time check of a hex HMAC-SHA256 signature over the raw body */
-const verifySignature = (
-  rawBody: string,
-  signature: string,
-  secret: string,
-): boolean => {
-  try {
-    const expected = createHmac("sha256", secret).update(rawBody).digest("hex");
-    const a = Buffer.from(signature, "hex");
-    const b = Buffer.from(expected, "hex");
-    return a.length === b.length && timingSafeEqual(a, b);
-  } catch {
-    return false;
-  }
-};
-
-/** A CloudEvent as Vortex delivers it in envelope mode */
-interface HeraldEvent {
-  type?: unknown;
-  data?: Record<string, unknown>;
-}
-
-const nonEmptyString = (value: unknown): value is string =>
-  typeof value === "string" && value.length > 0;
+import type { resolveLimits } from "lib/entitlements";
 
 /**
  * Withdraw the email consent of the person a Mantle-backed Herald audience
@@ -53,6 +37,9 @@ const withdrawEmailConsent = async (
   return result.rows.length > 0;
 };
 
+/** The Herald sign-up integration of a workspace's Keystone newsletter */
+const KEYSTONE_INTEGRATION = "keystone";
+
 interface HeraldOptOutWebhookDeps {
   /** Database client, defaults to the production pool */
   db?: typeof dbPool;
@@ -62,6 +49,8 @@ interface HeraldOptOutWebhookDeps {
    * closed)
    */
   webhookSecret?: string;
+  /** The workspace's plan limits, defaults to the billing lookup */
+  limitsFor?: typeof resolveLimits;
 }
 
 /**
@@ -69,76 +58,106 @@ interface HeraldOptOutWebhookDeps {
  * Vortex as HMAC-signed CloudEvents (envelope mode, `x-vortex-signature`, hex
  * HMAC-SHA256 of the raw body).
  *
- * Handles `herald.contact.unsubscribed` from a Mantle-backed audience
- * (`audienceSource: "mantle"`): the person (`externalId`) in the workspace
- * (`organizationId`) stops consenting to email, so every Mantle-backed audience
- * leaves them out from then on. Opt-outs from Herald's own audiences are not
- * Mantle people and are acked without effect, as is every other event.
+ * - `herald.contact.unsubscribed` from a Mantle-backed audience
+ *   (`audienceSource: "mantle"`): the person (`externalId`) in the workspace
+ *   (`organizationId`) stops consenting to email, so every Mantle-backed
+ *   audience leaves them out from then on
+ * - `herald.contact.unsubscribed` from the workspace's Keystone newsletter
+ *   (`signupIntegration: "keystone"`): the workspace's contacts with that
+ *   address stop consenting to email, as Herald now suppresses it for the
+ *   whole workspace
+ * - `herald.contact.created` for a confirmed Keystone newsletter subscriber
+ *   (`signupIntegration: "keystone"`): added to the workspace's contacts with
+ *   email consent, when the workspace turned that on (see addKeystonePerson)
  *
- * Nothing is announced back to Herald, so an opt-out cannot loop. Herald keeps
- * its own suppression for the address regardless.
+ * Every other event, and opt-outs from Herald's own audiences, are acked
+ * without effect. Nothing is announced back to Herald, so an opt-out cannot
+ * loop. Herald keeps its own suppression for the address regardless.
  *
  * No secret is a 503, a missing or bad signature a 401, an unreadable body a
- * 400, and a failed update a 500 so Vortex retries it (the update is
+ * 400, and a failed write a 500 so Vortex retries it (every write is
  * idempotent). Never logs the event body, which carries an email address
  */
 export const createHeraldOptOutWebhook = ({
   db = dbPool,
   webhookSecret = HERALD_EVENTS_WEBHOOK_SECRET,
+  limitsFor,
 }: HeraldOptOutWebhookDeps = {}) =>
   new Elysia({ name: "herald-opt-out-webhook" }).post(
     "/webhooks/herald-events",
     async ({ request, headers, set }) => {
-      const rawBody = await request.text();
-      const signature = headers["x-vortex-signature"];
-
-      if (!webhookSecret) {
-        console.warn(
-          "HERALD_EVENTS_WEBHOOK_SECRET not set, rejecting unverifiable Herald event",
-        );
-        set.status = 503;
-        return { error: "Webhook secret not configured" };
-      }
-      if (!signature) {
-        set.status = 401;
-        return { error: "Missing signature" };
-      }
-      if (!verifySignature(rawBody, signature, webhookSecret)) {
-        set.status = 401;
-        return { error: "Invalid signature" };
+      const read = readVortexEvent(
+        await request.text(),
+        headers["x-vortex-signature"],
+        webhookSecret,
+        "HERALD_EVENTS_WEBHOOK_SECRET",
+      );
+      if (!read.ok) {
+        set.status = read.status;
+        return { error: read.error };
       }
 
-      let event: HeraldEvent;
-      try {
-        event = JSON.parse(rawBody);
-      } catch {
-        set.status = 400;
-        return { error: "Invalid JSON" };
-      }
-
+      const { event } = read;
       const data = event.data ?? {};
-      if (
-        event.type !== "herald.contact.unsubscribed" ||
-        data.audienceSource !== "mantle" ||
-        !nonEmptyString(data.organizationId) ||
-        !nonEmptyString(data.externalId)
-      ) {
-        return { received: true };
-      }
+      const { organizationId } = data;
+      if (!nonEmptyString(organizationId)) return { received: true };
+
+      const fromKeystone = data.signupIntegration === KEYSTONE_INTEGRATION;
 
       try {
-        const withdrawn = await withdrawEmailConsent(
-          db,
-          data.organizationId,
-          data.externalId,
-        );
-        // biome-ignore lint/suspicious/noConsole: webhook observability
-        console.log(
-          `[Herald events] unsubscribe for person ${data.externalId}: ${withdrawn ? "consent withdrawn" : "no change"}`,
-        );
+        if (
+          event.type === "herald.contact.unsubscribed" &&
+          data.audienceSource === "mantle" &&
+          nonEmptyString(data.externalId)
+        ) {
+          const withdrawn = await withdrawEmailConsent(
+            db,
+            organizationId,
+            data.externalId,
+          );
+          // biome-ignore lint/suspicious/noConsole: webhook observability
+          console.log(
+            `[Herald events] unsubscribe for person ${data.externalId}: ${withdrawn ? "consent withdrawn" : "no change"}`,
+          );
+        } else if (
+          event.type === "herald.contact.unsubscribed" &&
+          fromKeystone &&
+          nonEmptyString(data.address)
+        ) {
+          const withdrawn = await withdrawConsentByEmail(
+            organizationId,
+            data.address,
+            db,
+          );
+          // biome-ignore lint/suspicious/noConsole: webhook observability
+          console.log(
+            `[Herald events] Keystone newsletter unsubscribe in ${organizationId}: ${withdrawn} contact(s) changed`,
+          );
+        } else if (
+          event.type === "herald.contact.created" &&
+          fromKeystone &&
+          nonEmptyString(data.address) &&
+          nonEmptyString(data.contactId)
+        ) {
+          const outcome = await addKeystonePerson(
+            {
+              organizationId,
+              kind: "newsletter",
+              email: data.address,
+              occurredAt: eventTime(event.time),
+              dedupeKey: `herald.contact:${data.contactId}`,
+            },
+            db,
+            limitsFor ? { limitsFor } : {},
+          );
+          // biome-ignore lint/suspicious/noConsole: webhook observability
+          console.log(
+            `[Herald events] Keystone newsletter subscriber in ${organizationId}: ${outcome}`,
+          );
+        }
       } catch (err) {
         console.error(
-          "[Herald events] failed to withdraw email consent:",
+          "[Herald events] failed to apply event:",
           err instanceof Error ? err.message : "unknown error",
         );
         set.status = 500;
