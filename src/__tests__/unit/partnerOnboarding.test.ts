@@ -75,6 +75,26 @@ describe("partner onboarding countersignature", () => {
     ).toBe("MatterForge LLC, by Jane Owner");
   });
 
+  test("adds the signer's title when the workspace sets one", () => {
+    expect(
+      countersignLabel(
+        "MatterForge LLC",
+        { name: "Brian Cooper", email: "brian@example.com" },
+        " Owner ",
+      ),
+    ).toBe("MatterForge LLC, by Brian Cooper, Owner");
+    expect(
+      countersignLabel(
+        "MatterForge LLC",
+        { name: "Brian Cooper", email: "brian@example.com" },
+        "  ",
+      ),
+    ).toBe("MatterForge LLC, by Brian Cooper");
+    expect(
+      countersignLabel(null, { name: "Jane Owner", email: "j@x.test" }, "CEO"),
+    ).toBe("Jane Owner, CEO");
+  });
+
   test("falls back to the owner's email, and to the owner alone", () => {
     expect(countersignLabel("MatterForge LLC", { email: "jane@example.com" })).toBe(
       "MatterForge LLC, by jane@example.com",

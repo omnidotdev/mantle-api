@@ -15,6 +15,7 @@ import { createHash, randomUUID } from "node:crypto";
 
 import { sql } from "drizzle-orm";
 
+import { personLegalNameSql } from "lib/people/legalName";
 import {
   SignetError,
   sendSignetTemplate,
@@ -179,14 +180,17 @@ export const coverText = (agreement: string): string =>
 
 /**
  * The company's countersignature line: its legal name, by the person signing
- * for it, e.g. "MatterForge LLC, by Jane Doe". The person alone when the
- * workspace has no company name
+ * for it and their title when set, e.g. "MatterForge LLC, by Jane Doe, Owner".
+ * The person alone when the workspace has no company name
  */
 export const countersignLabel = (
   companyName: string | null | undefined,
   signer: { name?: string | null; email: string },
+  signerTitle?: string | null,
 ): string => {
-  const person = signer.name?.trim() || signer.email.trim();
+  const title = signerTitle?.trim();
+  const named = signer.name?.trim() || signer.email.trim();
+  const person = title ? `${named}, ${title}` : named;
   const company = companyName?.trim();
   return (company ? `${company}, by ${person}` : person).slice(
     0,
@@ -328,10 +332,10 @@ export const sendPartnerOnboarding = async (
                  p.payout_method, p.onboarding_sent_on::text AS onboarding_sent_on,
                  p.onboarding_request_key, p.agreement_text,
                  ${OUTSTANDING} AS outstanding,
-                 coalesce(nullif(trim(concat_ws(' ', pe.first_name, pe.last_name)), ''), co.name, '') AS name,
+                 coalesce(${personLegalNameSql}, co.name, '') AS name,
                  nullif(trim(coalesce(pe.emails[1], co.email, '')), '') AS email,
                  prog.name AS program_name, prog.terms, prog.buyer_discount_percent,
-                 s.company_name,
+                 s.company_name, s.signer_title,
                  (SELECT rc.code FROM referral_code rc
                    WHERE rc.partner_id = p.id
                    ORDER BY rc.active DESC, rc.created_at LIMIT 1) AS code
@@ -502,6 +506,9 @@ export const sendPartnerOnboarding = async (
               ? partner.company_name
               : null,
             input.owner,
+            typeof partner.signer_title === "string"
+              ? partner.signer_title
+              : null,
           ),
         },
       },

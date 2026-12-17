@@ -309,6 +309,31 @@ describe("dispatchPartner", () => {
     expect(sent[0]!.text).toBe("Code AUD10. [UNKNOWN] stays. Free pieces too.\n");
   });
 
+  test("a middle name joins the full name and the signer, never the greeting", async () => {
+    const sent = mockHerald();
+    const signet = mockSignet();
+    await ctx.pool.query(
+      "update person set middle_name = 'Lorea' where id = (select person_id from partner where id = $1)",
+      [partnerId],
+    );
+    await ctx.pool.query(
+      "insert into referral_code (organization_id, partner_id, code) values ($1, $2, 'AUD10')",
+      [ORG, partnerId],
+    );
+    await ctx.pool.query(
+      "update partner_program set welcome_subject = 'You are in, [NAME]', welcome_message = 'Agreement for [FULL NAME].' where id = $1",
+      [programId],
+    );
+
+    const result = await dispatch();
+    expect(result.errors).toBeUndefined();
+    expect(sent[0]!.subject).toBe("You are in, Audrey");
+    expect(sent[0]!.text).toBe("Agreement for Audrey Lorea Hale.\n");
+    expect(signet[0]!.signers).toEqual([
+      { name: "Audrey Lorea Hale", email: "audrey@example.com" },
+    ]);
+  });
+
   test("a welcome with a blank nothing fills is refused before anything is sent", async () => {
     const sent = mockHerald();
     const signet = mockSignet();
