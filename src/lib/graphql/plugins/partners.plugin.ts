@@ -479,6 +479,13 @@ const PartnersPlugin = makeExtendSchemaPlugin((build) => {
 				latestOn: Date!
 			}
 
+			type PartnerCouponToCreate {
+				referralCodeId: UUID!
+				code: String!
+				partnerId: UUID!
+				partnerName: String!
+			}
+
 			type PartnerCouponToTurnOff {
 				referralCodeId: UUID!
 				code: String!
@@ -499,6 +506,12 @@ const PartnersPlugin = makeExtendSchemaPlugin((build) => {
 			}
 
 			type PartnerCodeAlerts {
+				"""
+				Codes Mantle made for an Etsy program (approving an application)
+				whose Etsy coupon is not confirmed live yet. Create the coupon in
+				Etsy, then clear the code's etsyCouponPending
+				"""
+				couponsToCreate: [PartnerCouponToCreate!]!
 				"""
 				Etsy coupons whose code stopped earning (switched off, or its partner
 				paused, removed or past their end date), until the owner confirms the

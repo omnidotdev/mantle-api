@@ -7,6 +7,7 @@ import {
   CHANNELS_READ_SCOPE,
   ORDERS_READ_SCOPE,
   ORDERS_WRITE_SCOPE,
+  PARTNERS_APPLY_SCOPE,
   PARTNERS_READ_SCOPE,
 } from "./graphqlAccess";
 
@@ -38,6 +39,7 @@ export const API_KEY_SCOPES: readonly string[] = [
   ORDERS_READ_SCOPE,
   ORDERS_WRITE_SCOPE,
   PARTNERS_READ_SCOPE,
+  PARTNERS_APPLY_SCOPE,
 ];
 
 const KEY_PATTERN = /^mk_[A-Za-z0-9_-]{43}$/;

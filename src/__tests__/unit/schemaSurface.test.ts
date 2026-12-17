@@ -94,6 +94,12 @@ const POLICY: SchemaSurfacePolicy = {
       "owner or admin of the commission's workspace (assertWorkspaceAdmin), Partners on (assertModuleEnabled)",
     sendPartnerOnboarding:
       "owner or admin of the partner's workspace (assertWorkspaceAdmin), Partners on (assertModuleEnabled), signed in as a person (Signet sends on their behalf)",
+    submitPartnerApplication:
+      "a workspace API key with partners:apply (its own workspace), or a trusted service or owner or admin of the workspace (assertWorkspaceAdmin); answers only that it was received",
+    approvePartnerApplication:
+      "owner or admin of the application's workspace (assertWorkspaceAdmin), Partners on (assertModuleEnabled)",
+    declinePartnerApplication:
+      "owner or admin of the application's workspace (assertWorkspaceAdmin), Partners on (assertModuleEnabled)",
   },
 };
 

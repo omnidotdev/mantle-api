@@ -71,6 +71,12 @@ import { jsonPgSmartTags } from "postgraphile/utils";
  * its value to trusted services and workspace owners and admins only
  */
 const HIDDEN = { behavior: "-*" } as const;
+/**
+ * Partner applications come in through submitPartnerApplication and are
+ * reviewed through approvePartnerApplication and declinePartnerApplication
+ * only (`-insert -update`); an owner may still delete spam
+ */
+const APPLICATION_HISTORY = { behavior: "-insert -update" } as const;
 const CREATE_ONLY = { behavior: "-attribute:update" } as const;
 const APPEND_ONLY = { behavior: "-insert -update -delete" } as const;
 const READ_ONLY = { behavior: "-insert -update -delete" } as const;
@@ -121,6 +127,7 @@ const WORKSPACE_TABLES = [
   "listing_template",
   "organization_settings",
   "partner",
+  "partner_application",
   "partner_program",
   "payout",
   "person",
@@ -148,6 +155,7 @@ const HideInternalDataPlugin = jsonPgSmartTags(
         conversion: { tags: READ_ONLY },
         commission: { tags: READ_ONLY },
         payout: { tags: READ_ONLY },
+        partner_application: { tags: APPLICATION_HISTORY },
         person_activity: { tags: READ_ONLY },
         email_campaign: { tags: CAMPAIGN_HISTORY },
         email_recipient: { tags: RECIPIENT_HISTORY },

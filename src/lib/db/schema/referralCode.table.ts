@@ -24,7 +24,9 @@ export const REFERRAL_CODE_CHANNELS = ["etsy"] as const;
  * with its partner for good (lib/partners/codes). Etsy has no coupon API, so
  * once a code stops earning (switched off, or its partner paused, removed or
  * ended) its Etsy coupon is listed to turn off until the owner confirms it is
- * off (`etsy_coupon_off_at`)
+ * off (`etsy_coupon_off_at`). A code Mantle made (approving a partner
+ * application) waits as a coupon to create in Etsy until the owner confirms
+ * it is live (`etsy_coupon_pending`), so no partner is sent a dead code
  */
 export const referralCodeTable = pgTable(
   "referral_code",
@@ -40,6 +42,11 @@ export const referralCodeTable = pgTable(
       .notNull()
       .default("etsy"),
     active: boolean().notNull().default(true),
+    /**
+     * Set when Mantle made the code for an Etsy program: its coupon still has
+     * to be created in Etsy. The owner clears it once the coupon is live
+     */
+    etsyCouponPending: boolean("etsy_coupon_pending").notNull().default(false),
     /** When the owner confirmed its Etsy coupon is turned off */
     etsyCouponOffAt: timestamp("etsy_coupon_off_at", {
       precision: 6,
