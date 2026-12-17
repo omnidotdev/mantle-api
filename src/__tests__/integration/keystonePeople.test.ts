@@ -55,7 +55,11 @@ const limitedTo = (max: number) => async (): Promise<ResolvedLimits> => ({
  */
 const inbox = new Map<
   string,
-  { organizationId: string; contact: FormSender; siteName: string }
+  {
+    organizationId: string;
+    contact: FormSender & { message?: string };
+    siteName: string;
+  }
 >();
 let inboxReads = 0;
 let keystoneDown = false;
@@ -79,7 +83,13 @@ const readInbox: ReadFormSubmission = async (
       siteName: entry.siteName,
       formName: "contact",
       submittedAt: "2026-12-16T12:00:00.000Z",
-      contact: entry.contact,
+      // Keystone's default read leaves the message out
+      contact: {
+        email: entry.contact.email,
+        name: entry.contact.name,
+        phone: entry.contact.phone,
+        company: entry.contact.company,
+      },
     },
   };
 };
@@ -114,7 +124,7 @@ const readInboxMessage: ReadFormMessage = async (
  * inbox with these details
  */
 const formSubmitted = (
-  contact: FormSender = {},
+  contact: FormSender & { message?: string } = {},
   {
     inboxOrganizationId = ORG,
     eventOrganizationId = ORG,
@@ -767,6 +777,64 @@ describe("Keystone people", () => {
       const people = await peopleIn(ORG);
       expect(people).toHaveLength(1);
       expect(people[0]?.emailConsent).toBe(true);
+    });
+
+    describe("a removal delivered late, after the person signed up again", () => {
+      // removed at 13:00, but Vortex delivers it at 15:00, after the person
+      // signed up again as a new Herald contact and confirmed at 14:00
+      const lateRemoval = () =>
+        removed("2026-12-16T15:00:00.000Z", {
+          removedAt: "2026-12-16T13:00:00.000Z",
+          status: "subscribed",
+        });
+      const resignup = () =>
+        created({ contactId: "contact-2", confirmedAt: "2026-12-16T14:00:00.000Z" });
+
+      test("never takes back the newer consent when it lands after the sign-up", async () => {
+        await turnOn(ORG, { newsletter: true });
+        await send("/webhooks/herald-events", created());
+        await send("/webhooks/herald-events", resignup());
+
+        expect((await send("/webhooks/herald-events", lateRemoval())).status).toBe(
+          200,
+        );
+
+        const people = await peopleIn(ORG);
+        expect(people).toHaveLength(1);
+        expect(people[0]?.emailConsent).toBe(true);
+        expect(
+          new Date(people[0]?.emailConsentChangedAt ?? "").toISOString(),
+        ).toBe("2026-12-16T14:00:00.000Z");
+      });
+
+      test("ends with consent too when it lands before the sign-up, timed by removedAt", async () => {
+        await turnOn(ORG, { newsletter: true });
+        await send("/webhooks/herald-events", created());
+
+        await send("/webhooks/herald-events", lateRemoval());
+        const [withdrawn] = await peopleIn(ORG);
+        expect(withdrawn?.emailConsent).toBe(false);
+        // when Herald removed the contact, not when it was delivered
+        expect(new Date(withdrawn?.emailConsentChangedAt ?? "").toISOString()).toBe(
+          "2026-12-16T13:00:00.000Z",
+        );
+
+        await send("/webhooks/herald-events", resignup());
+        const people = await peopleIn(ORG);
+        expect(people).toHaveLength(1);
+        expect(people[0]?.emailConsent).toBe(true);
+      });
+
+      test("an unsubscribe still always withdraws, even one older than the sign-up", async () => {
+        await turnOn(ORG, { newsletter: true });
+        await send("/webhooks/herald-events", resignup());
+
+        await send(
+          "/webhooks/herald-events",
+          unsubscribed("2026-12-16T13:00:00.000Z"),
+        );
+        expect((await peopleIn(ORG))[0]?.emailConsent).toBe(false);
+      });
     });
 
     test("a sign-up delivered after an unsubscribe or removal adds nobody when no contact existed", async () => {

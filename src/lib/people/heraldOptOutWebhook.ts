@@ -80,8 +80,11 @@ interface HeraldOptOutWebhookDeps {
  * - `herald.contact.removed` from the workspace's Keystone newsletter (the
  *   workspace took the subscriber off the list in Keystone or Herald, or
  *   deleted the list): the workspace's contacts with that address stop
- *   consenting to email, exactly as for an unsubscribe, since Herald (the
- *   source of truth for subscriptions) no longer mails them. A subscriber
+ *   consenting to email, since Herald (the source of truth for subscriptions)
+ *   no longer mails that contact. Timed by `removedAt`, and only for a contact
+ *   whose consent last changed before it: unlike an unsubscribe, a removal is
+ *   one contact off one list, so a removal delivered after the person signed
+ *   up again and confirmed never takes that newer consent back. A subscriber
  *   removed while still `pending` never had consent, so nothing changes
  * - `herald.contact.created` for a Keystone newsletter subscriber
  *   (`signupIntegration: "keystone"`) who confirmed by email
@@ -90,8 +93,8 @@ interface HeraldOptOutWebhookDeps {
  *   and no later consent change was recorded (see addKeystonePerson). Herald
  *   owns subscriptions and consent; Mantle mirrors them
  *
- * Every opt-out and removal records its time as the contact's last consent
- * change, so a delayed or replayed sign-up never grants consent back. A
+ * Every opt-out and applied removal records its time as the contact's last
+ * consent change, so a delayed or replayed sign-up never grants consent back. A
  * Keystone newsletter opt-out or removal also records that subscriber's
  * sign-up as handled, so a sign-up delivered after it never adds a new contact
  * with consent either. Opt-outs and removals apply whether or not the
@@ -154,6 +157,14 @@ export const createHeraldOptOutWebhook = ({
           nonEmptyString(data.address)
         ) {
           const removal = event.type === "herald.contact.removed";
+          // a removal is timed by when Herald removed the contact, not when
+          // Vortex delivered it
+          const at =
+            removal &&
+            nonEmptyString(data.removedAt) &&
+            !Number.isNaN(Date.parse(data.removedAt))
+              ? data.removedAt
+              : event.time;
           // a subscriber removed before confirming never had consent to take
           // back (and their sign-up is never announced)
           const withdrawn =
@@ -162,7 +173,7 @@ export const createHeraldOptOutWebhook = ({
               : await withdrawConsentByEmail(
                   organizationId,
                   data.address,
-                  eventTime(event.time),
+                  eventTime(at),
                   db,
                   {
                     // a sign-up for this contact delivered after this event is
@@ -170,6 +181,10 @@ export const createHeraldOptOutWebhook = ({
                     receiptKey: nonEmptyString(data.contactId)
                       ? `herald.contact:${data.contactId}`
                       : undefined,
+                    // an unsubscribe suppresses the address for the whole
+                    // workspace, so it always applies; a removal only when it
+                    // is newer than the last consent change
+                    onlyIfNewer: removal,
                   },
                 );
           // biome-ignore lint/suspicious/noConsole: webhook observability

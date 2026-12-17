@@ -351,9 +351,15 @@ const linkCompany = async (
  * Withdraw the email consent of the workspace's contacts with an address,
  * after they unsubscribed from its Keystone newsletter or the workspace removed
  * them from it (Herald, the source of truth for subscriptions, no longer mails
- * them). Always withdraws, and records the event's time as the last consent
- * change, so a sign-up confirmed before it can never grant consent again. Only
- * ever inside `organizationId`. Returns how many contacts were stamped.
+ * them). Records the event's time as the last consent change, so a sign-up
+ * confirmed before it can never grant consent again. Only ever inside
+ * `organizationId`. Returns how many contacts were stamped.
+ *
+ * By default it always withdraws: an unsubscribe suppresses the address for
+ * the whole workspace in Herald. With `onlyIfNewer` (a removal, which takes
+ * one Herald contact off one list) it skips a contact whose consent changed at
+ * or after `at`, so a removal delivered late never undoes a newer confirmed
+ * sign-up or a consent change made in the app.
  *
  * With `receiptKey` (the key the subscriber's sign-up arrives under,
  * `herald.contact:<contact id>`), it also records that sign-up as handled in
@@ -366,7 +372,10 @@ export const withdrawConsentByEmail = async (
   /** ISO time of the unsubscribe or removal */
   at: string,
   db: typeof dbPool = dbPool,
-  { receiptKey }: { receiptKey?: string } = {},
+  {
+    receiptKey,
+    onlyIfNewer = false,
+  }: { receiptKey?: string; onlyIfNewer?: boolean } = {},
 ): Promise<number> =>
   db.transaction(async (tx) => {
     if (receiptKey)
@@ -386,6 +395,9 @@ export const withdrawConsentByEmail = async (
         and(
           eq(personTable.organizationId, organizationId),
           sql`exists (select 1 from unnest(${personTable.emails}) as e(address) where lower(e.address) = ${address.trim().toLowerCase()})`,
+          onlyIfNewer
+            ? sql`(${personTable.emailConsentChangedAt} is null or ${personTable.emailConsentChangedAt} < ${at}::timestamptz)`
+            : undefined,
         ),
       )
       .returning({ id: personTable.id });
