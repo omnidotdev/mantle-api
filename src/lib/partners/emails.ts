@@ -101,12 +101,16 @@ export interface DigestFacts {
   /** The day it goes out (YYYY-MM-DD) */
   day: string;
   currency: string;
-  /** Partners whose balance reached the minimum payment */
+  /**
+   * Partners whose balance reached the minimum payment, and ended partners
+   * whose last hold cleared (`final`), paid whatever their balance
+   */
   due: {
     name: string;
     owedCents: number;
     agreementSigned: boolean;
     taxFormReceived: boolean;
+    final: boolean;
   }[];
   /** Partners (not removed) who have not signed their agreement */
   unsigned: string[];
@@ -115,9 +119,24 @@ export interface DigestFacts {
   lastImportedOrderOn: string | null;
   couponsToTurnOff: { code: string; partnerName: string; reason: string }[];
   codesUsedAfterEnd: { code: string; orders: number; latestOn: string }[];
-  /** In January: partners paid $600 or more in the past calendar year */
+  /**
+   * Payments whose statement was not sent to the partner (it failed, or they
+   * had no email then)
+   */
+  unsentStatements: { name: string; paidOn: string; amountCents: number }[];
+  /**
+   * The Etsy Orders export to import so refunds and cancellations reach
+   * Mantle before commissions are approved: from this day (the longest hold
+   * plus a margin) to today. Null when no commission is pending
+   */
+  reimportFrom: string | null;
+  /**
+   * In January: partners paid at least the 1099-NEC threshold for the past
+   * calendar year (see ./taxForms)
+   */
   taxForms: {
     year: number;
+    thresholdCents: number;
     partners: { name: string; paidCents: number }[];
   } | null;
 }
@@ -132,9 +151,10 @@ const TURN_OFF_REASONS: Record<string, string> = {
 /**
  * The owner's monthly to-do list for the partner program, or null when there
  * is nothing to do. Lists partners ready to be paid (and what still blocks
- * them), agreements not signed, orders to review, Etsy orders to import,
- * coupons to turn off, codes still used after they stopped earning, and in
- * January the partners who need a 1099-NEC
+ * them), final payments due, statements not sent, agreements not signed,
+ * orders to review, Etsy orders to import (and the export that catches
+ * refunds before approval), coupons to turn off, codes still used after they
+ * stopped earning, and in January the partners who need a 1099-NEC
  */
 export const ownerDigest = (
   facts: DigestFacts,
@@ -151,9 +171,20 @@ export const ownerDigest = (
           p.agreementSigned ? null : "signed agreement",
           p.taxFormReceived ? null : "tax form",
         ].filter(Boolean);
-        return `${p.name}: ${money(p.owedCents)}${blockers.length ? ` (waiting on: ${blockers.join(", ")})` : ""}`;
+        return `${p.name}: ${money(p.owedCents)}${p.final ? ", final payment due" : ""}${blockers.length ? ` (waiting on: ${blockers.join(", ")})` : ""}`;
       }),
-      note: "Before paying, check that their recent posts with the code say they earn from it. Then pay them and record the payment in Mantle.",
+      note: facts.due.some((p) => p.final)
+        ? "Before paying, check that their recent posts with the code say they earn from it. Then pay them and record the payment in Mantle. A final payment is an ended partner's remaining balance, paid even below the minimum."
+        : "Before paying, check that their recent posts with the code say they earn from it. Then pay them and record the payment in Mantle.",
+    });
+
+  if (facts.unsentStatements.length)
+    sections.push({
+      title: "Payment statements not sent",
+      lines: facts.unsentStatements.map(
+        (p) => `${p.name}: ${money(p.amountCents)} paid ${formatDay(p.paidOn)}`,
+      ),
+      note: "Each payment comes with a statement of the orders it covers. Open the partner in Mantle and send it again.",
     });
 
   if (facts.unsigned.length)
@@ -184,6 +215,15 @@ export const ownerDigest = (
       note: "Download Etsy's Orders export and import it in Mantle so partners are credited.",
     });
 
+  if (facts.reimportFrom)
+    sections.push({
+      title: "Catch refunds before approval",
+      lines: [
+        `Import Etsy's Orders export covering ${formatDay(facts.reimportFrom)} through today, even if you imported some of those orders already.`,
+      ],
+      note: "Commissions are approved once their hold ends. A fresh export lets Mantle see refunds and cancellations first, so those orders earn nothing.",
+    });
+
   if (facts.couponsToTurnOff.length)
     sections.push({
       title: "Etsy coupons to turn off",
@@ -210,7 +250,7 @@ export const ownerDigest = (
       lines: facts.taxForms.partners.map(
         (p) => `${p.name}: ${money(p.paidCents)} paid`,
       ),
-      note: `These partners were paid $600 or more in ${facts.taxForms.year}. File a 1099-NEC for each by January 31.`,
+      note: `These partners were paid ${money(facts.taxForms.thresholdCents).replace(/\.00$/, "")} or more in ${facts.taxForms.year}. File a 1099-NEC for each by January 31.`,
     });
 
   if (!sections.length) return null;

@@ -288,7 +288,7 @@ describe("partner ledger", () => {
   test("a partner's own rule overrides the program's, only within its program", async () => {
     const { programId, partnerId } = await seed();
     await ctx.pool.query(
-      "insert into commission_rule (organization_id, program_id, partner_id, rate) values ($1, $2, $3, 0.2)",
+      "insert into commission_rule (organization_id, program_id, partner_id, rate, effective_on) values ($1, $2, $3, 0.2, '2026-11-01')",
       [ORG, programId, partnerId],
     );
     await run(programId, [{ date: "11/02/26", id: "7001", value: 50 }]);
@@ -311,6 +311,22 @@ describe("partner ledger", () => {
       rate: "0.1500",
       amount: "7.50",
     });
+  });
+
+  test("a partner's own rule reaches only orders from the day it takes effect", async () => {
+    const { programId, partnerId } = await seed();
+    await ctx.pool.query(
+      "insert into commission_rule (organization_id, program_id, partner_id, rate, effective_on) values ($1, $2, $3, 0.2, '2026-11-10')",
+      [ORG, programId, partnerId],
+    );
+    await run(programId, [
+      { date: "11/02/26", id: "7101", value: 50 },
+      { date: "11/12/26", id: "7102", value: 50 },
+    ]);
+    expect((await commissions()).map((c) => c.rate)).toEqual([
+      "0.1500",
+      "0.2000",
+    ]);
   });
 
   test("another program's partner code is not reported as a shop-wide promo", async () => {

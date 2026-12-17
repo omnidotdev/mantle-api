@@ -17,6 +17,7 @@ import {
   applyImportPlan,
   commissionCentsByPartner,
   fromCents,
+  hasRule,
   loadExistingConversions,
   loadProgramContext,
   loadSyncedOrders,
@@ -255,9 +256,9 @@ export const importEtsyOrders = async (
           newCommission: fromCents(commissions.get(p.partnerId) ?? 0),
         })),
         verifiedAgainstSync: plan.verifiedAgainstSync,
-        missingCommissionRule:
-          !context.defaultRule &&
-          context.partners.some((p) => !context.partnerRules.has(p.id)),
+        missingCommissionRule: context.partners.some(
+          (p) => !hasRule(context, p.id),
+        ),
       };
 
       if (input.dryRun) throw new DryRunRollback(result);

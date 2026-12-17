@@ -113,6 +113,52 @@ const checkAgreementWriter = async (
   await assertWorkspaceAdmin(caller, organizationId as string);
 };
 
+/**
+ * Before a partner is paused: refuse a pause without a reason, which the
+ * owner gives the partner. A reason already stored counts when the patch
+ * leaves it alone
+ */
+const checkPauseReason = async (
+  db: Db,
+  caller: Caller,
+  input: Record<string, unknown> | null,
+): Promise<void> => {
+  const patch = (input?.patch ?? input) as Record<string, unknown> | null;
+  if (!patch) return;
+
+  const given = (value: unknown) =>
+    typeof value === "string" && value.trim().length > 0;
+  let status = patch.status;
+  let reason = patch.pauseReason;
+
+  if (input?.patch) {
+    if (typeof input.rowId !== "string") return;
+    const [row] = await queryOf(db)(
+      "SELECT organization_id, status, pause_reason FROM partner WHERE id = $1",
+      [input.rowId],
+    );
+    if (!row || !writesIn(caller.organizationIds, row.organization_id)) return;
+    if (!("status" in patch)) status = row.status;
+    if (!("pauseReason" in patch)) reason = row.pause_reason;
+  } else if (!writesIn(caller.organizationIds, patch.organizationId)) return;
+
+  if (status === "paused" && !given(reason))
+    throw new GraphQLError(
+      "Say why you are pausing this partner. Their code stops earning while paused, and you tell them the reason",
+      { extensions: { code: "PAUSE_REASON_REQUIRED" } },
+    );
+};
+
+/** Before a partner is created or edited: the agreement writer and pause checks */
+const checkPartnerWrite = async (
+  db: Db,
+  caller: Caller,
+  input: Record<string, unknown> | null,
+): Promise<void> => {
+  await checkAgreementWriter(db, caller, input);
+  await checkPauseReason(db, caller, input);
+};
+
 /** Run a check on the mutation's input before it writes */
 const checkBefore = (
   check: (
@@ -189,9 +235,10 @@ const afterPartnerWrite: PlanWrapperFn = EXPORTABLE(
 /**
  * Partners module: a partner's status change has the same effect whichever
  * client makes it (lib/partners/lifecycle). Removing a partner ends their
- * earning on the removal day; pausing one holds their sales for review from
- * the first day of the pause. Runs once the generated create or update has
- * committed, so the mutation's payload shows the row as written.
+ * earning after the removal day; pausing one holds their sales for review
+ * from the first day of the pause, and needs a reason. Runs once the
+ * generated create or update has committed, so the mutation's payload shows
+ * the row as written.
  *
  * Only owners and admins record when a partner signed their agreement,
  * which unlocks emailing and paying them.
@@ -203,15 +250,11 @@ const afterPartnerWrite: PlanWrapperFn = EXPORTABLE(
 const PartnerLifecyclePlugin = wrapPlans({
   Mutation: {
     createPartner: checkBefore(
-      checkAgreementWriter,
+      checkPartnerWrite,
       ["input", "partner"],
       afterPartnerWrite,
     ),
-    updatePartner: checkBefore(
-      checkAgreementWriter,
-      ["input"],
-      afterPartnerWrite,
-    ),
+    updatePartner: checkBefore(checkPartnerWrite, ["input"], afterPartnerWrite),
     createReferralCode: checkBefore(checkNewCode, ["input", "referralCode"]),
     deleteReferralCode: checkBefore(checkCodeDelete, ["input"]),
   },

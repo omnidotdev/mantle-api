@@ -1539,6 +1539,7 @@ type Partner implements Node {
   agreementSha256: String
   agreementVersion: String
   agreementSentAt: Datetime
+  pauseReason: String
 
   """Reads a single `Company` that is related to this `Partner`."""
   company: Company
@@ -5345,6 +5346,7 @@ type Payout implements Node {
   voidReason: String
   createdAt: Datetime
   updatedAt: Datetime
+  statementSentAt: Datetime
 
   """Reads a single `Partner` that is related to this `Payout`."""
   partner: Partner
@@ -5434,6 +5436,7 @@ type CommissionRule implements Node {
   levels: JSON
   createdAt: Datetime
   updatedAt: Datetime
+  effectiveOn: Date
 
   """Reads a single `Partner` that is related to this `CommissionRule`."""
   partner: Partner
@@ -6469,54 +6472,6 @@ input ChannelConnectionInput {
   updatedAt: Datetime
 }
 
-"""The output of our create `CommissionRule` mutation."""
-type CreateCommissionRulePayload {
-  """
-  The exact same `clientMutationId` that was provided in the mutation input,
-  unchanged and unused. May be used by a client to track mutations.
-  """
-  clientMutationId: String
-
-  """The `CommissionRule` that was created by this mutation."""
-  commissionRule: CommissionRule
-
-  """
-  Our root query field type. Allows us to run any query from our mutation payload.
-  """
-  query: Query
-
-  """An edge for our `CommissionRule`. May be used by Relay 1."""
-  commissionRuleEdge(
-    """The method to use when ordering `CommissionRule`."""
-    orderBy: [CommissionRuleOrderBy!]! = [PRIMARY_KEY_ASC]
-  ): CommissionRuleEdge
-}
-
-"""All input for the create `CommissionRule` mutation."""
-input CreateCommissionRuleInput {
-  """
-  An arbitrary string value with no semantic meaning. Will be included in the
-  payload verbatim. May be used to track mutations by the client.
-  """
-  clientMutationId: String
-
-  """The `CommissionRule` to be created by this mutation."""
-  commissionRule: CommissionRuleInput!
-}
-
-"""An input for mutations affecting `CommissionRule`"""
-input CommissionRuleInput {
-  rowId: UUID
-  organizationId: String!
-  programId: UUID!
-  partnerId: UUID
-  kind: String
-  rate: BigFloat
-  levels: JSON
-  createdAt: Datetime
-  updatedAt: Datetime
-}
-
 """The output of our create `Company` mutation."""
 type CreateCompanyPayload {
   """
@@ -7033,6 +6988,7 @@ input PartnerInput {
   updatedAt: Datetime
   pausedOn: Date
   agreementSignedOn: Date
+  pauseReason: String
 }
 
 """The output of our create `PartnerProgram` mutation."""
@@ -7729,56 +7685,6 @@ input ChannelConnectionPatch {
   updatedAt: Datetime
 }
 
-"""The output of our update `CommissionRule` mutation."""
-type UpdateCommissionRulePayload {
-  """
-  The exact same `clientMutationId` that was provided in the mutation input,
-  unchanged and unused. May be used by a client to track mutations.
-  """
-  clientMutationId: String
-
-  """The `CommissionRule` that was updated by this mutation."""
-  commissionRule: CommissionRule
-
-  """
-  Our root query field type. Allows us to run any query from our mutation payload.
-  """
-  query: Query
-
-  """An edge for our `CommissionRule`. May be used by Relay 1."""
-  commissionRuleEdge(
-    """The method to use when ordering `CommissionRule`."""
-    orderBy: [CommissionRuleOrderBy!]! = [PRIMARY_KEY_ASC]
-  ): CommissionRuleEdge
-}
-
-"""All input for the `updateCommissionRule` mutation."""
-input UpdateCommissionRuleInput {
-  """
-  An arbitrary string value with no semantic meaning. Will be included in the
-  payload verbatim. May be used to track mutations by the client.
-  """
-  clientMutationId: String
-  rowId: UUID!
-
-  """
-  An object where the defined keys will be set on the `CommissionRule` being updated.
-  """
-  patch: CommissionRulePatch!
-}
-
-"""
-Represents an update to a `CommissionRule`. Fields that are set will be updated.
-"""
-input CommissionRulePatch {
-  rowId: UUID
-  kind: String
-  rate: BigFloat
-  levels: JSON
-  createdAt: Datetime
-  updatedAt: Datetime
-}
-
 """The output of our update `Company` mutation."""
 type UpdateCompanyPayload {
   """
@@ -8380,6 +8286,7 @@ input PartnerPatch {
   updatedAt: Datetime
   pausedOn: Date
   agreementSignedOn: Date
+  pauseReason: String
 }
 
 """The output of our update `PartnerProgram` mutation."""
@@ -9099,40 +9006,6 @@ type DeleteChannelConnectionPayload {
 
 """All input for the `deleteChannelConnection` mutation."""
 input DeleteChannelConnectionInput {
-  """
-  An arbitrary string value with no semantic meaning. Will be included in the
-  payload verbatim. May be used to track mutations by the client.
-  """
-  clientMutationId: String
-  rowId: UUID!
-}
-
-"""The output of our delete `CommissionRule` mutation."""
-type DeleteCommissionRulePayload {
-  """
-  The exact same `clientMutationId` that was provided in the mutation input,
-  unchanged and unused. May be used by a client to track mutations.
-  """
-  clientMutationId: String
-
-  """The `CommissionRule` that was deleted by this mutation."""
-  commissionRule: CommissionRule
-  deletedCommissionRuleId: ID
-
-  """
-  Our root query field type. Allows us to run any query from our mutation payload.
-  """
-  query: Query
-
-  """An edge for our `CommissionRule`. May be used by Relay 1."""
-  commissionRuleEdge(
-    """The method to use when ordering `CommissionRule`."""
-    orderBy: [CommissionRuleOrderBy!]! = [PRIMARY_KEY_ASC]
-  ): CommissionRuleEdge
-}
-
-"""All input for the `deleteCommissionRule` mutation."""
-input DeleteCommissionRuleInput {
   """
   An arbitrary string value with no semantic meaning. Will be included in the
   payload verbatim. May be used to track mutations by the client.
@@ -10456,8 +10329,18 @@ type PartnerStatement {
   """
   writtenOff: BigFloat!
 
-  """Owed reaches the program's minimum payout"""
+  """
+  Owed reaches the program's minimum payout, or this is an ended
+  partner's final payment
+  """
   payNow: Boolean!
+
+  """
+  The partner ended (removed, or past their end date) and nothing of
+  theirs is on hold or in review: what is owed is their final payment,
+  paid even below the minimum
+  """
+  finalPayment: Boolean!
   pendingCount: Int!
   pendingAmount: BigFloat!
 
@@ -10486,7 +10369,8 @@ input RecordPartnerPayoutInput {
 
   """
   The amount paid; the whole amount owed when omitted, which must
-  reach the program's minimum payout
+  reach the program's minimum payout unless it is an ended partner's
+  final payment
   """
   amount: BigFloat
 
@@ -10521,6 +10405,62 @@ input ReversePartnerCommissionInput {
 type ReversePartnerCommissionPayload {
   """The commission after the reversal"""
   commission: Commission
+}
+
+"""A commission level: its rate applies once approved sales reach from"""
+input CommissionLevelInput {
+  """Approved sales in dollars, the first level at 0"""
+  from: BigFloat!
+
+  """Rate as a fraction, e.g. 0.15 for 15%"""
+  rate: BigFloat!
+}
+
+input SetCommissionRuleInput {
+  organizationId: String!
+  programId: UUID!
+
+  """A partner's own rule; the program's default when omitted"""
+  partnerId: UUID
+
+  """Fixed rate as a fraction, e.g. 0.15 for 15%"""
+  rate: BigFloat
+
+  """Rates by approved sales, the first level at 0"""
+  levels: [CommissionLevelInput!]
+
+  """A partner's rule only: back to the program's default"""
+  followDefault: Boolean
+
+  """
+  First sale date the rule applies to (UTC). Today for a first rule,
+  else 30 days from today, the notice the partner agreement gives
+  """
+  effectiveOn: Date
+}
+
+type SetCommissionRulePayload {
+  commissionRule: CommissionRule
+}
+
+input CancelCommissionRuleChangeInput {
+  organizationId: String!
+  programId: UUID!
+
+  """A partner's own rule; the program's default when omitted"""
+  partnerId: UUID
+}
+
+type CancelCommissionRuleChangePayload {
+  cancelledCount: Int!
+}
+
+input ResendPartnerStatementInput {
+  payoutId: UUID!
+}
+
+type ResendPartnerStatementPayload {
+  payout: Payout
 }
 
 input SendPartnerOnboardingInput {
@@ -12279,14 +12219,6 @@ type Mutation {
     input: CreateChannelConnectionInput!
   ): CreateChannelConnectionPayload
 
-  """Creates a single `CommissionRule`."""
-  createCommissionRule(
-    """
-    The exclusive input argument for this mutation. An object type, make sure to see documentation for this object’s fields.
-    """
-    input: CreateCommissionRuleInput!
-  ): CreateCommissionRulePayload
-
   """Creates a single `Company`."""
   createCompany(
     """
@@ -12470,14 +12402,6 @@ type Mutation {
     """
     input: UpdateChannelConnectionInput!
   ): UpdateChannelConnectionPayload
-
-  """Updates a single `CommissionRule` using a unique key and a patch."""
-  updateCommissionRule(
-    """
-    The exclusive input argument for this mutation. An object type, make sure to see documentation for this object’s fields.
-    """
-    input: UpdateCommissionRuleInput!
-  ): UpdateCommissionRulePayload
 
   """Updates a single `Company` using a unique key and a patch."""
   updateCompany(
@@ -12672,14 +12596,6 @@ type Mutation {
     """
     input: DeleteChannelConnectionInput!
   ): DeleteChannelConnectionPayload
-
-  """Deletes a single `CommissionRule` using a unique key."""
-  deleteCommissionRule(
-    """
-    The exclusive input argument for this mutation. An object type, make sure to see documentation for this object’s fields.
-    """
-    input: DeleteCommissionRuleInput!
-  ): DeleteCommissionRulePayload
 
   """Deletes a single `Company` using a unique key."""
   deleteCompany(
@@ -13050,6 +12966,45 @@ type Mutation {
     """
     input: ReversePartnerCommissionInput!
   ): ReversePartnerCommissionPayload
+
+  """
+  Set a program's default commission rule or a partner's own rule from
+  a day on. Rules are never changed in place: sales before that day
+  keep the terms they were made under. The day may be today or later,
+  or earlier only while no sale it would cover exists. Replaces any
+  change still scheduled for the same rule. Owners and admins, with
+  Partners on.
+  """
+  setCommissionRule(
+    """
+    The exclusive input argument for this mutation. An object type, make sure to see documentation for this object’s fields.
+    """
+    input: SetCommissionRuleInput!
+  ): SetCommissionRulePayload
+
+  """
+  Cancel the changes still scheduled for a program's default rule or a
+  partner's own rule. Cancelling again changes nothing. Owners and
+  admins, with Partners on.
+  """
+  cancelCommissionRuleChange(
+    """
+    The exclusive input argument for this mutation. An object type, make sure to see documentation for this object’s fields.
+    """
+    input: CancelCommissionRuleChangeInput!
+  ): CancelCommissionRuleChangePayload
+
+  """
+  Send a payment's statement to the partner again, such as one that
+  was not sent when the payment was recorded. Owners and admins, with
+  Partners on.
+  """
+  resendPartnerStatement(
+    """
+    The exclusive input argument for this mutation. An object type, make sure to see documentation for this object’s fields.
+    """
+    input: ResendPartnerStatementInput!
+  ): ResendPartnerStatementPayload
 
   """
   Ask Signet to email a partner the program's agreement and a W-9 to

@@ -199,7 +199,7 @@ describe("partner emails", () => {
       "update partner set agreement_signed_on = null where id = $1",
       [partnerId],
     );
-    expect(await sendPayoutStatement(ctx.db, ORG, payoutId)).toBe(false);
+    expect(await sendPayoutStatement(ctx.db, ORG, payoutId)).toBe("unsigned");
     expect(sent).toHaveLength(0);
   });
 
@@ -209,18 +209,57 @@ describe("partner emails", () => {
     await owe(programId);
     const { payoutId } = await pay(partnerId);
 
-    expect(await sendPayoutStatement(ctx.db, ORG, payoutId)).toBe(false);
+    expect(await sendPayoutStatement(ctx.db, ORG, payoutId)).toBe("no_email");
 
     // With an email, the workspace's domain must still be verified in Herald
     await ctx.pool.query(
       "update person set emails = array['jane@example.com'] where organization_id = $1",
       [ORG],
     );
-    expect(await sendPayoutStatement(ctx.db, ORG, payoutId)).toBe(false);
+    expect(await sendPayoutStatement(ctx.db, ORG, payoutId)).toBe("no_sender");
     expect(sent).toHaveLength(0);
 
+    // Not sent yet, so the payment has no sent time and the digest lists it
+    const unsent = await ctx.pool.query(
+      "select statement_sent_at from payout where id = $1",
+      [payoutId],
+    );
+    expect(unsent.rows[0]?.statement_sent_at).toBeNull();
+
     mockHerald();
-    expect(await sendPayoutStatement(ctx.db, ORG, payoutId)).toBe(true);
+    expect(await sendPayoutStatement(ctx.db, ORG, payoutId)).toBe("sent");
+    const sentAt = await ctx.pool.query(
+      "select statement_sent_at from payout where id = $1",
+      [payoutId],
+    );
+    expect(sentAt.rows[0]?.statement_sent_at).not.toBeNull();
+  });
+
+  test("an owner sends a statement again, and it records when it was sent", async () => {
+    const { programId, partnerId } = await seed();
+    await owe(programId);
+    const { payoutId } = await pay(partnerId);
+    const RESEND = /* GraphQL */ `
+      mutation ($input: ResendPartnerStatementInput!) {
+        resendPartnerStatement(input: $input) { payout { rowId statementSentAt } }
+      }
+    `;
+
+    // Herald does not verify the sender: refused with the reason
+    mockHerald(["other.test"]);
+    const refused = await asOwner().execute(RESEND, { input: { payoutId } });
+    expect(code(refused)).toBe("STATEMENT_NOT_SENT");
+
+    const byMember = await asMember().execute(RESEND, { input: { payoutId } });
+    expect(byMember.errors?.[0]?.message).toContain("owners and admins");
+
+    const sent = mockHerald();
+    const resent = await asOwner().execute<{
+      resendPartnerStatement: { payout: { statementSentAt: string | null } };
+    }>(RESEND, { input: { payoutId } });
+    expect(resent.errors).toBeUndefined();
+    expect(resent.data?.resendPartnerStatement.payout.statementSentAt).not.toBeNull();
+    expect(sent).toHaveLength(1);
   });
 
   test("only owners and admins record when the agreement was signed", async () => {
@@ -313,7 +352,7 @@ describe("partner emails", () => {
       expect(sent).toHaveLength(2);
     });
 
-    test("lists who is ready to pay and, in January, who needs a 1099-NEC", async () => {
+    test("lists who is ready to pay and, in January, who needs a 1099-NEC at that year's threshold", async () => {
       mockHerald();
       const { programId, partnerId } = await seed();
       await owe(programId);
@@ -322,13 +361,100 @@ describe("partner emails", () => {
       expect(await sendOwnerDigests(ctx.db, "2026-12-01", send)).toBe(1);
       expect(sent[0]!.text).toContain("Ready to pay\n- Jane Doe: $30.00");
 
+      const paid = (amount: number, paidOn: string) =>
+        ctx.pool.query(
+          "insert into payout (organization_id, partner_id, amount, currency, paid_on, disclosure_checked, statement_sent_at) values ($1, $2, $3, 'USD', $4, true, now())",
+          [ORG, partnerId, amount, paidOn],
+        );
+
+      const digestOn = async (day: string) => {
+        await ctx.pool.query(
+          "update partner_program set last_digest_on = null where organization_id = $1",
+          [ORG],
+        );
+        return sendOwnerDigests(ctx.db, day, send);
+      };
+
+      // $650 in 2025 needs a form ($600 threshold)
+      await paid(650, "2025-12-10");
+      expect(await digestOn("2026-01-01")).toBe(1);
+      expect(sent[1]!.text).toContain(
+        "1099-NEC forms for 2025\n- Jane Doe: $650.00 paid",
+      );
+      expect(sent[1]!.text).toContain("paid $600 or more in 2025");
+
+      // $650 in 2026 does not ($2,000 threshold), and there is nothing else to say
+      await paid(650, "2026-12-10");
+      expect(await digestOn("2027-01-01")).toBe(0);
+
+      // $2,100 in 2026 does
+      await paid(1450, "2026-12-20");
+      expect(await digestOn("2027-01-01")).toBe(1);
+      expect(sent[2]!.text).toContain(
+        "1099-NEC forms for 2026\n- Jane Doe: $2,100.00 paid",
+      );
+      expect(sent[2]!.text).toContain("paid $2,000 or more in 2026");
+    });
+
+    test("lists an ended partner's final payment and statements not sent", async () => {
+      mockHerald();
+      const { programId, partnerId } = await seed();
+      // One $100 order at 15%: $15 owed, below the $25 minimum
+      await importEtsyOrders(ctx.db, {
+        organizationId: ORG,
+        programId,
+        files: [
+          [HEADER, "11/02/26,1001,buyer-77,JANE10,USD,100.00,0.00,100.00,"].join(
+            "\n",
+          ),
+        ],
+        dryRun: false,
+      });
+      await approveCommissions(ctx.db, {
+        organizationId: ORG,
+        programId,
+        asOf: "2026-12-05",
+      });
+      const { sent, send } = capture();
+
+      expect(await sendOwnerDigests(ctx.db, "2026-12-01", send)).toBe(0);
+
       await ctx.pool.query(
-        "insert into payout (organization_id, partner_id, amount, currency, paid_on, disclosure_checked) values ($1, $2, 650, 'USD', '2026-12-10', true)",
+        "update partner set status = 'removed', ended_on = '2026-11-30' where id = $1",
+        [partnerId],
+      );
+      await ctx.pool.query(
+        "insert into payout (organization_id, partner_id, amount, currency, paid_on, disclosure_checked) values ($1, $2, 5, 'USD', '2026-11-20', true)",
         [ORG, partnerId],
       );
       expect(await sendOwnerDigests(ctx.db, "2027-01-01", send)).toBe(1);
-      expect(sent[1]!.text).toContain(
-        "1099-NEC forms for 2026\n- Jane Doe: $650.00 paid",
+      expect(sent[0]!.text).toContain(
+        "Ready to pay\n- Jane Doe: $10.00, final payment due",
+      );
+      expect(sent[0]!.text).toContain(
+        "Payment statements not sent\n- Jane Doe: $5.00 paid Nov 20, 2026",
+      );
+    });
+
+    test("asks for an export covering the hold plus a margin while commissions are pending", async () => {
+      mockHerald();
+      const { programId } = await seed();
+      await importEtsyOrders(ctx.db, {
+        organizationId: ORG,
+        programId,
+        files: [
+          [HEADER, "11/20/26,1001,buyer-77,JANE10,USD,100.00,0.00,100.00,"].join(
+            "\n",
+          ),
+        ],
+        dryRun: false,
+      });
+      const { sent, send } = capture();
+
+      expect(await sendOwnerDigests(ctx.db, "2026-12-01", send)).toBe(1);
+      // 30-day hold plus 15 days
+      expect(sent[0]!.text).toContain(
+        "Import Etsy's Orders export covering Oct 17, 2026 through today",
       );
     });
 

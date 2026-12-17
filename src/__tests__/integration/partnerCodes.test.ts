@@ -205,7 +205,7 @@ describe("partner codes", () => {
     expect((await alerts()).couponsToTurnOff).toEqual([]);
 
     await updateCode(codeId, { active: false });
-    await ctx.pool.query("update partner set status = 'paused' where id = $1", [ann]);
+    await ctx.pool.query("update partner set status = 'paused', pause_reason = 'Checking a post' where id = $1", [ann]);
     expect((await alerts()).couponsToTurnOff).toEqual([
       { code: "ANN10", partnerName: "Ann", reason: "partner_paused" },
       { code: "JANE10", partnerName: "Jane", reason: "code_off" },

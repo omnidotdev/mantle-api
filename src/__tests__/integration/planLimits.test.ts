@@ -533,7 +533,15 @@ describe("plan limits", () => {
           updatePartner(input: $input) { partner { status } }
         }
       `,
-      { input: { rowId, patch: { status } } },
+      {
+        input: {
+          rowId,
+          patch: {
+            status,
+            ...(status === "paused" ? { pauseReason: "Checking a post" } : {}),
+          },
+        },
+      },
     );
 
   const activePartners = async () =>

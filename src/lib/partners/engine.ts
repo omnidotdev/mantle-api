@@ -31,9 +31,21 @@ export interface EngineConversion {
   approved?: boolean;
 }
 
+/** How one sale is rated: a fixed rate, or levels when there is none */
+interface RuleTerms {
+  fixedRate: number | null;
+  levels: Level[];
+}
+
 export interface RateOptions {
   /** A partner's fixed rate (a custom deal), overriding the levels */
   fixedRate?: number | null;
+  /**
+   * The terms in force on a sale date (YYYY-MM-DD), so a rule change never
+   * reaches sales made before it. Without it every sale is rated with
+   * `fixedRate` and the levels given
+   */
+  ruleOn?: (occurredOn: string) => RuleTerms;
   /** Rates of approved or paid commissions by conversion id, which never change */
   frozenRates?: ReadonlyMap<string, number>;
   /** Highest approved sales ever reached in cents, so a level is never lost */
@@ -87,7 +99,8 @@ const dedupe = (conversions: EngineConversion[]) => [
 ];
 
 /**
- * Rate a partner's counted conversions in sale order. Each earns the level
+ * Rate a partner's counted conversions in sale order. Each earns under the
+ * terms in force on its sale date (see `ruleOn`): a fixed rate, or the level
  * reached so far by approved sales (never below the floor), so a level-up
  * applies from the next order; frozen (approved or paid) rates are kept
  */
@@ -104,10 +117,14 @@ export const rateConversions = (
     .filter((c) => c.counted)
     .sort(byOccurrence)
     .map((c) => {
+      const terms = options.ruleOn?.(c.occurredOn) ?? {
+        fixedRate: options.fixedRate ?? null,
+        levels,
+      };
       const rate =
         options.frozenRates?.get(c.id) ??
-        options.fixedRate ??
-        rateFor(Math.max(floor, approvedCents), levels);
+        terms.fixedRate ??
+        rateFor(Math.max(floor, approvedCents), terms.levels);
 
       lifetimeSalesCents += c.baseCents;
       if (c.approved) approvedCents += c.baseCents;

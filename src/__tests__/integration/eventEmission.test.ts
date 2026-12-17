@@ -72,7 +72,7 @@ const patch = (entity: string): Record<string, unknown> =>
     quote: { title: "Website v2" },
     payment: { reference: "wire-1" },
     product: { name: "Widget Pro" },
-    partner: { status: "paused" },
+    partner: { status: "paused", pauseReason: "Checking a post" },
   })[entity] ?? {};
 
 describe("event emission", () => {
