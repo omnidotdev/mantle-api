@@ -1,5 +1,7 @@
 # [BRAND] Partner Agreement
 
+Version [VERSION]
+
 This agreement is between **[COMPANY NAME]**, a [STATE OF FORMATION] [ENTITY TYPE] ("[BRAND]", "we" or "us"), and **[PARTNER NAME]** ("you"). It starts on [START DATE]. If you're signing for a business, "you" means that business, and you confirm you're allowed to sign for it.
 
 ## 1. Your code and commission
@@ -47,7 +49,7 @@ You confirm you have the rights to everything in your content, including music a
 - If something on a statement looks wrong, tell us within 60 days of getting it.
 - Each side keeps the other's non-public information private, like unreleased products and personal and payment details. We handle your details as our privacy policy describes ([PRIVACY URL]).
 - Either side can end this agreement at any time by email. You still get paid for orders made before it ended, once they clear the hold.
-- We can change these terms, including the rate, with 30 days' notice by email. Orders made before a change keep the terms they were made under. If you don't agree to a change, you can end this agreement before it takes effect.
+- We can change these terms, including the rate, with 30 days' notice by email. A change in your favor, like a higher rate, can start sooner. Orders made before a change keep the terms they were made under. If you don't agree to a change, you can end this agreement before it takes effect. Both sides can also agree to a change in writing, and email counts.
 - Notices under this agreement go to the email addresses each side has on file.
 - Each side is responsible for its own content and conduct. If someone makes a claim against us because of your content or because you broke this agreement, you cover our resulting costs, including reasonable legal fees.
 - Neither side is liable to the other for indirect damages or lost profits, and our total liability is capped at the commissions we owe you.
@@ -56,8 +58,6 @@ You confirm you have the rights to everything in your content, including music a
 - Earned payments, the content rights, privacy, your promise to cover claims, and the liability limits continue after this agreement ends.
 - Electronic signatures count as originals.
 - [STATE OF FORMATION] law governs this agreement, and any lawsuit goes to the state or federal courts in [STATE OF FORMATION]. If there's a dispute, both sides try to work it out by talking first.
-
-Version [VERSION]
 
 **[COMPANY NAME]**: ____________________  Date: __________
 

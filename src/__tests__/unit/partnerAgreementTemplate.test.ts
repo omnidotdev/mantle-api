@@ -90,7 +90,8 @@ describe("the canonical partner agreement", () => {
     const cover = coverText(fillPartnerAgreement(template, facts));
 
     expect(cover).not.toContain("____");
-    expect(cover.endsWith("Version 1 (December 17, 2026)\n")).toBe(true);
+    expect(cover.endsWith("by talking first.\n")).toBe(true);
+    expect(cover).toContain("Partner Agreement\n\nVersion 1 (December 17, 2026)\n");
   });
 });
 
