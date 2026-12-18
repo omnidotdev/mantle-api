@@ -13,8 +13,8 @@ You earn [RATE] of the item total on every order that uses your code, for as lon
 agreement runs. The item total is after the discount and doesn't include shipping or tax. If
 your code brings in steady sales, [BRAND] may offer you a higher rate.
 
-[BRAND] also sends you free pieces to show. You pick them and you keep them. How many and how
-often is up to [BRAND].
+[BRAND] also sends you free pieces to show, and they're yours to keep. You pick them. How many
+and how often is up to [BRAND].
 
 ## 2. Getting paid
 
@@ -28,8 +28,9 @@ statement listing the orders it covers.
 If this agreement ends, [BRAND] pays whatever is left once the last hold clears, even if it's
 under [MINIMUM].
 
-Before your first payment, you fill out a Form W-9 through [BRAND]'s secure signing link, never
-by email. [BRAND] files tax forms as the law requires. Your own taxes are yours to handle.
+Before your first payment, you fill out a Form W-9 through the secure signing link [BRAND]
+sends you. [BRAND] files tax forms as the law requires, and you're responsible for your own
+taxes.
 
 ## 3. Posting about [BRAND]
 
@@ -53,18 +54,18 @@ You own the posts, photos, and videos you make with [BRAND] pieces. You give [BR
 non-exclusive, worldwide, perpetual, and irrevocable right to use, reshare, edit, and caption
 that content, with your name and likeness, on any of its channels (social accounts, website,
 shop listings, and emails), crediting you where it can. While this agreement runs, that
-includes paid ads. After it ends, [BRAND] can keep using what it already has, but it won't
-start new paid ads featuring you.
+includes paid ads. After it ends, [BRAND] can keep using content it already has, and it won't
+start any new paid ads featuring you.
 
 You confirm you have the rights to everything in your content, including music and anyone who
 appears in it.
 
 ## 5. General
 
-- You're an independent partner, not an employee or agent of [BRAND], and you're at least 18.
+- You're an independent contractor and at least 18. You aren't an employee or agent of
+  [BRAND].
 - You can use [BRAND]'s name, logo, and product photos only to promote [BRAND].
-- This isn't exclusive. You can work with other brands, and [BRAND] can work with other
-  partners.
+- You can work with other brands, and [BRAND] can work with other partners.
 - Your code belongs to [BRAND], and [BRAND] can turn it off when this agreement ends.
 - If something on a statement looks wrong, tell [BRAND] within 60 days of getting it.
 - Each side keeps the other's non-public information private, like unreleased products and

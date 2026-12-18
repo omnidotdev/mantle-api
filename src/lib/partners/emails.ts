@@ -360,7 +360,7 @@ Your code is [CODE]. It gets your audience [DISCOUNT] off anything in the shop, 
 
 Payouts go out monthly once your balance hits [MINIMUM], after a [HOLD DAYS]-day window for returns, and each one comes with a statement of the orders it covers. Whenever you post about [BRAND], make it clear you're a partner (#ad works). The FTC requires it.
 
-The partner agreement and a W-9 come in a separate email with a secure signing link, so your tax info never goes over email. Either of us can end this anytime.
+You'll get the partner agreement and a W-9 in a separate email from Signet, the e-signing service we use. Either of us can end this anytime.
 
 Thanks,
 [SENDER]
