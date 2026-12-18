@@ -149,14 +149,14 @@ describe("the partner agreement template", () => {
     const shown = await draft();
     expect(shown?.blanks).toEqual([]);
     expect(shown?.text).toContain(
-      'This agreement is between **Northwind Goods LLC**, a Minnesota limited liability company\n("Northwind Goods", "we" or "us"), and **Jane Quinn Doe** ("you"). It starts on December 17, 2026.',
+      'This agreement is between **Northwind Goods LLC**, a Minnesota limited liability company ("Northwind Goods", "we" or "us"), and **Jane Quinn Doe** ("you"). It starts on December 17, 2026.',
     );
     expect(shown?.text).toContain(
       "Your code is `JANE`. It gives your audience 10% off at the Northwind Goods Etsy shop",
     );
     expect(shown?.text).toContain("`https://northwindco.etsy.com?coupon=JANE`");
     expect(shown?.text).toContain("You earn 10% of the item total");
-    expect(shown?.text).toContain("We pay once a month by Zelle when your balance reaches $25.");
+    expect(shown?.text).toContain("We pay once a month in US dollars by Zelle when your balance reaches $25.");
     expect(shown?.text).toContain("Version 1 (December 17, 2026)");
 
     const result = await asOwner().execute<{
