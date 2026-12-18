@@ -179,7 +179,10 @@ describe("the partner agreement template", () => {
     // The draft without its signature blanks, which Signet replaces
     const withoutSignatures = shown!.text
       .split("\n\n")
-      .filter((paragraph) => !/^_{3,}\s+Date:\s*_{3,}/.test(paragraph.trim()))
+      .filter(
+        (paragraph) =>
+          !/^(?:Signature:\s*)?_{3,}\s+Date:\s*_{3,}/.test(paragraph.trim()),
+      )
       .join("\n\n")
       .trim();
     expect(covers).toEqual([`${withoutSignatures}\n`]);

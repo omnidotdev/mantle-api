@@ -60,11 +60,12 @@ const CLAIM_SECONDS = 120;
 const SIGNATURE_BLANK = /^[^\n:]+:\s*_{3,}\s+Date:\s*_{3,}[ \t]*$/gim;
 
 /**
- * A stacked signature block: a line of blanks and `Date: ______`, then the
+ * A stacked signature block: `Signature: ______  Date: ______` (the label is
+ * optional), then the
  * signer's lines under it (name, title, company) up to the next blank line
  */
 const SIGNATURE_BLOCK =
-  /^_{3,}[ \t]+Date:[ \t]*_{3,}[ \t]*\\?[ \t]*(?:\n(?![ \t]*\n)[^\n]*)*/gm;
+  /^(?:Signature:[ \t]*)?_{3,}[ \t]+Date:[ \t]*_{3,}[ \t]*\\?[ \t]*(?:\n(?![ \t]*\n)[^\n]*)*/gm;
 
 /** Today as a UTC date (YYYY-MM-DD) */
 const today = () => new Date().toISOString().slice(0, 10);
