@@ -62,13 +62,13 @@ describe("partner onboarding agreement", () => {
 
 /** The company's countersignature on the agreement, after the partner's */
 describe("partner onboarding countersignature", () => {
-  test("is labeled with the company's legal name, by the owner", () => {
+  test("is labeled with the owner, then the company's legal name", () => {
     expect(
       countersignLabel(" MatterForge LLC ", {
         name: "Jane Owner",
         email: "jane@example.com",
       }),
-    ).toBe("MatterForge LLC, by Jane Owner");
+    ).toBe("Jane Owner, MatterForge LLC");
   });
 
   test("adds the signer's title when the workspace sets one", () => {
@@ -78,14 +78,14 @@ describe("partner onboarding countersignature", () => {
         { name: "Brian Cooper", email: "brian@example.com" },
         " Owner ",
       ),
-    ).toBe("MatterForge LLC, by Brian Cooper, Owner");
+    ).toBe("Brian Cooper, Owner, MatterForge LLC");
     expect(
       countersignLabel(
         "MatterForge LLC",
         { name: "Brian Cooper", email: "brian@example.com" },
         "  ",
       ),
-    ).toBe("MatterForge LLC, by Brian Cooper");
+    ).toBe("Brian Cooper, MatterForge LLC");
     expect(
       countersignLabel(null, { name: "Jane Owner", email: "j@x.test" }, "CEO"),
     ).toBe("Jane Owner, CEO");
@@ -93,7 +93,7 @@ describe("partner onboarding countersignature", () => {
 
   test("falls back to the owner's email, and to the owner alone", () => {
     expect(countersignLabel("MatterForge LLC", { email: "jane@example.com" })).toBe(
-      "MatterForge LLC, by jane@example.com",
+      "jane@example.com, MatterForge LLC",
     );
     expect(countersignLabel(null, { name: "Jane Owner", email: "j@x.test" })).toBe(
       "Jane Owner",

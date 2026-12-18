@@ -159,7 +159,7 @@ describe("the partner agreement template", () => {
     expect(shown?.text).toContain("We pay once a month in US dollars by Zelle when your balance reaches $25.");
     expect(shown?.text).not.toContain("Version");
     expect(shown?.text).toContain(
-      "**Northwind Goods LLC**, by Olive Owner, Owner: ____",
+      "**Olive Owner, Owner, Northwind Goods LLC**: ____",
     );
 
     const result = await asOwner().execute<{
