@@ -41,6 +41,8 @@ export const AGREEMENT_PLACEHOLDERS = [
   "[PRIVACY URL]",
   "[VERSION]",
   "[SIGNER]",
+  "[SIGNER NAME]",
+  "[SIGNER TITLE]",
   "[10]",
 ] as const;
 
@@ -235,6 +237,8 @@ export const agreementValues = (
         ? formatTermsVersion(facts.termsVersion, facts.termsVersionDate)
         : null,
     "[SIGNER]": signerText(facts.signerName, facts.signerTitle),
+    "[SIGNER NAME]": trimmed(facts.signerName),
+    "[SIGNER TITLE]": trimmed(facts.signerTitle),
     "[10]": discount,
   };
 };

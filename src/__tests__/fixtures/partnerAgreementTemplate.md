@@ -57,6 +57,10 @@ You confirm you have the rights to everything in your content, including music a
 - Electronic signatures count as originals.
 - [STATE OF FORMATION] law governs this agreement, and any lawsuit goes to the state or federal courts in [STATE OF FORMATION]. If there's a dispute, both sides try to work it out by talking first.
 
-**[SIGNER], [COMPANY NAME]**: ____________________  Date: __________
+____________________  Date: __________\
+[SIGNER NAME]\
+[SIGNER TITLE]\
+[COMPANY NAME]
 
-**[PARTNER NAME]**: ____________________  Date: __________
+____________________  Date: __________\
+[PARTNER NAME]
