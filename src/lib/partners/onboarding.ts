@@ -25,7 +25,6 @@ import {
   agreementBlanks,
   fillPartnerAgreement,
   loadAgreementSource,
-  signerText,
 } from "./agreement";
 import { brandName } from "./emails";
 import { PartnerLedgerError } from "./store";
@@ -60,6 +59,13 @@ const CLAIM_SECONDS = 120;
  */
 const SIGNATURE_BLANK = /^[^\n:]+:\s*_{3,}\s+Date:\s*_{3,}[ \t]*$/gim;
 
+/**
+ * A stacked signature block: a line of blanks and `Date: ______`, then the
+ * signer's lines under it (name, title, company) up to the next blank line
+ */
+const SIGNATURE_BLOCK =
+  /^_{3,}[ \t]+Date:[ \t]*_{3,}[ \t]*\\?[ \t]*(?:\n(?![ \t]*\n)[^\n]*)*/gm;
+
 /** Today as a UTC date (YYYY-MM-DD) */
 const today = () => new Date().toISOString().slice(0, 10);
 
@@ -90,30 +96,27 @@ export const agreementSnapshot = (text: string) => ({
 /** The agreement as Signet's cover document: without its signature blanks */
 export const coverText = (agreement: string): string =>
   `${agreement
+    .replace(SIGNATURE_BLOCK, "")
     .replace(SIGNATURE_BLANK, "")
     .replace(/\n{3,}/g, "\n\n")
     .trim()}\n`;
 
 /**
- * The company's countersignature line: the person signing for it, their title
- * when set, then the company's legal name, e.g. "Jane Doe, Owner, MatterForge
- * LLC".
- * The person alone when the workspace has no company name
+ * The company's countersignature, stacked under Signet's signature line: the
+ * person signing for it, their title when set, then the company's legal name,
+ * one per line ("Jane Doe\nOwner\nMatterForge LLC"). The person alone when
+ * the workspace has no company name
  */
 export const countersignLabel = (
   companyName: string | null | undefined,
   signer: { name?: string | null; email: string },
   signerTitle?: string | null,
-): string => {
-  const person =
-    signerText(signer.name?.trim() || signer.email, signerTitle) ??
-    signer.email.trim();
-  const company = companyName?.trim();
-  return (company ? `${person}, ${company}` : person).slice(
-    0,
-    MAX_SIGNATURE_LABEL,
-  );
-};
+): string =>
+  [signer.name?.trim() || signer.email.trim(), signerTitle, companyName]
+    .map((line) => line?.trim())
+    .filter(Boolean)
+    .join("\n")
+    .slice(0, MAX_SIGNATURE_LABEL);
 
 /** Sends a template through Signet; tests pass their own */
 type SendTemplate = (

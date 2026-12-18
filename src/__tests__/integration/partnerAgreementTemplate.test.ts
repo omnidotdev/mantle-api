@@ -159,7 +159,7 @@ describe("the partner agreement template", () => {
     expect(shown?.text).toContain("We pay once a month in US dollars by Zelle when your balance reaches $25.");
     expect(shown?.text).not.toContain("Version");
     expect(shown?.text).toContain(
-      "**Olive Owner, Owner, Northwind Goods LLC**: ____",
+      "Olive Owner\\\nOwner\\\nNorthwind Goods LLC",
     );
 
     const result = await asOwner().execute<{
@@ -178,10 +178,9 @@ describe("the partner agreement template", () => {
 
     // The draft without its signature blanks, which Signet replaces
     const withoutSignatures = shown!.text
-      .split("\n")
-      .filter((line) => !/:\s*_{3,}\s+Date:\s*_{3,}\s*$/.test(line))
-      .join("\n")
-      .replace(/\n{3,}/g, "\n\n")
+      .split("\n\n")
+      .filter((paragraph) => !/^_{3,}\s+Date:\s*_{3,}/.test(paragraph.trim()))
+      .join("\n\n")
       .trim();
     expect(covers).toEqual([`${withoutSignatures}\n`]);
   });
