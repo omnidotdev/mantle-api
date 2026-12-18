@@ -25,6 +25,7 @@ import {
   agreementBlanks,
   fillPartnerAgreement,
   loadAgreementSource,
+  signerText,
 } from "./agreement";
 import { brandName } from "./emails";
 import { PartnerLedgerError } from "./store";
@@ -103,9 +104,9 @@ export const countersignLabel = (
   signer: { name?: string | null; email: string },
   signerTitle?: string | null,
 ): string => {
-  const title = signerTitle?.trim();
-  const named = signer.name?.trim() || signer.email.trim();
-  const person = title ? `${named}, ${title}` : named;
+  const person =
+    signerText(signer.name?.trim() || signer.email, signerTitle) ??
+    signer.email.trim();
   const company = companyName?.trim();
   return (company ? `${company}, by ${person}` : person).slice(
     0,
@@ -304,7 +305,11 @@ export const sendPartnerOnboarding = async (
         "NO_AGREEMENT",
       );
 
-    const facts = { ...source.facts, partnerName };
+    const facts = {
+      ...source.facts,
+      partnerName,
+      signerName: input.owner.name?.trim() || input.owner.email,
+    };
     termsVersion = facts.termsVersion ?? null;
     const agreement = fillPartnerAgreement(
       input.agreement?.trim() ? input.agreement : terms,

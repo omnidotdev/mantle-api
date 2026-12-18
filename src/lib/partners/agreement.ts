@@ -40,6 +40,7 @@ export const AGREEMENT_PLACEHOLDERS = [
   "[MINIMUM]",
   "[PRIVACY URL]",
   "[VERSION]",
+  "[SIGNER]",
   "[10]",
 ] as const;
 
@@ -168,9 +169,28 @@ export interface AgreementFacts {
   termsVersion?: number | null;
   /** The day the terms version was set (YYYY-MM-DD) */
   termsVersionDate?: string | null;
+  /** Who signs for the company: the owner sending onboarding (name, else email) */
+  signerName?: string | null;
+  /** Their title from the workspace settings, e.g. Owner */
+  signerTitle?: string | null;
 }
 
 const trimmed = (value: string | null | undefined) => value?.trim() || null;
+
+/**
+ * The person signing for the company as the agreement and Signet's
+ * countersignature line both name them: "Jane Doe, Owner", or the name alone
+ * without a title
+ */
+export const signerText = (
+  name: string | null | undefined,
+  title?: string | null,
+): string | null => {
+  const person = trimmed(name);
+  if (!person) return null;
+  const role = trimmed(title);
+  return role ? `${person}, ${role}` : person;
+};
 
 /** Each blank's value from the facts; null when there is nothing to fill it */
 export const agreementValues = (
@@ -214,6 +234,7 @@ export const agreementValues = (
       facts.termsVersion != null && facts.termsVersionDate
         ? formatTermsVersion(facts.termsVersion, facts.termsVersionDate)
         : null,
+    "[SIGNER]": signerText(facts.signerName, facts.signerTitle),
     "[10]": discount,
   };
 };
@@ -269,6 +290,7 @@ export const loadAgreementSource = async (
                  prog.currency, prog.terms_version,
                  prog.terms_version_date::text AS terms_version_date,
                  s.company_name, s.state_of_formation, s.entity_type, s.privacy_url,
+                 s.signer_title,
                  (SELECT rc.code FROM referral_code rc
                    WHERE rc.partner_id = p.id
                    ORDER BY rc.active DESC, rc.created_at LIMIT 1) AS code,
@@ -308,6 +330,7 @@ export const loadAgreementSource = async (
       currency: text(row.currency),
       termsVersion: number(row.terms_version),
       termsVersionDate: text(row.terms_version_date),
+      signerTitle: text(row.signer_title),
     },
   };
 };
