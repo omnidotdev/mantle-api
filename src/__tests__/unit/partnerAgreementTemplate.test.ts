@@ -73,7 +73,7 @@ describe("the canonical partner agreement", () => {
     expect(filled).toContain("- Minnesota law governs this agreement,");
     expect(filled).not.toContain("Version");
     expect(filled).toContain(
-      "__________\\\nAnn Owner\\\nOwner\\\nNorthwind Goods LLC\n",
+      "__________\\\nSignature\\\nAnn Owner\\\nOwner\\\nNorthwind Goods LLC\n",
     );
   });
 
