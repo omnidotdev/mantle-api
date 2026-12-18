@@ -110,8 +110,24 @@ describe("the canonical partner agreement", () => {
     const cover = coverText(fillPartnerAgreement(template, facts));
 
     expect(cover).not.toContain("____");
+    expect(cover).not.toContain("Signature:");
     expect(cover.endsWith("by talking first.\n")).toBe(true);
     expect(cover).toStartWith("# Northwind Goods Partner Agreement\n\nThis agreement is between");
+  });
+});
+
+describe("signature blocks", () => {
+  test("drop for Signet with or without their Signature label", () => {
+    for (const line of [
+      "Signature: ______  Date: ______\\",
+      "______  Date: ______\\",
+    ]) {
+      const cover = coverText(
+        `# Terms\n\nPaid monthly.\n\n${line}\nJane Doe\nOwner\nNorthwind LLC\n\n${line}\nSam Lee\n`,
+      );
+
+      expect(cover).toBe("# Terms\n\nPaid monthly.\n");
+    }
   });
 });
 
