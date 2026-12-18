@@ -157,19 +157,22 @@ describe("the partner agreement template", () => {
     expect(shown?.text).toContain("`https://northwindco.etsy.com?coupon=JANE`");
     expect(shown?.text).toContain("You earn 10% of the item total");
     expect(shown?.text).toContain("We pay once a month in US dollars by Zelle when your balance reaches $25.");
-    expect(shown?.text).toContain("Version 1 (December 17, 2026)");
+    expect(shown?.text).not.toContain("Version");
     expect(shown?.text).toContain(
       "**Northwind Goods LLC**, by Olive Owner, Owner: ____",
     );
 
     const result = await asOwner().execute<{
       sendPartnerOnboarding: {
-        partner: { agreementVersion: string; agreementTermsVersion: number };
+        partner: {
+          agreementVersion: string | null;
+          agreementTermsVersion: number;
+        };
       };
     }>(SEND, { input: { partnerId } });
     expect(result.errors).toBeUndefined();
     expect(result.data?.sendPartnerOnboarding.partner).toMatchObject({
-      agreementVersion: "1 (December 17, 2026)",
+      agreementVersion: null,
       agreementTermsVersion: 1,
     });
 
