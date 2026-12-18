@@ -358,7 +358,7 @@ Welcome to [BRAND] partners, really glad to have you.
 
 Your code is [CODE]. It gets your audience [DISCOUNT] off anything in the shop, and you earn [RATE] on every order that uses it. This link applies it for them: [LINK]
 
-Payouts go out monthly once your balance hits [MINIMUM], after a [HOLD DAYS]-day window for returns, and each one comes with a statement of the orders it covers. Whenever you post about [BRAND], make it clear you're a partner (#ad works). The FTC requires it.
+Payouts go out monthly once your balance hits [MINIMUM], after a [HOLD DAYS]-day window for returns, and each one comes with a statement of the orders it covers. Whenever you post about [BRAND], make it clear up front that you're a partner (#ad works). The FTC requires it.
 
 You'll get the partner agreement and a W-9 in a separate email from Signet, the e-signing service we use. Either of us can end this anytime.
 
