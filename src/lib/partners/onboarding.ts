@@ -95,8 +95,9 @@ export const coverText = (agreement: string): string =>
     .trim()}\n`;
 
 /**
- * The company's countersignature line: its legal name, by the person signing
- * for it and their title when set, e.g. "MatterForge LLC, by Jane Doe, Owner".
+ * The company's countersignature line: the person signing for it, their title
+ * when set, then the company's legal name, e.g. "Jane Doe, Owner, MatterForge
+ * LLC".
  * The person alone when the workspace has no company name
  */
 export const countersignLabel = (
@@ -108,7 +109,7 @@ export const countersignLabel = (
     signerText(signer.name?.trim() || signer.email, signerTitle) ??
     signer.email.trim();
   const company = companyName?.trim();
-  return (company ? `${company}, by ${person}` : person).slice(
+  return (company ? `${person}, ${company}` : person).slice(
     0,
     MAX_SIGNATURE_LABEL,
   );
