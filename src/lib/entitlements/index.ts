@@ -52,6 +52,7 @@ const UNLIMITED = -1;
  * Mantle tiers in omni-api's product catalog (planConfigs.ts), which is the
  * source of truth: edit the catalog first, then this
  */
+// catalog-snapshot: mantle max_contacts max_invoices_per_month max_partner_programs max_partners (omni-api planConfigs.ts)
 const TIER_LIMITS: Record<string, PlanLimits> = {
   free: {
     max_contacts: 100,
