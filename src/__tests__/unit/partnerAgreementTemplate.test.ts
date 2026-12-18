@@ -52,22 +52,22 @@ describe("the canonical partner agreement", () => {
     expect(agreementBlanks(filled)).toEqual([]);
     expect(filled).toStartWith("# Northwind Goods Partner Agreement\n");
     expect(filled).toContain(
-      'This agreement is between **Northwind Goods LLC**, a Minnesota limited liability company\n("Northwind Goods"), and **Jane Q Doe** ("you"), starting **December 17, 2026**.',
+      'This agreement is between **Northwind Goods LLC**, a Minnesota limited liability company\n("Northwind Goods", "we" or "us"), and **Jane Q Doe** ("you"). It starts on December 17, 2026.',
     );
     expect(filled).toContain(
-      "`JANE` gives your audience **10% off** at the Northwind Goods Etsy shop",
+      "Your code is `JANE`. It gives your audience 10% off at the Northwind Goods Etsy shop",
     );
     expect(filled).toContain(
-      "**Your link:** `https://northwindco.etsy.com?coupon=JANE` applies the code",
+      "This link applies it for them: `https://northwindco.etsy.com?coupon=JANE`",
     );
-    expect(filled).toContain("**Your commission:** 10% of the item total");
-    expect(filled).toContain("Each order is held **30 days**");
+    expect(filled).toContain("You earn 10% of the item total");
+    expect(filled).toContain("Each order is held for 30 days");
     expect(filled).toContain(
-      "by **Zelle**, when your balance reaches **$25**.",
+      "We pay once a month by Zelle when your balance reaches $25.",
     );
-    expect(filled).toContain("even if it is under $25.");
+    expect(filled).toContain("even if it's under\n$25.");
     expect(filled).toContain("(northwind.example/privacy)");
-    expect(filled).toContain("- Minnesota law governs this agreement.");
+    expect(filled).toContain("- Minnesota law governs this agreement,");
     expect(filled).toContain("\nVersion 1 (December 17, 2026)\n");
   });
 

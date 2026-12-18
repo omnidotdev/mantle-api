@@ -354,15 +354,15 @@ export const DEFAULT_WELCOME_SUBJECT = "Welcome to the [BRAND] partner program";
  */
 export const DEFAULT_WELCOME_MESSAGE = `Hi [NAME],
 
-Welcome to the [BRAND] partner program, and thank you for joining.
+Welcome to [BRAND] partners, really glad to have you.
 
-Your code, [CODE], gives your audience [DISCOUNT] off anything in our shop, and you earn [RATE] on every order that uses it. Your personal link applies the code automatically: [LINK]
+Your code is [CODE]. It gets your audience [DISCOUNT] off anything in the shop, and you earn [RATE] on every order that uses it. This link applies it for them: [LINK]
 
-Commissions are paid monthly once your balance reaches [MINIMUM], after a [HOLD DAYS]-day window for returns, and each payment comes with a statement of the orders it includes. The only requirement is disclosing the partnership in posts that share your code (for example, #ad), per FTC guidelines. Either of us can end the arrangement at any time.
+Payouts go out monthly once your balance hits [MINIMUM], after a [HOLD DAYS]-day window for returns, and each one comes with a statement of the orders it covers. Whenever you post about [BRAND], make it clear you're a partner (#ad works). The FTC requires it.
 
-You'll also receive the partner agreement and a W-9 through a secure e-signature link, so your tax information is never shared over email. It only takes a few minutes.
+You'll get the partner agreement and a W-9 in a separate email from Signet, the e-signing service we use. Either of us can end this anytime.
 
-Best,
+Thanks,
 [SENDER]
 [BRAND]`;
 

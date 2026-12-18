@@ -1,87 +1,97 @@
 # [BRAND] Partner Agreement
 
 This agreement is between **[COMPANY NAME]**, a [STATE OF FORMATION] [ENTITY TYPE]
-("[BRAND]"), and **[PARTNER NAME]** ("you"), starting **[START DATE]**. If you sign for a
-business, "you" means that business, and you confirm you can sign for it.
+("[BRAND]", "we" or "us"), and **[PARTNER NAME]** ("you"). It starts on [START DATE]. If
+you're signing for a business, "you" means that business, and you confirm you're allowed to
+sign for it.
 
-Share [BRAND] pieces you actually like, and earn on every order your audience makes.
+## 1. Your code and commission
 
-## What you get
+Your code is `[CODE]`. It gives your audience [DISCOUNT] off at [SHOP] and anywhere else we
+accept it. This link applies it for them: [LINK]
 
-- **Your code:** `[CODE]` gives your audience **[DISCOUNT] off** at [SHOP], and
-  anywhere else [BRAND] accepts it.
-- **Your link:** [LINK] applies the code
-  automatically.
-- **Your commission:** [RATE] of the item total (after the discount, not counting shipping or
-  tax) on every order that uses your code, for as long as this agreement runs.
-- **Free samples:** [BRAND] sends you pieces you pick to show, yours to keep. How many and
-  how often is up to [BRAND].
-- **Room to grow:** partners who drive steady sales can be offered a higher rate.
+You earn [RATE] of the item total on every order that uses your code, for as long as this
+agreement runs. The item total is what the buyer pays for the items after the discount, without
+shipping or tax. If your code brings in steady sales, we may offer you a higher rate.
 
-## When you get paid
+We also send you free pieces from our shop to show, and they're yours to keep. You pick them,
+and we decide how many and how often.
 
-- Each order is held **[HOLD DAYS] days** to cover returns and cancellations. Refunded or cancelled
-  orders earn no commission.
-- [BRAND] pays once a month, by **[PAYMENT METHOD]**, when your balance reaches **[MINIMUM]**.
-  Smaller balances carry over to the next month. [BRAND] covers any transfer fees.
-- When this agreement ends, [BRAND] pays your remaining balance once the last hold clears,
-  even if it is under [MINIMUM].
-- You get a statement with each payment listing the orders it covers.
-- Before your first payment, you complete a **Form W-9** through [BRAND]'s secure signing
-  link, never by email.
-  [BRAND] issues tax forms as the law requires. You are responsible for your own taxes.
+## 2. Getting paid
 
-## What we ask of you
+Each order is held for [HOLD DAYS] days after it's placed, to cover returns and cancellations.
+Cancelled or fully refunded orders earn nothing, and a partly refunded order earns on the item
+total left after the refund. If an order is refunded after we've paid you for it, we take that commission
+out of a later payment.
 
-- **Say you're paid.** Every post or video about [BRAND] pieces clearly says you earn a
-  commission or got free product (for example "#ad" or "I earn from purchases with my code"),
-  as US advertising rules require, even when it doesn't share your code.
-- **Be honest.** Only say true things about [BRAND] products, and only about pieces you have
-  actually used.
-- **Follow platform rules.** Keep to the rules of the platforms you post on, and of the
-  marketplaces where [BRAND] sells.
-- **Don't** post your code on coupon or deal sites, use it on your own orders, run paid ads on
-  [BRAND]'s name, use the name in your own domains or account names, send spam, or present
-  yourself as [BRAND].
-- Orders tied to anything that breaks these rules earn no commission. While [BRAND] looks
-  into a possible problem, it may pause your code and hold the commissions involved, and it
-  tells you why.
+We pay once a month by [PAYMENT METHOD] when your balance reaches [MINIMUM]. Anything less
+carries over to the next month. We cover any transfer fees, and every payment comes with a
+statement listing the orders it covers.
 
-## Everything else
+If this agreement ends, we pay whatever is left once the last hold clears, even if it's under
+[MINIMUM].
 
-- You're an independent partner, not an employee or agent of [BRAND], and you are at
-  least 18.
-- You may use [BRAND]'s name, logo, and product photos only to promote [BRAND].
-- This is non-exclusive: you can work with other brands, and [BRAND] with other partners.
-- Your code belongs to [BRAND], and [BRAND] may turn it off when this agreement ends.
-- If something on a statement looks wrong, tell [BRAND] within 60 days of receiving it.
-- Each side keeps private what it learns about the other that isn't public, such as unreleased
-  products and each other's personal and payment details. [BRAND] handles your details as
-  its privacy policy describes ([PRIVACY URL]).
-- Either side can end this anytime by message. You still get paid for orders made before it
-  ended, once they clear the hold.
-- **Your content:** you keep ownership of the posts, photos, and videos you make featuring
-  [BRAND] pieces. You give [BRAND] a free, non-exclusive, worldwide, perpetual, and
-  irrevocable right to use, reshare, edit, and caption that content, with your name and
-  likeness, on any of its channels (social accounts, website, shop listings, and emails),
-  with credit to you where practical. While this agreement runs, that includes paid ads.
-  After it ends, [BRAND] keeps using what it already has but starts no new paid ads
-  featuring you. You confirm you have the rights to everything in your content, such as
-  music and people who appear in it.
-- [BRAND] may update these terms, including the rate, with 30 days' notice by message.
-  Orders made before a change keep the terms they were made under. If you don't agree to a
-  change, you can end this agreement before it takes effect.
-- Messages under this agreement go to the email addresses each side has on file.
+You fill out a Form W-9 through the secure signing link we send you, and we can't pay you until
+we have it. We file tax forms as the law requires, and you're responsible for your own taxes.
+
+## 3. Posting about [BRAND]
+
+Anything you post about us (posts, videos, stories, livestreams) has to say clearly, in the
+post itself, that you earn a commission or got free product. "#ad" works, and so does "I earn
+from purchases with my code". The FTC's Endorsement Guides (16 CFR Part 255) require this, even
+when the post doesn't include your code.
+
+Only say true things about our products, and only about pieces you've actually used. Follow the
+rules of the platforms you post on and of the marketplaces where we sell.
+
+Don't post your code on coupon or deal sites, use it on your own orders, bid on our name in
+search ads, use our name in your own domains or account names, send spam, or pretend to be
+[BRAND].
+
+Orders that come from breaking any of these rules earn nothing. If we think a rule may have been
+broken, we can pause your code and hold the commissions involved while we look into it, and
+we'll tell you why.
+
+## 4. Your content
+
+You own the posts, photos, and videos you make featuring our pieces. You give us a free,
+non-exclusive, worldwide, perpetual, and irrevocable right to use, reshare, edit, and caption
+that content, with your name and likeness, on any of our channels (social accounts, website,
+shop listings, and emails), crediting you where we can. While this agreement runs, that includes
+paid ads. After it ends, we can keep using content we already have, and we won't start any new
+paid ads featuring you.
+
+You confirm you have the rights to everything in your content, including music and anyone who
+appears in it.
+
+## 5. General
+
+- You're an independent contractor and at least 18. You aren't our employee or agent.
+- While this agreement runs, you can use our name, logo, and product photos, only to promote
+  [BRAND].
+- You can work with other brands, and we can work with other partners.
+- Your code belongs to us, and we can turn it off when this agreement ends.
+- If something on a statement looks wrong, tell us within 60 days of getting it.
+- Each side keeps the other's non-public information private, like unreleased products and
+  personal and payment details. We handle your details as our privacy policy describes
+  ([PRIVACY URL]).
+- Either side can end this agreement at any time by email. You still get paid for orders made
+  before it ended, once they clear the hold.
+- We can change these terms, including the rate, with 30 days' notice by email. Orders made
+  before a change keep the terms they were made under. If you don't agree to a change, you can
+  end this agreement before it takes effect.
+- Notices under this agreement go to the email addresses each side has on file.
 - Each side is responsible for its own content and conduct. Neither side is liable to the other
-  for indirect or lost-profit damages, and [BRAND]'s total liability is limited to the
-  commissions owed to you.
-- This is the whole agreement. If any part can't be enforced, the rest still applies.
-- Neither side can transfer this agreement without the other's OK, except that [BRAND] may
-  transfer it to a business that takes over its business.
-- Payment for orders already earned, the content rights, privacy, and the limits on liability
-  continue after this agreement ends.
+  for indirect damages or lost profits, and our total liability is capped at the commissions we
+  owe you.
+- This is the whole agreement. If part of it can't be enforced, the rest still stands.
+- Neither side can transfer this agreement without the other's OK, except that we can transfer
+  it to whoever takes over our business.
+- Earned payments, the content rights, privacy, and the liability limits continue after this
+  agreement ends.
 - Electronic signatures count as originals.
-- [STATE OF FORMATION] law governs this agreement. Both sides will try to resolve any dispute by talking
+- [STATE OF FORMATION] law governs this agreement, and any lawsuit goes to the state or federal
+  courts in [STATE OF FORMATION]. If there's a dispute, both sides try to work it out by talking
   first.
 
 Version [VERSION]
