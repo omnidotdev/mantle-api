@@ -107,7 +107,7 @@ describe("the partner agreement template", () => {
       `update organization_settings
           set company_name = 'Northwind Goods LLC', state_of_formation = 'Minnesota',
               entity_type = 'limited liability company',
-              privacy_url = 'northwind.example/privacy'
+              privacy_url = 'northwind.example/privacy', signer_title = 'Owner'
         where organization_id = $1`,
       [ORG],
     );
@@ -158,6 +158,9 @@ describe("the partner agreement template", () => {
     expect(shown?.text).toContain("You earn 10% of the item total");
     expect(shown?.text).toContain("We pay once a month in US dollars by Zelle when your balance reaches $25.");
     expect(shown?.text).toContain("Version 1 (December 17, 2026)");
+    expect(shown?.text).toContain(
+      "**Northwind Goods LLC**, by Olive Owner, Owner: ____",
+    );
 
     const result = await asOwner().execute<{
       sendPartnerOnboarding: {

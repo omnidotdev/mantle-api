@@ -9,8 +9,9 @@ import {
   fillPartnerAgreement,
   formatTermsVersion,
   formatWholeMoney,
+  signerText,
 } from "lib/partners/agreement";
-import { coverText } from "lib/partners/onboarding";
+import { countersignLabel, coverText } from "lib/partners/onboarding";
 
 import type { AgreementFacts } from "lib/partners/agreement";
 
@@ -38,6 +39,8 @@ const facts: AgreementFacts = {
   currency: "USD",
   termsVersion: 1,
   termsVersionDate: "2026-12-17",
+  signerName: "Ann Owner",
+  signerTitle: "Owner",
 };
 
 describe("the canonical partner agreement", () => {
@@ -69,6 +72,23 @@ describe("the canonical partner agreement", () => {
     expect(filled).toContain("(northwind.example/privacy)");
     expect(filled).toContain("- Minnesota law governs this agreement,");
     expect(filled).toContain("\nVersion 1 (December 17, 2026)\n");
+    expect(filled).toContain(
+      "**Northwind Goods LLC**, by Ann Owner, Owner: ____",
+    );
+  });
+
+  test("names the company's signer the way Signet's countersignature does", () => {
+    const filled = fillPartnerAgreement(template, facts);
+    const label = countersignLabel(
+      facts.companyName,
+      { name: "Ann Owner", email: "ann@northwind.example" },
+      facts.signerTitle,
+    );
+
+    expect(filled).toContain(`**Northwind Goods LLC**, by Ann Owner, Owner:`);
+    expect(label).toBe("Northwind Goods LLC, by Ann Owner, Owner");
+    expect(signerText("Ann Owner", null)).toBe("Ann Owner");
+    expect(signerText(" ", "Owner")).toBeNull();
   });
 
   test("names every blank it cannot fill", () => {

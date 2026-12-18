@@ -95,10 +95,17 @@ const agreementDraft = EXPORTABLE(
     async (partner: {
       id: string;
       organizationId: string;
+      observer?: Observer | null;
+      request?: Request;
     }): Promise<AgreementDraft> => {
+      const { fetchUserInfo } = await import("@omnidotdev/providers/auth");
       const { dbPool } = await import("lib/db/db");
+      const { userinfoUrl } = await import(
+        "lib/graphql/plugins/authentication.plugin"
+      );
       const { agreementBlanks, fillPartnerAgreement, loadAgreementSource } =
         await import("lib/partners/agreement");
+      const { signetOwnerOf } = await import("lib/signet/owner");
 
       const source = await loadAgreementSource(
         dbPool,
@@ -108,7 +115,20 @@ const agreementDraft = EXPORTABLE(
       const terms = source?.terms?.trim();
       if (!source || !terms) return null;
 
-      const text = fillPartnerAgreement(terms, source.facts);
+      // The viewer is who would send it, so they sign for the company; anyone
+      // who could not send (an API key) sees the signer left blank
+      const signer = await signetOwnerOf(
+        partner.observer,
+        partner.request,
+        userinfoUrl
+          ? (accessToken) => fetchUserInfo(accessToken, userinfoUrl)
+          : null,
+      ).catch(() => null);
+
+      const text = fillPartnerAgreement(terms, {
+        ...source.facts,
+        signerName: signer ? signer.name?.trim() || signer.email : null,
+      });
       return { text, blanks: agreementBlanks(text) };
     },
   [],
@@ -194,16 +214,18 @@ const PartnerOnboardingPlugin = makeExtendSchemaPlugin((build) => {
     plans: {
       Partner: {
         agreementDraft: EXPORTABLE(
-          (agreementDraft, lambda, object) =>
+          (agreementDraft, context, lambda, object) =>
             ($partner: { get: (key: string) => Step }) =>
               lambda(
                 object({
                   id: $partner.get("id"),
                   organizationId: $partner.get("organization_id"),
-                }) as Step<{ id: string; organizationId: string }>,
+                  observer: context().get("observer"),
+                  request: context().get("request"),
+                }) as Step<Parameters<typeof agreementDraft>[0]>,
                 agreementDraft,
               ),
-          [agreementDraft, lambda, object],
+          [agreementDraft, context, lambda, object],
         ),
         onboardingSignUrl: EXPORTABLE(
           (SIGNET_APP_URL, lambda, object, onboardingSignUrl) =>
