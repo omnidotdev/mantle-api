@@ -71,7 +71,7 @@ describe("the canonical partner agreement", () => {
     expect(filled).toContain("even if it's under $25.");
     expect(filled).toContain("(northwind.example/privacy)");
     expect(filled).toContain("- Minnesota law governs this agreement,");
-    expect(filled).toContain("\nVersion 1 (December 17, 2026)\n");
+    expect(filled).not.toContain("Version");
     expect(filled).toContain(
       "**Northwind Goods LLC**, by Ann Owner, Owner: ____",
     );
@@ -111,7 +111,7 @@ describe("the canonical partner agreement", () => {
 
     expect(cover).not.toContain("____");
     expect(cover.endsWith("by talking first.\n")).toBe(true);
-    expect(cover).toContain("Partner Agreement\n\nVersion 1 (December 17, 2026)\n");
+    expect(cover).toStartWith("# Northwind Goods Partner Agreement\n\nThis agreement is between");
   });
 });
 

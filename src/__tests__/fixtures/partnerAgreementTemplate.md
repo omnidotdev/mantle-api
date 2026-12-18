@@ -1,7 +1,5 @@
 # [BRAND] Partner Agreement
 
-Version [VERSION]
-
 This agreement is between **[COMPANY NAME]**, a [STATE OF FORMATION] [ENTITY TYPE] ("[BRAND]", "we" or "us"), and **[PARTNER NAME]** ("you"). It starts on [START DATE]. If you're signing for a business, "you" means that business, and you confirm you're allowed to sign for it.
 
 ## 1. Your code and commission
