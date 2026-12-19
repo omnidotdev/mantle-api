@@ -2,10 +2,28 @@
 // @see https://github.com/testcontainers/testcontainers-node/issues/807
 // The issue is marked resolved but still hangs with Bun as of testcontainers v11.11.0
 
+import {
+	OWNER_LABEL_SUFFIXES,
+	currentOwner,
+	isOrphanedContainer,
+	ownerLabels,
+} from "./containerOwner";
+
+/**
+ * Label key on this repo's test containers. Its value is the owning test
+ * process's pid, and labels beside it (`.host`, `.pidns`, `.boot-id`) say
+ * where that pid lives (see containerOwner), so the orphan cleanup removes
+ * only containers whose run has verifiably exited, never a concurrent run's
+ * live database
+ */
 const CONTAINER_LABEL = "mantle-api-test";
 // One container per test process, so concurrent runs (several worktrees, CI
-// and a local run) never share, or tear down, each other's database
-const CONTAINER_NAME = `mantle-api-test-postgres-${process.pid}`;
+// and a local run) never share, or tear down, each other's database. A pid
+// alone repeats across pid namespaces and machines sharing one Docker daemon,
+// so a random suffix keeps one run's name from ever matching another's live
+// database. Removal goes by the container ID that `docker run -d` prints,
+// except when docker run fails, before an ID exists
+const CONTAINER_NAME = `mantle-api-test-postgres-${process.pid}-${crypto.randomUUID().replaceAll("-", "").slice(0, 12)}`;
 // Docker Hub's official image through Google's mirror: CI runners share IPs,
 // so anonymous Docker Hub pulls there hit its rate limit
 const POSTGRES_IMAGE = "mirror.gcr.io/library/postgres:16-alpine";
@@ -33,8 +51,9 @@ const isAlive = (pid: number): boolean => {
 	try {
 		process.kill(pid, 0);
 		return true;
-	} catch {
-		return false;
+	} catch (error) {
+		// EPERM: the process exists but belongs to another user
+		return (error as NodeJS.ErrnoException).code === "EPERM";
 	}
 };
 
@@ -109,8 +128,12 @@ const waitForPostgres = async (
 };
 
 /**
- * Clean up test containers left behind by runs whose process has exited. A
- * container whose run is still going (another worktree, CI) is left alone
+ * Clean up test containers left behind by runs that have exited. Only
+ * containers that have exited or died, and running ones whose owner is
+ * verifiably gone (started on this host, in this pid namespace, since this
+ * boot, by a pid no longer running), are removed, so concurrent runs keep
+ * their databases even when they share the Docker daemon from another machine
+ * or pid namespace (see containerOwner)
  */
 export const cleanupOrphanedContainers = async (): Promise<void> => {
 	try {
@@ -122,18 +145,41 @@ export const cleanupOrphanedContainers = async (): Promise<void> => {
 				"--filter",
 				`label=${CONTAINER_LABEL}`,
 				"--format",
-				`{{.ID}} {{.Label "${CONTAINER_LABEL}.pid"}}`,
+				[
+					"{{.ID}}",
+					"{{.State}}",
+					`{{.Label "${CONTAINER_LABEL}"}}`,
+					...Object.values(OWNER_LABEL_SUFFIXES).map(
+						(suffix) => `{{.Label "${CONTAINER_LABEL}.${suffix}"}}`,
+					),
+				].join("\t"),
 			],
 		});
 
+		// A container from before owner labels (`mantle-api-test=true` with a
+		// separate `.pid` label) is removed only once it has exited, since its
+		// owner cannot be verified
+		const self = currentOwner();
 		const containerIds = result.stdout
 			.toString()
 			.trim()
 			.split("\n")
 			.filter(Boolean)
-			.map((line) => line.split(" "))
-			.filter(([, pid]) => !!pid && !isAlive(Number(pid)))
-			.map(([id]) => id as string);
+			.map((line) => {
+				const [
+					id = "",
+					state = "",
+					pid = "",
+					host = "",
+					pidNamespace = "",
+					bootId = "",
+				] = line.split("\t");
+				return { id, state, pid, host, pidNamespace, bootId };
+			})
+			.filter(
+				(listed) => listed.id && isOrphanedContainer(listed, self, isAlive),
+			)
+			.map((listed) => listed.id);
 
 		if (containerIds.length > 0) {
 			console.log(
@@ -161,10 +207,9 @@ export const startPostgresContainer = async (): Promise<PostgresContainer> => {
 			"-d",
 			"--name",
 			CONTAINER_NAME,
-			"--label",
-			`${CONTAINER_LABEL}=true`,
-			"--label",
-			`${CONTAINER_LABEL}.pid=${process.pid}`,
+			...Object.entries(ownerLabels(CONTAINER_LABEL, currentOwner())).flatMap(
+				([key, value]) => ["--label", `${key}=${value}`],
+			),
 			"--network",
 			"host",
 			"-e",
@@ -184,22 +229,53 @@ export const startPostgresContainer = async (): Promise<PostgresContainer> => {
 	});
 
 	if (startResult.exitCode !== 0) {
+		// A failed `docker run -d` can still leave the container behind (stuck in
+		// `created`, which the orphan cleanup never removes). The name is unique
+		// to this run, so removing by it is safe
+		Bun.spawnSync({ cmd: ["docker", "rm", "-f", CONTAINER_NAME] });
 		throw new Error(
 			`Failed to start PostgreSQL container: ${startResult.stderr.toString()}`,
 		);
 	}
 
+	// The ID `docker run -d` printed names exactly this run's container, so
+	// teardown never touches another run's database
+	const containerId = startResult.stdout.toString().trim();
+	if (!/^[0-9a-f]{12,64}$/.test(containerId)) {
+		// The name is unique to this run, so removing by it is safe here
+		Bun.spawnSync({ cmd: ["docker", "rm", "-f", CONTAINER_NAME] });
+		throw new Error(
+			`Unexpected container ID from docker run: ${JSON.stringify(containerId)}`,
+		);
+	}
+
+	// Reaper: remove the container once this process exits, however it exits.
+	// `bun test` emits no `exit` event, and a hook that times out or a killed
+	// run skips the preload's teardown. Limits: Ctrl-C kills the whole process
+	// group, the reaper included, and a pid reused within its ~1s poll keeps it
+	// waiting on the new process
+	Bun.spawn({
+		cmd: [
+			"sh",
+			"-c",
+			`while kill -0 ${process.pid} 2>/dev/null; do sleep 1; done; docker rm -f ${containerId} >/dev/null 2>&1`,
+		],
+		stdio: ["ignore", "ignore", "ignore"],
+	}).unref();
+
 	const connectionUri = `postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@127.0.0.1:${POSTGRES_PORT}/${POSTGRES_DB}`;
 
-	// Wait for PostgreSQL to be ready
-	await waitForPostgres(CONTAINER_NAME);
-
+	// Tracked before the wait, so a start that never becomes ready is still
+	// torn down
 	container = {
 		getConnectionUri: () => connectionUri,
 		stop: async () => {
-			Bun.spawnSync({ cmd: ["docker", "rm", "-f", CONTAINER_NAME] });
+			Bun.spawnSync({ cmd: ["docker", "rm", "-f", containerId] });
 		},
 	};
+
+	// Wait for PostgreSQL to be ready
+	await waitForPostgres(containerId);
 
 	return container;
 };
