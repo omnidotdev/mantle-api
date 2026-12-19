@@ -293,4 +293,29 @@ describe("generateDocumentNumber mutation", () => {
 			/^INV-\d{8}-\d{6}$/,
 		);
 	});
+
+	test("dates a timestamp-style number in the caller's time zone", async () => {
+		const result = await ctx.graphqlAs(SERVICE_OBSERVER).execute<GenerateDocumentNumberData>(
+			GENERATE_MUTATION,
+			{
+				input: {
+					organizationId: "timestamp-zone-org",
+					documentType: "invoice",
+					idStrategy: "timestamp",
+					timeZone: "Pacific/Kiritimati",
+				},
+			},
+		);
+
+		expect(result.errors).toBeUndefined();
+		// The number carries the caller's day (UTC+14), not the server's
+		const day = new Intl.DateTimeFormat("en-CA", {
+			timeZone: "Pacific/Kiritimati",
+		})
+			.format(new Date())
+			.replaceAll("-", "");
+		expect(result.data?.generateDocumentNumber?.documentNumber).toStartWith(
+			`INV-${day}-`,
+		);
+	});
 });
