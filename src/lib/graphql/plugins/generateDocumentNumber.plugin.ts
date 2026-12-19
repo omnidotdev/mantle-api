@@ -12,6 +12,11 @@ const GenerateDocumentNumberPlugin = makeExtendSchemaPlugin({
 			documentType: String!
 			companyId: UUID
 			idStrategy: String
+			"""
+			The caller's IANA time zone (e.g. America/Chicago), so the date in
+			the number is the caller's day. Defaults to UTC
+			"""
+			timeZone: String
 		}
 
 		type GenerateDocumentNumberPayload {
@@ -36,6 +41,7 @@ const GenerateDocumentNumberPlugin = makeExtendSchemaPlugin({
                 documentType: string;
                 companyId?: string;
                 idStrategy?: string;
+                timeZone?: string;
               };
             },
             context: { observer?: unknown; organizationIds?: string[] },
