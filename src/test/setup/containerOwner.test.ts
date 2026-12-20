@@ -4,6 +4,7 @@ import {
 	currentOwner,
 	isOrphanedContainer,
 	ownerLabels,
+	publishedLoopbackPort,
 } from "./containerOwner";
 
 import type { ContainerOwner, ListedContainer } from "./containerOwner";
@@ -46,11 +47,12 @@ const alive = () => true;
 
 describe("ownerLabels", () => {
 	it("keeps the pid as the bare label value, with its context beside it", () => {
-		expect(ownerLabels("example-api.test-db", self)).toEqual({
-			"example-api.test-db": "1000",
-			"example-api.test-db.host": "host-a",
-			"example-api.test-db.pidns": "pid:[4026531836]",
-			"example-api.test-db.boot-id": "boot-1",
+		expect(ownerLabels("mantle-api-test", self)).toEqual({
+			"mantle-api-test": "1000",
+			"mantle-api-test.pid": "1000",
+			"mantle-api-test.host": "host-a",
+			"mantle-api-test.pidns": "pid:[4026531836]",
+			"mantle-api-test.boot-id": "boot-1",
 		});
 	});
 
@@ -58,6 +60,29 @@ describe("ownerLabels", () => {
 		const owner = currentOwner();
 		expect(owner.pid).toBe(process.pid);
 		expect(owner.host.length).toBeGreaterThan(0);
+	});
+});
+
+describe("cleanup before owner labels", () => {
+	/**
+	 * The orphan check as it stood before owner labels, copied verbatim: a
+	 * checkout still on that code runs it against every `mantle-api-test`
+	 * container, this run's included
+	 */
+	const isAlive = (pid: number): boolean => {
+		try {
+			process.kill(pid, 0);
+			return true;
+		} catch {
+			return false;
+		}
+	};
+	const legacyIsOrphan = (pid: string | undefined) =>
+		!!pid && !isAlive(Number(pid));
+
+	it("sees a live run's container as live, so leaves it alone", () => {
+		const labels = ownerLabels("mantle-api-test", currentOwner());
+		expect(legacyIsOrphan(labels["mantle-api-test.pid"])).toBe(false);
 	});
 });
 
@@ -124,5 +149,19 @@ describe("isOrphanedContainer", () => {
 
 	it("keeps a running container with only the older pid label", () => {
 		expect(isOrphanedContainer(pidOnly("running"), self, dead)).toBe(false);
+	});
+});
+
+describe("publishedLoopbackPort", () => {
+	it("reads the loopback port Docker published", () => {
+		expect(publishedLoopbackPort("127.0.0.1:49153\n")).toBe("49153");
+	});
+
+	it("refuses a port published on any other interface", () => {
+		expect(publishedLoopbackPort("0.0.0.0:49153\n[::]:49153\n")).toBeNull();
+	});
+
+	it("refuses when nothing is published", () => {
+		expect(publishedLoopbackPort("")).toBeNull();
 	});
 });

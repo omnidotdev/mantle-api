@@ -7,6 +7,7 @@ import {
 	currentOwner,
 	isOrphanedContainer,
 	ownerLabels,
+	publishedLoopbackPort,
 } from "./containerOwner";
 
 /**
@@ -31,20 +32,13 @@ const POSTGRES_USER = "test";
 const POSTGRES_PASSWORD = "test";
 const POSTGRES_DB = "mantle_api_test";
 
-/** A free local port (host networking), unless TEST_POSTGRES_PORT pins one */
-const pickPort = (): string => {
-	if (process.env.TEST_POSTGRES_PORT) return process.env.TEST_POSTGRES_PORT;
-	const probe = Bun.listen({
-		hostname: "127.0.0.1",
-		port: 0,
-		socket: { data() {} },
-	});
-	const { port } = probe;
-	probe.stop(true);
-	return String(port);
-};
-
-const POSTGRES_PORT = pickPort();
+/**
+ * Where to publish Postgres: on loopback only, since it trusts every
+ * connection, and on `TEST_POSTGRES_PORT` when that pins a port. Otherwise
+ * Docker picks a free port in the same step that binds it, so no two runs can
+ * draw the same one
+ */
+const PUBLISH_PORT = `127.0.0.1:${process.env.TEST_POSTGRES_PORT ?? ""}:5432`;
 
 /** Whether a process id is still running */
 const isAlive = (pid: number): boolean => {
@@ -82,12 +76,14 @@ const waitForPostgres = async (
 				"exec",
 				containerName,
 				"pg_isready",
+				"-h",
+				"127.0.0.1",
 				"-U",
 				POSTGRES_USER,
 				"-d",
 				POSTGRES_DB,
 				"-p",
-				POSTGRES_PORT,
+				"5432",
 			],
 		});
 
@@ -106,12 +102,14 @@ const waitForPostgres = async (
 				"exec",
 				containerName,
 				"psql",
+				"-h",
+				"127.0.0.1",
 				"-U",
 				POSTGRES_USER,
 				"-d",
 				POSTGRES_DB,
 				"-p",
-				POSTGRES_PORT,
+				"5432",
 				"-c",
 				"SELECT 1",
 			],
@@ -195,11 +193,25 @@ export const cleanupOrphanedContainers = async (): Promise<void> => {
 };
 
 /**
+ * Fail fast when this run's container is not running. A container that died
+ * (its port taken, a crash) must stop the run, never leave the tests to reach
+ * some other database
+ */
+const assertRunning = (containerId: string): void => {
+	const result = Bun.spawnSync({
+		cmd: ["docker", "inspect", "-f", "{{.State.Running}}", containerId],
+	});
+	if (result.stdout.toString().trim() !== "true") {
+		throw new Error(`Test Postgres container ${containerId} is not running`);
+	}
+};
+
+/**
  * Start a PostgreSQL container for testing using Docker directly.
- * Uses host networking to avoid Docker port mapping issues.
+ * Publishes its port on loopback only, at a port Docker picks.
  */
 export const startPostgresContainer = async (): Promise<PostgresContainer> => {
-	// Start the container with host networking
+	// Start the container, publishing Postgres on loopback
 	const startResult = Bun.spawnSync({
 		cmd: [
 			"docker",
@@ -210,8 +222,8 @@ export const startPostgresContainer = async (): Promise<PostgresContainer> => {
 			...Object.entries(ownerLabels(CONTAINER_LABEL, currentOwner())).flatMap(
 				([key, value]) => ["--label", `${key}=${value}`],
 			),
-			"--network",
-			"host",
+			"-p",
+			PUBLISH_PORT,
 			"-e",
 			`POSTGRES_USER=${POSTGRES_USER}`,
 			"-e",
@@ -220,11 +232,7 @@ export const startPostgresContainer = async (): Promise<PostgresContainer> => {
 			`POSTGRES_DB=${POSTGRES_DB}`,
 			"-e",
 			"POSTGRES_HOST_AUTH_METHOD=trust",
-			"-e",
-			`PGPORT=${POSTGRES_PORT}`,
 			POSTGRES_IMAGE,
-			"-c",
-			`port=${POSTGRES_PORT}`,
 		],
 	});
 
@@ -263,7 +271,19 @@ export const startPostgresContainer = async (): Promise<PostgresContainer> => {
 		stdio: ["ignore", "ignore", "ignore"],
 	}).unref();
 
-	const connectionUri = `postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@127.0.0.1:${POSTGRES_PORT}/${POSTGRES_DB}`;
+	// The port Docker bound for this container, in the same step that published
+	// it, so the tests reach this run's database and no other
+	const port = publishedLoopbackPort(
+		Bun.spawnSync({
+			cmd: ["docker", "port", containerId, "5432/tcp"],
+		}).stdout.toString(),
+	);
+	if (!port) {
+		Bun.spawnSync({ cmd: ["docker", "rm", "-f", containerId] });
+		throw new Error(`No loopback port published for container ${containerId}`);
+	}
+
+	const connectionUri = `postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@127.0.0.1:${port}/${POSTGRES_DB}`;
 
 	// Tracked before the wait, so a start that never becomes ready is still
 	// torn down
@@ -275,7 +295,9 @@ export const startPostgresContainer = async (): Promise<PostgresContainer> => {
 	};
 
 	// Wait for PostgreSQL to be ready
+	assertRunning(containerId);
 	await waitForPostgres(containerId);
+	assertRunning(containerId);
 
 	return container;
 };
