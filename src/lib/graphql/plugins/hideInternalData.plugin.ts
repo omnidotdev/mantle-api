@@ -80,6 +80,11 @@ const HIDDEN = { behavior: "-*" } as const;
  */
 const APPLICATION_HISTORY = { behavior: "-insert -update" } as const;
 const CREATE_ONLY = { behavior: "-attribute:update" } as const;
+/**
+ * A partner's product picks are added and removed, never edited (`-update`):
+ * changing a rule is removing one and adding another
+ */
+const PICK_RULES = { behavior: "-update" } as const;
 const APPEND_ONLY = { behavior: "-insert -update -delete" } as const;
 const READ_ONLY = { behavior: "-insert -update -delete" } as const;
 const SERVER_ONLY = {
@@ -130,6 +135,7 @@ const WORKSPACE_TABLES = [
   "organization_settings",
   "partner",
   "partner_application",
+  "partner_product_pick",
   "partner_program",
   "payout",
   "person",
@@ -160,6 +166,7 @@ const HideInternalDataPlugin = jsonPgSmartTags(
         commission_rule: { tags: READ_ONLY },
         payout: { tags: READ_ONLY },
         partner_application: { tags: APPLICATION_HISTORY },
+        partner_product_pick: { tags: PICK_RULES },
         person_activity: { tags: READ_ONLY },
         email_campaign: { tags: CAMPAIGN_HISTORY },
         email_recipient: { tags: RECIPIENT_HISTORY },

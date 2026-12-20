@@ -19,7 +19,9 @@ const ApiKeysPlugin = makeExtendSchemaPlugin({
 			name: String!
 			"""
 			One or more of people:read, catalog:read, channels:read,
-			orders:read, orders:write and partners:read. Defaults to people:read
+			orders:read, orders:write, partners:read and partners:apply.
+			Defaults to people:read. A partner's site key (partners:feed) is
+			created with createPartnerSiteKey
 			"""
 			scopes: [String!]
 		}
@@ -66,7 +68,7 @@ const ApiKeysPlugin = makeExtendSchemaPlugin({
             const { assertWorkspaceAdmin } = await import(
               "lib/graphql/workspaceAccess"
             );
-            const { API_KEY_SCOPES, PEOPLE_READ_SCOPE, createApiKey } =
+            const { PEOPLE_READ_SCOPE, WORKSPACE_KEY_SCOPES, createApiKey } =
               await import("lib/apiKeys");
 
             const { organizationId } = args.input;
@@ -87,11 +89,11 @@ const ApiKeysPlugin = makeExtendSchemaPlugin({
               ...new Set(args.input.scopes ?? [PEOPLE_READ_SCOPE]),
             ];
             const unknown = scopes.filter(
-              (scope) => !API_KEY_SCOPES.includes(scope),
+              (scope) => !WORKSPACE_KEY_SCOPES.includes(scope),
             );
             if (scopes.length === 0 || unknown.length > 0) {
               throw new GraphQLError(
-                `Choose from the available scopes: ${API_KEY_SCOPES.join(", ")}`,
+                `Choose from the available scopes: ${WORKSPACE_KEY_SCOPES.join(", ")}`,
               );
             }
 

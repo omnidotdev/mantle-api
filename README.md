@@ -113,8 +113,26 @@ A key also reaches GraphQL (`Authorization: Bearer mk_...`), acting in its own w
 | `orders:read`   | `channelOrders`, `channelOrder` and their lines, shipping addresses included                                    |
 | `orders:write`  | `markOrderShipped`, `createManualOrder`, `cancelManualOrder` (reading the returned order needs `orders:read`)    |
 | `partners:read` | `partnerPrograms`, `partners`, `referralCodes`, `partnerStatements`, `partnerImportStatus`, `partnerCodeAlerts` |
+| `partners:apply` | `submitPartnerApplication` only |
+| `partners:feed` | `partnerFeed` only, for one partner (a site key, below) |
 
 Reaching an order's variant needs `catalog:read` as well as `orders:read`. Give a key only the scopes its service uses; the scope map lives in `src/lib/apiKeys/graphqlAccess.ts`.
+
+### Partner product feed
+
+A partner's own site can show the brand's products, live from the catalog. The brand picks them on the partner's page by rule (`partnerProductPick` rows): a `collection` (the product's `collections`, workspace groupings that never reach a sales channel), a `category` (either `category1` or `category2`), or a single `product`. Collections and categories match without regard to case.
+
+`createPartnerSiteKey(input: { partnerId })` (owners and admins, Partners on) mints a site key: `partners:feed` alone, tied to that partner, shown once, revoked with `revokeApiKey`. The site's server reads the feed with it:
+
+```http
+POST https://api.mantle.omni.dev/graphql
+Authorization: Bearer mk_...
+Content-Type: application/json
+
+{"query": "{ partnerFeed { live items { name imageUrl price fromPrice currency etsyUrl category collections } } }"}
+```
+
+`items` holds active, unrestricted products with an active Etsy listing that a pick matches, by name, at most 200. `price` is a decimal string in `currency` (the lowest active option's price; `fromPrice` is true when options differ), and `etsyUrl` is the Etsy listing with `?coupon=<CODE>`. `collections` lists the picked collections the product is in. No cost, supplier, stock, print file or record id is ever returned. While the partner is not approved, has not started or has ended, is paused, the program is paused, Partners is off, or the partner has no live Etsy code, a site key reads `{ "live": false, "offReason": null, "items": [] }`. Workspace members read `partnerFeed(partnerId: ...)` as a preview, with the items either way and `offReason` saying why the feed is off.
 
 ### Herald
 

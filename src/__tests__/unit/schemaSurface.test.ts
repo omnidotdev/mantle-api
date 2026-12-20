@@ -53,6 +53,8 @@ const POLICY: SchemaSurfacePolicy = {
     emailSending: "member of the workspace (assertWorkspaceAccess)",
     heraldEmailActivity:
       "member of the workspace (assertWorkspaceAccess); read from Herald with that workspace's key",
+    partnerFeed:
+      "a partner's site key reads its own partner only; else member of the partner's workspace (assertWorkspaceAccess)",
     keystoneFormMessage:
       "member of the workspace (assertWorkspaceAccess); the activity must be the workspace's, read live from Keystone scoped to that workspace",
   },
@@ -67,6 +69,8 @@ const POLICY: SchemaSurfacePolicy = {
     linkHeraldContacts: "owner or admin of the workspace (assertWorkspaceAdmin)",
     createApiKey: "owner or admin of the workspace (assertWorkspaceAdmin)",
     revokeApiKey: "owner or admin of the key's workspace (assertWorkspaceAdmin)",
+    createPartnerSiteKey:
+      "owner or admin of the partner's workspace (assertWorkspaceAdmin), Partners on",
     startHeraldEmail:
       "member of the workspace (assertWorkspaceAccess); the view must be one of its contact views",
     applyInvoiceCredit: "member of the invoice's workspace",

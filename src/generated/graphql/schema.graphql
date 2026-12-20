@@ -19,6 +19,10 @@ type ApiKey implements Node {
   createdAt: Datetime
   lastUsedAt: Datetime
   revokedAt: Datetime
+  partnerId: UUID
+
+  """Reads a single `Partner` that is related to this `ApiKey`."""
+  partner: Partner
 }
 
 """
@@ -35,21 +39,468 @@ to unexpected results.
 """
 scalar Datetime
 
-type ChannelConnection implements Node {
+type Partner implements Node {
   """
   A globally unique identifier. Can be used in various places throughout the system to identify this single value.
   """
   id: ID!
   rowId: UUID!
   organizationId: String!
-  provider: String!
+  programId: UUID!
+  personId: UUID
+  companyId: UUID
   status: String!
-  externalShopId: String
-  scopes: [String]
-  syncConfig: JSON!
-  lastSyncedAt: Datetime
+  startedOn: Date!
+  endedOn: Date
+  payoutMethod: String
+  taxFormStatus: String!
+  ownBuyerIds: [String]!
+  levelSales: BigFloat!
+  notes: String
   createdAt: Datetime
   updatedAt: Datetime
+  pausedOn: Date
+  agreementSignedOn: Date
+  onboardingDocumentId: String
+  onboardingSentOn: Date
+  taxFormReceivedOn: Date
+  taxFormUrl: String
+  onboardingPartnerSignedOn: Date
+  welcomeSentOn: Date
+  dispatchHeldOn: Date
+  agreementText: String
+  agreementSha256: String
+  agreementVersion: String
+  agreementSentAt: Datetime
+  pauseReason: String
+  agreementTermsVersion: Int
+
+  """Reads a single `Company` that is related to this `Partner`."""
+  company: Company
+
+  """Reads a single `Person` that is related to this `Partner`."""
+  person: Person
+
+  """Reads a single `PartnerProgram` that is related to this `Partner`."""
+  program: PartnerProgram
+
+  """Reads and enables pagination through a set of `ApiKey`."""
+  apiKeys(
+    """Only read the first `n` values of the set."""
+    first: Int
+
+    """Only read the last `n` values of the set."""
+    last: Int
+
+    """
+    Skip the first `n` values from our `after` cursor, an alternative to cursor
+    based pagination. May not be used with `last`.
+    """
+    offset: Int
+
+    """Read all values in the set before (above) this cursor."""
+    before: Cursor
+
+    """Read all values in the set after (below) this cursor."""
+    after: Cursor
+
+    """
+    A condition to be used in determining which values should be returned by the collection.
+    """
+    condition: ApiKeyCondition
+
+    """
+    A filter to be used in determining which values should be returned by the collection.
+    """
+    filter: ApiKeyFilter
+
+    """The method to use when ordering `ApiKey`."""
+    orderBy: [ApiKeyOrderBy!] = [PRIMARY_KEY_ASC]
+  ): ApiKeyConnection!
+
+  """Reads and enables pagination through a set of `ReferralCode`."""
+  referralCodes(
+    """Only read the first `n` values of the set."""
+    first: Int
+
+    """Only read the last `n` values of the set."""
+    last: Int
+
+    """
+    Skip the first `n` values from our `after` cursor, an alternative to cursor
+    based pagination. May not be used with `last`.
+    """
+    offset: Int
+
+    """Read all values in the set before (above) this cursor."""
+    before: Cursor
+
+    """Read all values in the set after (below) this cursor."""
+    after: Cursor
+
+    """
+    A condition to be used in determining which values should be returned by the collection.
+    """
+    condition: ReferralCodeCondition
+
+    """
+    A filter to be used in determining which values should be returned by the collection.
+    """
+    filter: ReferralCodeFilter
+
+    """The method to use when ordering `ReferralCode`."""
+    orderBy: [ReferralCodeOrderBy!] = [PRIMARY_KEY_ASC]
+  ): ReferralCodeConnection!
+
+  """Reads and enables pagination through a set of `Conversion`."""
+  conversions(
+    """Only read the first `n` values of the set."""
+    first: Int
+
+    """Only read the last `n` values of the set."""
+    last: Int
+
+    """
+    Skip the first `n` values from our `after` cursor, an alternative to cursor
+    based pagination. May not be used with `last`.
+    """
+    offset: Int
+
+    """Read all values in the set before (above) this cursor."""
+    before: Cursor
+
+    """Read all values in the set after (below) this cursor."""
+    after: Cursor
+
+    """
+    A condition to be used in determining which values should be returned by the collection.
+    """
+    condition: ConversionCondition
+
+    """
+    A filter to be used in determining which values should be returned by the collection.
+    """
+    filter: ConversionFilter
+
+    """The method to use when ordering `Conversion`."""
+    orderBy: [ConversionOrderBy!] = [PRIMARY_KEY_ASC]
+  ): ConversionConnection!
+
+  """Reads and enables pagination through a set of `Commission`."""
+  commissions(
+    """Only read the first `n` values of the set."""
+    first: Int
+
+    """Only read the last `n` values of the set."""
+    last: Int
+
+    """
+    Skip the first `n` values from our `after` cursor, an alternative to cursor
+    based pagination. May not be used with `last`.
+    """
+    offset: Int
+
+    """Read all values in the set before (above) this cursor."""
+    before: Cursor
+
+    """Read all values in the set after (below) this cursor."""
+    after: Cursor
+
+    """
+    A condition to be used in determining which values should be returned by the collection.
+    """
+    condition: CommissionCondition
+
+    """
+    A filter to be used in determining which values should be returned by the collection.
+    """
+    filter: CommissionFilter
+
+    """The method to use when ordering `Commission`."""
+    orderBy: [CommissionOrderBy!] = [PRIMARY_KEY_ASC]
+  ): CommissionConnection!
+
+  """Reads and enables pagination through a set of `Payout`."""
+  payouts(
+    """Only read the first `n` values of the set."""
+    first: Int
+
+    """Only read the last `n` values of the set."""
+    last: Int
+
+    """
+    Skip the first `n` values from our `after` cursor, an alternative to cursor
+    based pagination. May not be used with `last`.
+    """
+    offset: Int
+
+    """Read all values in the set before (above) this cursor."""
+    before: Cursor
+
+    """Read all values in the set after (below) this cursor."""
+    after: Cursor
+
+    """
+    A condition to be used in determining which values should be returned by the collection.
+    """
+    condition: PayoutCondition
+
+    """
+    A filter to be used in determining which values should be returned by the collection.
+    """
+    filter: PayoutFilter
+
+    """The method to use when ordering `Payout`."""
+    orderBy: [PayoutOrderBy!] = [PRIMARY_KEY_ASC]
+  ): PayoutConnection!
+
+  """Reads and enables pagination through a set of `PartnerApplication`."""
+  partnerApplications(
+    """Only read the first `n` values of the set."""
+    first: Int
+
+    """Only read the last `n` values of the set."""
+    last: Int
+
+    """
+    Skip the first `n` values from our `after` cursor, an alternative to cursor
+    based pagination. May not be used with `last`.
+    """
+    offset: Int
+
+    """Read all values in the set before (above) this cursor."""
+    before: Cursor
+
+    """Read all values in the set after (below) this cursor."""
+    after: Cursor
+
+    """
+    A condition to be used in determining which values should be returned by the collection.
+    """
+    condition: PartnerApplicationCondition
+
+    """
+    A filter to be used in determining which values should be returned by the collection.
+    """
+    filter: PartnerApplicationFilter
+
+    """The method to use when ordering `PartnerApplication`."""
+    orderBy: [PartnerApplicationOrderBy!] = [PRIMARY_KEY_ASC]
+  ): PartnerApplicationConnection!
+
+  """Reads and enables pagination through a set of `PartnerProductPick`."""
+  partnerProductPicks(
+    """Only read the first `n` values of the set."""
+    first: Int
+
+    """Only read the last `n` values of the set."""
+    last: Int
+
+    """
+    Skip the first `n` values from our `after` cursor, an alternative to cursor
+    based pagination. May not be used with `last`.
+    """
+    offset: Int
+
+    """Read all values in the set before (above) this cursor."""
+    before: Cursor
+
+    """Read all values in the set after (below) this cursor."""
+    after: Cursor
+
+    """
+    A condition to be used in determining which values should be returned by the collection.
+    """
+    condition: PartnerProductPickCondition
+
+    """
+    A filter to be used in determining which values should be returned by the collection.
+    """
+    filter: PartnerProductPickFilter
+
+    """The method to use when ordering `PartnerProductPick`."""
+    orderBy: [PartnerProductPickOrderBy!] = [PRIMARY_KEY_ASC]
+  ): PartnerProductPickConnection!
+
+  """
+  The program's agreement as this partner would get it now. Null when
+  the program has no agreement.
+  """
+  agreementDraft: PartnerAgreementDraft
+
+  """
+  Where the owner who sent onboarding countersigns the agreement in
+  Signet, while it waits for their countersignature. Null otherwise.
+  """
+  onboardingSignUrl: String
+}
+
+"""A calendar date in YYYY-MM-DD format."""
+scalar Date
+
+"""
+A floating point number that requires more precision than IEEE 754 binary 64
+"""
+scalar BigFloat
+
+type Company implements Node {
+  """
+  A globally unique identifier. Can be used in various places throughout the system to identify this single value.
+  """
+  id: ID!
+  rowId: UUID!
+  organizationId: String!
+  name: String!
+  website: String
+  industry: String
+  phone: String
+  email: String
+  addressLine1: String
+  addressLine2: String
+  city: String
+  state: String
+  postalCode: String
+  country: String
+  notes: String
+  createdAt: Datetime
+  updatedAt: Datetime
+  customFields: JSON!
+
+  """Reads and enables pagination through a set of `CompanyMember`."""
+  companyMembers(
+    """Only read the first `n` values of the set."""
+    first: Int
+
+    """Only read the last `n` values of the set."""
+    last: Int
+
+    """
+    Skip the first `n` values from our `after` cursor, an alternative to cursor
+    based pagination. May not be used with `last`.
+    """
+    offset: Int
+
+    """Read all values in the set before (above) this cursor."""
+    before: Cursor
+
+    """Read all values in the set after (below) this cursor."""
+    after: Cursor
+
+    """
+    A condition to be used in determining which values should be returned by the collection.
+    """
+    condition: CompanyMemberCondition
+
+    """
+    A filter to be used in determining which values should be returned by the collection.
+    """
+    filter: CompanyMemberFilter
+
+    """The method to use when ordering `CompanyMember`."""
+    orderBy: [CompanyMemberOrderBy!] = [PRIMARY_KEY_ASC]
+  ): CompanyMemberConnection!
+
+  """Reads and enables pagination through a set of `Invoice`."""
+  invoices(
+    """Only read the first `n` values of the set."""
+    first: Int
+
+    """Only read the last `n` values of the set."""
+    last: Int
+
+    """
+    Skip the first `n` values from our `after` cursor, an alternative to cursor
+    based pagination. May not be used with `last`.
+    """
+    offset: Int
+
+    """Read all values in the set before (above) this cursor."""
+    before: Cursor
+
+    """Read all values in the set after (below) this cursor."""
+    after: Cursor
+
+    """
+    A condition to be used in determining which values should be returned by the collection.
+    """
+    condition: InvoiceCondition
+
+    """
+    A filter to be used in determining which values should be returned by the collection.
+    """
+    filter: InvoiceFilter
+
+    """The method to use when ordering `Invoice`."""
+    orderBy: [InvoiceOrderBy!] = [PRIMARY_KEY_ASC]
+  ): InvoiceConnection!
+
+  """Reads and enables pagination through a set of `Quote`."""
+  quotes(
+    """Only read the first `n` values of the set."""
+    first: Int
+
+    """Only read the last `n` values of the set."""
+    last: Int
+
+    """
+    Skip the first `n` values from our `after` cursor, an alternative to cursor
+    based pagination. May not be used with `last`.
+    """
+    offset: Int
+
+    """Read all values in the set before (above) this cursor."""
+    before: Cursor
+
+    """Read all values in the set after (below) this cursor."""
+    after: Cursor
+
+    """
+    A condition to be used in determining which values should be returned by the collection.
+    """
+    condition: QuoteCondition
+
+    """
+    A filter to be used in determining which values should be returned by the collection.
+    """
+    filter: QuoteFilter
+
+    """The method to use when ordering `Quote`."""
+    orderBy: [QuoteOrderBy!] = [PRIMARY_KEY_ASC]
+  ): QuoteConnection!
+
+  """Reads and enables pagination through a set of `Partner`."""
+  partners(
+    """Only read the first `n` values of the set."""
+    first: Int
+
+    """Only read the last `n` values of the set."""
+    last: Int
+
+    """
+    Skip the first `n` values from our `after` cursor, an alternative to cursor
+    based pagination. May not be used with `last`.
+    """
+    offset: Int
+
+    """Read all values in the set before (above) this cursor."""
+    before: Cursor
+
+    """Read all values in the set after (below) this cursor."""
+    after: Cursor
+
+    """
+    A condition to be used in determining which values should be returned by the collection.
+    """
+    condition: PartnerCondition
+
+    """
+    A filter to be used in determining which values should be returned by the collection.
+    """
+    filter: PartnerFilter
+
+    """The method to use when ordering `Partner`."""
+    orderBy: [PartnerOrderBy!] = [PRIMARY_KEY_ASC]
+  ): PartnerConnection!
 }
 
 """
@@ -57,161 +508,70 @@ Represents JSON values as specified by [ECMA-404](http://www.ecma-international.
 """
 scalar JSON
 
-type ChannelOrder implements Node {
-  """
-  A globally unique identifier. Can be used in various places throughout the system to identify this single value.
-  """
-  id: ID!
-  rowId: UUID!
-  organizationId: String!
-  connectionId: UUID
-  provider: String!
-  externalId: String!
-  status: String!
-  shippingAddress: JSON
-  placedAt: Datetime!
-  shippedAt: Datetime
-  carrier: String
-  trackingNumber: String
-  metadata: JSON!
-  createdAt: Datetime
-  updatedAt: Datetime
-  shippedTrackingNumbers: [String]!
-
-  """Reads and enables pagination through a set of `ChannelOrderLine`."""
-  channelOrderLines(
-    """Only read the first `n` values of the set."""
-    first: Int
-
-    """Only read the last `n` values of the set."""
-    last: Int
-
-    """
-    Skip the first `n` values from our `after` cursor, an alternative to cursor
-    based pagination. May not be used with `last`.
-    """
-    offset: Int
-
-    """Read all values in the set before (above) this cursor."""
-    before: Cursor
-
-    """Read all values in the set after (below) this cursor."""
-    after: Cursor
-
-    """
-    A condition to be used in determining which values should be returned by the collection.
-    """
-    condition: ChannelOrderLineCondition
-
-    """
-    A filter to be used in determining which values should be returned by the collection.
-    """
-    filter: ChannelOrderLineFilter
-
-    """The method to use when ordering `ChannelOrderLine`."""
-    orderBy: [ChannelOrderLineOrderBy!] = [PRIMARY_KEY_ASC]
-  ): ChannelOrderLineConnection!
-}
-
-"""A connection to a list of `ChannelOrderLine` values."""
-type ChannelOrderLineConnection {
-  """A list of `ChannelOrderLine` objects."""
-  nodes: [ChannelOrderLine]!
+"""A connection to a list of `CompanyMember` values."""
+type CompanyMemberConnection {
+  """A list of `CompanyMember` objects."""
+  nodes: [CompanyMember]!
 
   """
-  A list of edges which contains the `ChannelOrderLine` and cursor to aid in pagination.
+  A list of edges which contains the `CompanyMember` and cursor to aid in pagination.
   """
-  edges: [ChannelOrderLineEdge]!
+  edges: [CompanyMemberEdge]!
 
   """Information to aid in pagination."""
   pageInfo: PageInfo!
 
-  """
-  The count of *all* `ChannelOrderLine` you could get from the connection.
-  """
+  """The count of *all* `CompanyMember` you could get from the connection."""
   totalCount: Int!
 }
 
-type ChannelOrderLine implements Node {
+type CompanyMember implements Node {
   """
   A globally unique identifier. Can be used in various places throughout the system to identify this single value.
   """
   id: ID!
   rowId: UUID!
-  channelOrderId: UUID!
-  externalId: String!
-  sku: String
-  productVariantId: UUID
-  quantity: Int!
-  unitPrice: BigFloat!
+  companyId: UUID!
+  personId: UUID!
   title: String
+  isPrimary: Boolean
   createdAt: Datetime
 
-  """
-  Reads a single `ChannelOrder` that is related to this `ChannelOrderLine`.
-  """
-  channelOrder: ChannelOrder
+  """Reads a single `Company` that is related to this `CompanyMember`."""
+  company: Company
 
-  """
-  Reads a single `ProductVariant` that is related to this `ChannelOrderLine`.
-  """
-  productVariant: ProductVariant
+  """Reads a single `Person` that is related to this `CompanyMember`."""
+  person: Person
 }
 
-"""
-A floating point number that requires more precision than IEEE 754 binary 64
-"""
-scalar BigFloat
-
-type ProductVariant implements Node {
+type Person implements Node {
   """
   A globally unique identifier. Can be used in various places throughout the system to identify this single value.
   """
   id: ID!
   rowId: UUID!
   organizationId: String!
-  productId: UUID!
-  sku: String
-  options: JSON!
-  price: BigFloat
-  costPrice: BigFloat
-  supplierSku: String
-  quantity: Int!
-  isActive: Boolean!
-  position: Int!
+  firstName: String!
+  lastName: String!
+  phone: String
+  avatarUrl: String
+  tags: [String]
+  notes: String
   createdAt: Datetime
   updatedAt: Datetime
+  emails: [String]
+  internal: Boolean!
+  emailConsent: Boolean!
+  customFields: JSON!
+  referredById: UUID
+  emailConsentChangedAt: Datetime
+  middleName: String
 
-  """
-  Lowercase hex SHA-256 of the variant's print file (STL). Members download the file from GET /print-files/:variantId with their access token. Temporary until Foundry, which becomes the home for model files (plans/2026-12-10-matterforge-model-files-roadmap.md).
-  """
-  printFileSha256: String
+  """Reads a single `Person` that is related to this `Person`."""
+  referredBy: Person
 
-  """
-  Size of the variant's print file in bytes. Temporary until Foundry, which becomes the home for model files (plans/2026-12-10-matterforge-model-files-roadmap.md).
-  """
-  printFileSizeBytes: Int
-
-  """
-  Original filename of the variant's print file. Temporary until Foundry, which becomes the home for model files (plans/2026-12-10-matterforge-model-files-roadmap.md).
-  """
-  printFileName: String
-
-  """
-  When the variant's current print file was uploaded. Temporary until Foundry, which becomes the home for model files (plans/2026-12-10-matterforge-model-files-roadmap.md).
-  """
-  printFileUploadedAt: Datetime
-
-  """
-  The manufacturing supplier's id for the current print file (the Slant 3D file id). Cleared when the print file changes. Not the supplier SKU, which names the variant itself. Temporary until Foundry, which becomes the home for model files (plans/2026-12-10-matterforge-model-files-roadmap.md).
-  """
-  supplierFileId: String
-
-  """Reads a single `Product` that is related to this `ProductVariant`."""
-  product: Product
-
-  """Reads and enables pagination through a set of `ChannelOrderLine`."""
-  channelOrderLines(
+  """Reads and enables pagination through a set of `CompanyMember`."""
+  companyMembers(
     """Only read the first `n` values of the set."""
     first: Int
 
@@ -233,60 +593,19 @@ type ProductVariant implements Node {
     """
     A condition to be used in determining which values should be returned by the collection.
     """
-    condition: ChannelOrderLineCondition
+    condition: CompanyMemberCondition
 
     """
     A filter to be used in determining which values should be returned by the collection.
     """
-    filter: ChannelOrderLineFilter
+    filter: CompanyMemberFilter
 
-    """The method to use when ordering `ChannelOrderLine`."""
-    orderBy: [ChannelOrderLineOrderBy!] = [PRIMARY_KEY_ASC]
-  ): ChannelOrderLineConnection!
-}
+    """The method to use when ordering `CompanyMember`."""
+    orderBy: [CompanyMemberOrderBy!] = [PRIMARY_KEY_ASC]
+  ): CompanyMemberConnection!
 
-type Product implements Node {
-  """
-  A globally unique identifier. Can be used in various places throughout the system to identify this single value.
-  """
-  id: ID!
-  rowId: UUID!
-  organizationId: String!
-  name: String!
-  description: String
-  sku: String
-  unitPrice: BigFloat
-  currentQuantity: Int
-  lowStockThreshold: Int
-  isActive: Boolean
-  createdAt: Datetime
-  updatedAt: Datetime
-  supplierId: UUID
-  fulfillmentType: String
-  supplierSku: String
-  upc: String
-  costPrice: BigFloat
-  retailPrice: BigFloat
-  weight: BigFloat
-  category1: String
-  category2: String
-  imageUrl: String
-  imageUrl2: String
-  imageUrl3: String
-  isRestricted: Boolean
-  channels: [String]
-  listingTemplateId: UUID
-  templateFields: JSON!
-  tags: JSON!
-
-  """Reads a single `ListingTemplate` that is related to this `Product`."""
-  listingTemplate: ListingTemplate
-
-  """Reads a single `Supplier` that is related to this `Product`."""
-  supplier: Supplier
-
-  """Reads and enables pagination through a set of `InventoryAdjustment`."""
-  inventoryAdjustments(
+  """Reads and enables pagination through a set of `Person`."""
+  peopleByReferredById(
     """Only read the first `n` values of the set."""
     first: Int
 
@@ -308,19 +627,19 @@ type Product implements Node {
     """
     A condition to be used in determining which values should be returned by the collection.
     """
-    condition: InventoryAdjustmentCondition
+    condition: PersonCondition
 
     """
     A filter to be used in determining which values should be returned by the collection.
     """
-    filter: InventoryAdjustmentFilter
+    filter: PersonFilter
 
-    """The method to use when ordering `InventoryAdjustment`."""
-    orderBy: [InventoryAdjustmentOrderBy!] = [PRIMARY_KEY_ASC]
-  ): InventoryAdjustmentConnection!
+    """The method to use when ordering `Person`."""
+    orderBy: [PersonOrderBy!] = [PRIMARY_KEY_ASC]
+  ): PersonConnection!
 
-  """Reads and enables pagination through a set of `ProductExternalLink`."""
-  productExternalLinks(
+  """Reads and enables pagination through a set of `PersonExternalLink`."""
+  personExternalLinks(
     """Only read the first `n` values of the set."""
     first: Int
 
@@ -342,19 +661,19 @@ type Product implements Node {
     """
     A condition to be used in determining which values should be returned by the collection.
     """
-    condition: ProductExternalLinkCondition
+    condition: PersonExternalLinkCondition
 
     """
     A filter to be used in determining which values should be returned by the collection.
     """
-    filter: ProductExternalLinkFilter
+    filter: PersonExternalLinkFilter
 
-    """The method to use when ordering `ProductExternalLink`."""
-    orderBy: [ProductExternalLinkOrderBy!] = [PRIMARY_KEY_ASC]
-  ): ProductExternalLinkConnection!
+    """The method to use when ordering `PersonExternalLink`."""
+    orderBy: [PersonExternalLinkOrderBy!] = [PRIMARY_KEY_ASC]
+  ): PersonExternalLinkConnection!
 
-  """Reads and enables pagination through a set of `ProductVariant`."""
-  productVariants(
+  """Reads and enables pagination through a set of `EmailRecipient`."""
+  emailRecipients(
     """Only read the first `n` values of the set."""
     first: Int
 
@@ -376,42 +695,19 @@ type Product implements Node {
     """
     A condition to be used in determining which values should be returned by the collection.
     """
-    condition: ProductVariantCondition
+    condition: EmailRecipientCondition
 
     """
     A filter to be used in determining which values should be returned by the collection.
     """
-    filter: ProductVariantFilter
+    filter: EmailRecipientFilter
 
-    """The method to use when ordering `ProductVariant`."""
-    orderBy: [ProductVariantOrderBy!] = [PRIMARY_KEY_ASC]
-  ): ProductVariantConnection!
+    """The method to use when ordering `EmailRecipient`."""
+    orderBy: [EmailRecipientOrderBy!] = [PRIMARY_KEY_ASC]
+  ): EmailRecipientConnection!
 
-  """
-  The product's channel listing description rendered from its listing
-  template. Null when the product has no template, or when the
-  template uses a placeholder the product does not fill.
-  """
-  renderedListingDescription: String
-}
-
-type ListingTemplate implements Node {
-  """
-  A globally unique identifier. Can be used in various places throughout the system to identify this single value.
-  """
-  id: ID!
-  rowId: UUID!
-  organizationId: String!
-  name: String!
-  description: String!
-  tags: JSON!
-  materials: JSON
-  channelDefaults: JSON!
-  createdAt: Datetime
-  updatedAt: Datetime
-
-  """Reads and enables pagination through a set of `Product`."""
-  products(
+  """Reads and enables pagination through a set of `Partner`."""
+  partners(
     """Only read the first `n` values of the set."""
     first: Int
 
@@ -433,133 +729,97 @@ type ListingTemplate implements Node {
     """
     A condition to be used in determining which values should be returned by the collection.
     """
-    condition: ProductCondition
+    condition: PartnerCondition
 
     """
     A filter to be used in determining which values should be returned by the collection.
     """
-    filter: ProductFilter
+    filter: PartnerFilter
 
-    """The method to use when ordering `Product`."""
-    orderBy: [ProductOrderBy!] = [PRIMARY_KEY_ASC]
-  ): ProductConnection!
-}
+    """The method to use when ordering `Partner`."""
+    orderBy: [PartnerOrderBy!] = [PRIMARY_KEY_ASC]
+  ): PartnerConnection!
 
-"""A connection to a list of `Product` values."""
-type ProductConnection {
-  """A list of `Product` objects."""
-  nodes: [Product]!
+  """Reads and enables pagination through a set of `PersonActivity`."""
+  personActivities(
+    """Only read the first `n` values of the set."""
+    first: Int
 
-  """
-  A list of edges which contains the `Product` and cursor to aid in pagination.
-  """
-  edges: [ProductEdge]!
+    """Only read the last `n` values of the set."""
+    last: Int
 
-  """Information to aid in pagination."""
-  pageInfo: PageInfo!
+    """
+    Skip the first `n` values from our `after` cursor, an alternative to cursor
+    based pagination. May not be used with `last`.
+    """
+    offset: Int
 
-  """The count of *all* `Product` you could get from the connection."""
-  totalCount: Int!
-}
+    """Read all values in the set before (above) this cursor."""
+    before: Cursor
 
-"""A `Product` edge in the connection."""
-type ProductEdge {
-  """A cursor for use in pagination."""
-  cursor: Cursor
+    """Read all values in the set after (below) this cursor."""
+    after: Cursor
 
-  """The `Product` at the end of the edge."""
-  node: Product
+    """
+    A condition to be used in determining which values should be returned by the collection.
+    """
+    condition: PersonActivityCondition
+
+    """
+    A filter to be used in determining which values should be returned by the collection.
+    """
+    filter: PersonActivityFilter
+
+    """The method to use when ordering `PersonActivity`."""
+    orderBy: [PersonActivityOrderBy!] = [PRIMARY_KEY_ASC]
+  ): PersonActivityConnection!
 }
 
 """A location in a connection that can be used for resuming pagination."""
 scalar Cursor
 
-"""Information about pagination in a connection."""
-type PageInfo {
-  """When paginating forwards, are there more items?"""
-  hasNextPage: Boolean!
-
-  """When paginating backwards, are there more items?"""
-  hasPreviousPage: Boolean!
-
-  """When paginating backwards, the cursor to continue."""
-  startCursor: Cursor
-
-  """When paginating forwards, the cursor to continue."""
-  endCursor: Cursor
-}
-
 """
-A condition to be used against `Product` object types. All fields are tested for equality and combined with a logical ‘and.’
+A condition to be used against `CompanyMember` object types. All fields are
+tested for equality and combined with a logical ‘and.’
 """
-input ProductCondition {
+input CompanyMemberCondition {
   """Checks for equality with the object’s `rowId` field."""
   rowId: UUID
 
-  """Checks for equality with the object’s `organizationId` field."""
-  organizationId: String
+  """Checks for equality with the object’s `companyId` field."""
+  companyId: UUID
 
-  """Checks for equality with the object’s `sku` field."""
-  sku: String
-
-  """Checks for equality with the object’s `listingTemplateId` field."""
-  listingTemplateId: UUID
+  """Checks for equality with the object’s `personId` field."""
+  personId: UUID
 }
 
 """
-A filter to be used against `Product` object types. All fields are combined with a logical ‘and.’
+A filter to be used against `CompanyMember` object types. All fields are combined with a logical ‘and.’
 """
-input ProductFilter {
+input CompanyMemberFilter {
   """Filter by the object’s `rowId` field."""
   rowId: UUIDFilter
 
-  """Filter by the object’s `organizationId` field."""
-  organizationId: StringFilter
+  """Filter by the object’s `companyId` field."""
+  companyId: UUIDFilter
 
-  """Filter by the object’s `sku` field."""
-  sku: StringFilter
+  """Filter by the object’s `personId` field."""
+  personId: UUIDFilter
 
-  """Filter by the object’s `listingTemplateId` field."""
-  listingTemplateId: UUIDFilter
+  """Filter by the object’s `company` relation."""
+  company: CompanyFilter
 
-  """Filter by the object’s `inventoryAdjustments` relation."""
-  inventoryAdjustments: ProductToManyInventoryAdjustmentFilter
-
-  """Some related `inventoryAdjustments` exist."""
-  inventoryAdjustmentsExist: Boolean
-
-  """Filter by the object’s `productExternalLinks` relation."""
-  productExternalLinks: ProductToManyProductExternalLinkFilter
-
-  """Some related `productExternalLinks` exist."""
-  productExternalLinksExist: Boolean
-
-  """Filter by the object’s `productVariants` relation."""
-  productVariants: ProductToManyProductVariantFilter
-
-  """Some related `productVariants` exist."""
-  productVariantsExist: Boolean
-
-  """Filter by the object’s `listingTemplate` relation."""
-  listingTemplate: ListingTemplateFilter
-
-  """A related `listingTemplate` exists."""
-  listingTemplateExists: Boolean
-
-  """Filter by the object’s `supplier` relation."""
-  supplier: SupplierFilter
-
-  """A related `supplier` exists."""
-  supplierExists: Boolean
+  """Filter by the object’s `person` relation."""
+  person: PersonFilter
 
   """Checks for all expressions in this list."""
-  and: [ProductFilter!]
+  and: [CompanyMemberFilter!]
 
   """Checks for any expressions in this list."""
-  or: [ProductFilter!]
+  or: [CompanyMemberFilter!]
 
   """Negates the expression."""
-  not: ProductFilter
+  not: CompanyMemberFilter
 }
 
 """
@@ -602,6 +862,50 @@ input UUIDFilter {
 
   """Greater than or equal to the specified value."""
   greaterThanOrEqualTo: UUID
+}
+
+"""
+A filter to be used against `Company` object types. All fields are combined with a logical ‘and.’
+"""
+input CompanyFilter {
+  """Filter by the object’s `rowId` field."""
+  rowId: UUIDFilter
+
+  """Filter by the object’s `organizationId` field."""
+  organizationId: StringFilter
+
+  """Filter by the object’s `companyMembers` relation."""
+  companyMembers: CompanyToManyCompanyMemberFilter
+
+  """Some related `companyMembers` exist."""
+  companyMembersExist: Boolean
+
+  """Filter by the object’s `invoices` relation."""
+  invoices: CompanyToManyInvoiceFilter
+
+  """Some related `invoices` exist."""
+  invoicesExist: Boolean
+
+  """Filter by the object’s `quotes` relation."""
+  quotes: CompanyToManyQuoteFilter
+
+  """Some related `quotes` exist."""
+  quotesExist: Boolean
+
+  """Filter by the object’s `partners` relation."""
+  partners: CompanyToManyPartnerFilter
+
+  """Some related `partners` exist."""
+  partnersExist: Boolean
+
+  """Checks for all expressions in this list."""
+  and: [CompanyFilter!]
+
+  """Checks for any expressions in this list."""
+  or: [CompanyFilter!]
+
+  """Negates the expression."""
+  not: CompanyFilter
 }
 
 """
@@ -734,6 +1038,216 @@ input StringFilter {
 
   """Greater than or equal to the specified value (case-insensitive)."""
   greaterThanOrEqualToInsensitive: String
+}
+
+"""
+A filter to be used against many `CompanyMember` object types. All fields are combined with a logical ‘and.’
+"""
+input CompanyToManyCompanyMemberFilter {
+  """
+  Every related `CompanyMember` matches the filter criteria. All fields are combined with a logical ‘and.’
+  """
+  every: CompanyMemberFilter
+
+  """
+  Some related `CompanyMember` matches the filter criteria. All fields are combined with a logical ‘and.’
+  """
+  some: CompanyMemberFilter
+
+  """
+  No related `CompanyMember` matches the filter criteria. All fields are combined with a logical ‘and.’
+  """
+  none: CompanyMemberFilter
+}
+
+"""
+A filter to be used against many `Invoice` object types. All fields are combined with a logical ‘and.’
+"""
+input CompanyToManyInvoiceFilter {
+  """
+  Every related `Invoice` matches the filter criteria. All fields are combined with a logical ‘and.’
+  """
+  every: InvoiceFilter
+
+  """
+  Some related `Invoice` matches the filter criteria. All fields are combined with a logical ‘and.’
+  """
+  some: InvoiceFilter
+
+  """
+  No related `Invoice` matches the filter criteria. All fields are combined with a logical ‘and.’
+  """
+  none: InvoiceFilter
+}
+
+"""
+A filter to be used against `Invoice` object types. All fields are combined with a logical ‘and.’
+"""
+input InvoiceFilter {
+  """Filter by the object’s `rowId` field."""
+  rowId: UUIDFilter
+
+  """Filter by the object’s `organizationId` field."""
+  organizationId: StringFilter
+
+  """Filter by the object’s `invoiceNumber` field."""
+  invoiceNumber: StringFilter
+
+  """Filter by the object’s `companyId` field."""
+  companyId: UUIDFilter
+
+  """Filter by the object’s `status` field."""
+  status: StringFilter
+
+  """Filter by the object’s `invoiceLineItems` relation."""
+  invoiceLineItems: InvoiceToManyInvoiceLineItemFilter
+
+  """Some related `invoiceLineItems` exist."""
+  invoiceLineItemsExist: Boolean
+
+  """Filter by the object’s `payments` relation."""
+  payments: InvoiceToManyPaymentFilter
+
+  """Some related `payments` exist."""
+  paymentsExist: Boolean
+
+  """Filter by the object’s `creditTransactions` relation."""
+  creditTransactions: InvoiceToManyCreditTransactionFilter
+
+  """Some related `creditTransactions` exist."""
+  creditTransactionsExist: Boolean
+
+  """Filter by the object’s `company` relation."""
+  company: CompanyFilter
+
+  """A related `company` exists."""
+  companyExists: Boolean
+
+  """Filter by the object’s `contact` relation."""
+  contact: PersonFilter
+
+  """A related `contact` exists."""
+  contactExists: Boolean
+
+  """Checks for all expressions in this list."""
+  and: [InvoiceFilter!]
+
+  """Checks for any expressions in this list."""
+  or: [InvoiceFilter!]
+
+  """Negates the expression."""
+  not: InvoiceFilter
+}
+
+"""
+A filter to be used against many `InvoiceLineItem` object types. All fields are combined with a logical ‘and.’
+"""
+input InvoiceToManyInvoiceLineItemFilter {
+  """
+  Every related `InvoiceLineItem` matches the filter criteria. All fields are combined with a logical ‘and.’
+  """
+  every: InvoiceLineItemFilter
+
+  """
+  Some related `InvoiceLineItem` matches the filter criteria. All fields are combined with a logical ‘and.’
+  """
+  some: InvoiceLineItemFilter
+
+  """
+  No related `InvoiceLineItem` matches the filter criteria. All fields are combined with a logical ‘and.’
+  """
+  none: InvoiceLineItemFilter
+}
+
+"""
+A filter to be used against `InvoiceLineItem` object types. All fields are combined with a logical ‘and.’
+"""
+input InvoiceLineItemFilter {
+  """Filter by the object’s `rowId` field."""
+  rowId: UUIDFilter
+
+  """Filter by the object’s `invoiceId` field."""
+  invoiceId: UUIDFilter
+
+  """Filter by the object’s `invoice` relation."""
+  invoice: InvoiceFilter
+
+  """Filter by the object’s `product` relation."""
+  product: ProductFilter
+
+  """A related `product` exists."""
+  productExists: Boolean
+
+  """Checks for all expressions in this list."""
+  and: [InvoiceLineItemFilter!]
+
+  """Checks for any expressions in this list."""
+  or: [InvoiceLineItemFilter!]
+
+  """Negates the expression."""
+  not: InvoiceLineItemFilter
+}
+
+"""
+A filter to be used against `Product` object types. All fields are combined with a logical ‘and.’
+"""
+input ProductFilter {
+  """Filter by the object’s `rowId` field."""
+  rowId: UUIDFilter
+
+  """Filter by the object’s `organizationId` field."""
+  organizationId: StringFilter
+
+  """Filter by the object’s `sku` field."""
+  sku: StringFilter
+
+  """Filter by the object’s `listingTemplateId` field."""
+  listingTemplateId: UUIDFilter
+
+  """Filter by the object’s `inventoryAdjustments` relation."""
+  inventoryAdjustments: ProductToManyInventoryAdjustmentFilter
+
+  """Some related `inventoryAdjustments` exist."""
+  inventoryAdjustmentsExist: Boolean
+
+  """Filter by the object’s `productExternalLinks` relation."""
+  productExternalLinks: ProductToManyProductExternalLinkFilter
+
+  """Some related `productExternalLinks` exist."""
+  productExternalLinksExist: Boolean
+
+  """Filter by the object’s `productVariants` relation."""
+  productVariants: ProductToManyProductVariantFilter
+
+  """Some related `productVariants` exist."""
+  productVariantsExist: Boolean
+
+  """Filter by the object’s `partnerProductPicks` relation."""
+  partnerProductPicks: ProductToManyPartnerProductPickFilter
+
+  """Some related `partnerProductPicks` exist."""
+  partnerProductPicksExist: Boolean
+
+  """Filter by the object’s `listingTemplate` relation."""
+  listingTemplate: ListingTemplateFilter
+
+  """A related `listingTemplate` exists."""
+  listingTemplateExists: Boolean
+
+  """Filter by the object’s `supplier` relation."""
+  supplier: SupplierFilter
+
+  """A related `supplier` exists."""
+  supplierExists: Boolean
+
+  """Checks for all expressions in this list."""
+  and: [ProductFilter!]
+
+  """Checks for any expressions in this list."""
+  or: [ProductFilter!]
+
+  """Negates the expression."""
+  not: ProductFilter
 }
 
 """
@@ -1045,1341 +1559,46 @@ input ChannelOrderToManyChannelOrderLineFilter {
 }
 
 """
-A filter to be used against `ListingTemplate` object types. All fields are combined with a logical ‘and.’
+A filter to be used against many `PartnerProductPick` object types. All fields are combined with a logical ‘and.’
 """
-input ListingTemplateFilter {
+input ProductToManyPartnerProductPickFilter {
+  """
+  Every related `PartnerProductPick` matches the filter criteria. All fields are combined with a logical ‘and.’
+  """
+  every: PartnerProductPickFilter
+
+  """
+  Some related `PartnerProductPick` matches the filter criteria. All fields are combined with a logical ‘and.’
+  """
+  some: PartnerProductPickFilter
+
+  """
+  No related `PartnerProductPick` matches the filter criteria. All fields are combined with a logical ‘and.’
+  """
+  none: PartnerProductPickFilter
+}
+
+"""
+A filter to be used against `PartnerProductPick` object types. All fields are combined with a logical ‘and.’
+"""
+input PartnerProductPickFilter {
   """Filter by the object’s `rowId` field."""
   rowId: UUIDFilter
 
   """Filter by the object’s `organizationId` field."""
   organizationId: StringFilter
 
-  """Filter by the object’s `name` field."""
-  name: StringFilter
+  """Filter by the object’s `partnerId` field."""
+  partnerId: UUIDFilter
 
-  """Filter by the object’s `products` relation."""
-  products: ListingTemplateToManyProductFilter
+  """Filter by the object’s `kind` field."""
+  kind: StringFilter
 
-  """Some related `products` exist."""
-  productsExist: Boolean
+  """Filter by the object’s `productId` field."""
+  productId: UUIDFilter
 
-  """Checks for all expressions in this list."""
-  and: [ListingTemplateFilter!]
-
-  """Checks for any expressions in this list."""
-  or: [ListingTemplateFilter!]
-
-  """Negates the expression."""
-  not: ListingTemplateFilter
-}
-
-"""
-A filter to be used against many `Product` object types. All fields are combined with a logical ‘and.’
-"""
-input ListingTemplateToManyProductFilter {
-  """
-  Every related `Product` matches the filter criteria. All fields are combined with a logical ‘and.’
-  """
-  every: ProductFilter
-
-  """
-  Some related `Product` matches the filter criteria. All fields are combined with a logical ‘and.’
-  """
-  some: ProductFilter
-
-  """
-  No related `Product` matches the filter criteria. All fields are combined with a logical ‘and.’
-  """
-  none: ProductFilter
-}
-
-"""
-A filter to be used against `Supplier` object types. All fields are combined with a logical ‘and.’
-"""
-input SupplierFilter {
-  """Filter by the object’s `rowId` field."""
-  rowId: UUIDFilter
-
-  """Filter by the object’s `organizationId` field."""
-  organizationId: StringFilter
-
-  """Filter by the object’s `code` field."""
-  code: StringFilter
-
-  """Checks for all expressions in this list."""
-  and: [SupplierFilter!]
-
-  """Checks for any expressions in this list."""
-  or: [SupplierFilter!]
-
-  """Negates the expression."""
-  not: SupplierFilter
-}
-
-"""Methods to use when ordering `Product`."""
-enum ProductOrderBy {
-  NATURAL
-  PRIMARY_KEY_ASC
-  PRIMARY_KEY_DESC
-  ROW_ID_ASC
-  ROW_ID_DESC
-  ORGANIZATION_ID_ASC
-  ORGANIZATION_ID_DESC
-  SKU_ASC
-  SKU_DESC
-  LISTING_TEMPLATE_ID_ASC
-  LISTING_TEMPLATE_ID_DESC
-}
-
-type Supplier implements Node {
-  """
-  A globally unique identifier. Can be used in various places throughout the system to identify this single value.
-  """
-  id: ID!
-  rowId: UUID!
-  organizationId: String!
-  name: String!
-  code: String
-  contactEmail: String
-  contactPhone: String
-  website: String
-  notes: String
-  isActive: Boolean
-  createdAt: Datetime
-  updatedAt: Datetime
-}
-
-"""A connection to a list of `InventoryAdjustment` values."""
-type InventoryAdjustmentConnection {
-  """A list of `InventoryAdjustment` objects."""
-  nodes: [InventoryAdjustment]!
-
-  """
-  A list of edges which contains the `InventoryAdjustment` and cursor to aid in pagination.
-  """
-  edges: [InventoryAdjustmentEdge]!
-
-  """Information to aid in pagination."""
-  pageInfo: PageInfo!
-
-  """
-  The count of *all* `InventoryAdjustment` you could get from the connection.
-  """
-  totalCount: Int!
-}
-
-type InventoryAdjustment implements Node {
-  """
-  A globally unique identifier. Can be used in various places throughout the system to identify this single value.
-  """
-  id: ID!
-  rowId: UUID!
-  productId: UUID!
-  quantityChange: Int!
-  reason: String!
-  referenceId: UUID
-  createdAt: Datetime
-
-  """
-  Reads a single `Product` that is related to this `InventoryAdjustment`.
-  """
-  product: Product
-}
-
-"""A `InventoryAdjustment` edge in the connection."""
-type InventoryAdjustmentEdge {
-  """A cursor for use in pagination."""
-  cursor: Cursor
-
-  """The `InventoryAdjustment` at the end of the edge."""
-  node: InventoryAdjustment
-}
-
-"""
-A condition to be used against `InventoryAdjustment` object types. All fields
-are tested for equality and combined with a logical ‘and.’
-"""
-input InventoryAdjustmentCondition {
-  """Checks for equality with the object’s `rowId` field."""
-  rowId: UUID
-
-  """Checks for equality with the object’s `productId` field."""
-  productId: UUID
-}
-
-"""Methods to use when ordering `InventoryAdjustment`."""
-enum InventoryAdjustmentOrderBy {
-  NATURAL
-  PRIMARY_KEY_ASC
-  PRIMARY_KEY_DESC
-  ROW_ID_ASC
-  ROW_ID_DESC
-  PRODUCT_ID_ASC
-  PRODUCT_ID_DESC
-}
-
-"""A connection to a list of `ProductExternalLink` values."""
-type ProductExternalLinkConnection {
-  """A list of `ProductExternalLink` objects."""
-  nodes: [ProductExternalLink]!
-
-  """
-  A list of edges which contains the `ProductExternalLink` and cursor to aid in pagination.
-  """
-  edges: [ProductExternalLinkEdge]!
-
-  """Information to aid in pagination."""
-  pageInfo: PageInfo!
-
-  """
-  The count of *all* `ProductExternalLink` you could get from the connection.
-  """
-  totalCount: Int!
-}
-
-type ProductExternalLink implements Node {
-  """
-  A globally unique identifier. Can be used in various places throughout the system to identify this single value.
-  """
-  id: ID!
-  rowId: UUID!
-  productId: UUID!
-  provider: String!
-  externalId: String!
-  metadata: JSON
-  createdAt: Datetime
-  updatedAt: Datetime
-
-  """
-  Reads a single `Product` that is related to this `ProductExternalLink`.
-  """
-  product: Product
-}
-
-"""A `ProductExternalLink` edge in the connection."""
-type ProductExternalLinkEdge {
-  """A cursor for use in pagination."""
-  cursor: Cursor
-
-  """The `ProductExternalLink` at the end of the edge."""
-  node: ProductExternalLink
-}
-
-"""
-A condition to be used against `ProductExternalLink` object types. All fields
-are tested for equality and combined with a logical ‘and.’
-"""
-input ProductExternalLinkCondition {
-  """Checks for equality with the object’s `rowId` field."""
-  rowId: UUID
-
-  """Checks for equality with the object’s `productId` field."""
-  productId: UUID
-
-  """Checks for equality with the object’s `provider` field."""
-  provider: String
-
-  """Checks for equality with the object’s `externalId` field."""
-  externalId: String
-}
-
-"""Methods to use when ordering `ProductExternalLink`."""
-enum ProductExternalLinkOrderBy {
-  NATURAL
-  PRIMARY_KEY_ASC
-  PRIMARY_KEY_DESC
-  ROW_ID_ASC
-  ROW_ID_DESC
-  PRODUCT_ID_ASC
-  PRODUCT_ID_DESC
-  PROVIDER_ASC
-  PROVIDER_DESC
-  EXTERNAL_ID_ASC
-  EXTERNAL_ID_DESC
-}
-
-"""A connection to a list of `ProductVariant` values."""
-type ProductVariantConnection {
-  """A list of `ProductVariant` objects."""
-  nodes: [ProductVariant]!
-
-  """
-  A list of edges which contains the `ProductVariant` and cursor to aid in pagination.
-  """
-  edges: [ProductVariantEdge]!
-
-  """Information to aid in pagination."""
-  pageInfo: PageInfo!
-
-  """The count of *all* `ProductVariant` you could get from the connection."""
-  totalCount: Int!
-}
-
-"""A `ProductVariant` edge in the connection."""
-type ProductVariantEdge {
-  """A cursor for use in pagination."""
-  cursor: Cursor
-
-  """The `ProductVariant` at the end of the edge."""
-  node: ProductVariant
-}
-
-"""
-A condition to be used against `ProductVariant` object types. All fields are
-tested for equality and combined with a logical ‘and.’
-"""
-input ProductVariantCondition {
-  """Checks for equality with the object’s `rowId` field."""
-  rowId: UUID
-
-  """Checks for equality with the object’s `organizationId` field."""
-  organizationId: String
-
-  """Checks for equality with the object’s `productId` field."""
-  productId: UUID
-
-  """Checks for equality with the object’s `sku` field."""
-  sku: String
-}
-
-"""Methods to use when ordering `ProductVariant`."""
-enum ProductVariantOrderBy {
-  NATURAL
-  PRIMARY_KEY_ASC
-  PRIMARY_KEY_DESC
-  ROW_ID_ASC
-  ROW_ID_DESC
-  ORGANIZATION_ID_ASC
-  ORGANIZATION_ID_DESC
-  PRODUCT_ID_ASC
-  PRODUCT_ID_DESC
-  SKU_ASC
-  SKU_DESC
-}
-
-"""
-A condition to be used against `ChannelOrderLine` object types. All fields are
-tested for equality and combined with a logical ‘and.’
-"""
-input ChannelOrderLineCondition {
-  """Checks for equality with the object’s `rowId` field."""
-  rowId: UUID
-
-  """Checks for equality with the object’s `channelOrderId` field."""
-  channelOrderId: UUID
-
-  """Checks for equality with the object’s `externalId` field."""
-  externalId: String
-
-  """Checks for equality with the object’s `productVariantId` field."""
-  productVariantId: UUID
-}
-
-"""Methods to use when ordering `ChannelOrderLine`."""
-enum ChannelOrderLineOrderBy {
-  NATURAL
-  PRIMARY_KEY_ASC
-  PRIMARY_KEY_DESC
-  ROW_ID_ASC
-  ROW_ID_DESC
-  CHANNEL_ORDER_ID_ASC
-  CHANNEL_ORDER_ID_DESC
-  EXTERNAL_ID_ASC
-  EXTERNAL_ID_DESC
-  PRODUCT_VARIANT_ID_ASC
-  PRODUCT_VARIANT_ID_DESC
-}
-
-"""A `ChannelOrderLine` edge in the connection."""
-type ChannelOrderLineEdge {
-  """A cursor for use in pagination."""
-  cursor: Cursor
-
-  """The `ChannelOrderLine` at the end of the edge."""
-  node: ChannelOrderLine
-}
-
-type Commission implements Node {
-  """
-  A globally unique identifier. Can be used in various places throughout the system to identify this single value.
-  """
-  id: ID!
-  rowId: UUID!
-  organizationId: String!
-  conversionId: UUID!
-  partnerId: UUID!
-  amount: BigFloat!
-  rate: BigFloat!
-  currency: String!
-  status: String!
-  holdUntil: Date!
-  approvedAt: Datetime
-  paidAt: Datetime
-  reversedAt: Datetime
-  reversalReason: String
-  note: String
-  createdAt: Datetime
-  updatedAt: Datetime
-  payoutId: UUID
-
-  """Reads a single `Conversion` that is related to this `Commission`."""
-  conversion: Conversion
-
-  """Reads a single `Partner` that is related to this `Commission`."""
-  partner: Partner
-
-  """Reads a single `Payout` that is related to this `Commission`."""
-  payout: Payout
-}
-
-"""A calendar date in YYYY-MM-DD format."""
-scalar Date
-
-type Conversion implements Node {
-  """
-  A globally unique identifier. Can be used in various places throughout the system to identify this single value.
-  """
-  id: ID!
-  rowId: UUID!
-  organizationId: String!
-  programId: UUID!
-  partnerId: UUID!
-  referralCodeId: UUID
-  code: String!
-  channel: String!
-  source: String!
-  attribution: String!
-  externalOrderId: String!
-  occurredOn: Date!
-  baseAmount: BigFloat!
-  currency: String!
-  state: String!
-  reviewReason: String
-  decidedBy: String
-  decidedAt: Datetime
-  note: String
-  facts: JSON!
-  createdAt: Datetime
-  updatedAt: Datetime
-
-  """Reads a single `Partner` that is related to this `Conversion`."""
-  partner: Partner
-
-  """Reads a single `PartnerProgram` that is related to this `Conversion`."""
-  program: PartnerProgram
-
-  """Reads a single `ReferralCode` that is related to this `Conversion`."""
-  referralCode: ReferralCode
-
-  """Reads and enables pagination through a set of `Commission`."""
-  commissions(
-    """Only read the first `n` values of the set."""
-    first: Int
-
-    """Only read the last `n` values of the set."""
-    last: Int
-
-    """
-    Skip the first `n` values from our `after` cursor, an alternative to cursor
-    based pagination. May not be used with `last`.
-    """
-    offset: Int
-
-    """Read all values in the set before (above) this cursor."""
-    before: Cursor
-
-    """Read all values in the set after (below) this cursor."""
-    after: Cursor
-
-    """
-    A condition to be used in determining which values should be returned by the collection.
-    """
-    condition: CommissionCondition
-
-    """
-    A filter to be used in determining which values should be returned by the collection.
-    """
-    filter: CommissionFilter
-
-    """The method to use when ordering `Commission`."""
-    orderBy: [CommissionOrderBy!] = [PRIMARY_KEY_ASC]
-  ): CommissionConnection!
-}
-
-type Partner implements Node {
-  """
-  A globally unique identifier. Can be used in various places throughout the system to identify this single value.
-  """
-  id: ID!
-  rowId: UUID!
-  organizationId: String!
-  programId: UUID!
-  personId: UUID
-  companyId: UUID
-  status: String!
-  startedOn: Date!
-  endedOn: Date
-  payoutMethod: String
-  taxFormStatus: String!
-  ownBuyerIds: [String]!
-  levelSales: BigFloat!
-  notes: String
-  createdAt: Datetime
-  updatedAt: Datetime
-  pausedOn: Date
-  agreementSignedOn: Date
-  onboardingDocumentId: String
-  onboardingSentOn: Date
-  taxFormReceivedOn: Date
-  taxFormUrl: String
-  onboardingPartnerSignedOn: Date
-  welcomeSentOn: Date
-  dispatchHeldOn: Date
-  agreementText: String
-  agreementSha256: String
-  agreementVersion: String
-  agreementSentAt: Datetime
-  pauseReason: String
-  agreementTermsVersion: Int
-
-  """Reads a single `Company` that is related to this `Partner`."""
-  company: Company
-
-  """Reads a single `Person` that is related to this `Partner`."""
-  person: Person
-
-  """Reads a single `PartnerProgram` that is related to this `Partner`."""
-  program: PartnerProgram
-
-  """Reads and enables pagination through a set of `ReferralCode`."""
-  referralCodes(
-    """Only read the first `n` values of the set."""
-    first: Int
-
-    """Only read the last `n` values of the set."""
-    last: Int
-
-    """
-    Skip the first `n` values from our `after` cursor, an alternative to cursor
-    based pagination. May not be used with `last`.
-    """
-    offset: Int
-
-    """Read all values in the set before (above) this cursor."""
-    before: Cursor
-
-    """Read all values in the set after (below) this cursor."""
-    after: Cursor
-
-    """
-    A condition to be used in determining which values should be returned by the collection.
-    """
-    condition: ReferralCodeCondition
-
-    """
-    A filter to be used in determining which values should be returned by the collection.
-    """
-    filter: ReferralCodeFilter
-
-    """The method to use when ordering `ReferralCode`."""
-    orderBy: [ReferralCodeOrderBy!] = [PRIMARY_KEY_ASC]
-  ): ReferralCodeConnection!
-
-  """Reads and enables pagination through a set of `Conversion`."""
-  conversions(
-    """Only read the first `n` values of the set."""
-    first: Int
-
-    """Only read the last `n` values of the set."""
-    last: Int
-
-    """
-    Skip the first `n` values from our `after` cursor, an alternative to cursor
-    based pagination. May not be used with `last`.
-    """
-    offset: Int
-
-    """Read all values in the set before (above) this cursor."""
-    before: Cursor
-
-    """Read all values in the set after (below) this cursor."""
-    after: Cursor
-
-    """
-    A condition to be used in determining which values should be returned by the collection.
-    """
-    condition: ConversionCondition
-
-    """
-    A filter to be used in determining which values should be returned by the collection.
-    """
-    filter: ConversionFilter
-
-    """The method to use when ordering `Conversion`."""
-    orderBy: [ConversionOrderBy!] = [PRIMARY_KEY_ASC]
-  ): ConversionConnection!
-
-  """Reads and enables pagination through a set of `Commission`."""
-  commissions(
-    """Only read the first `n` values of the set."""
-    first: Int
-
-    """Only read the last `n` values of the set."""
-    last: Int
-
-    """
-    Skip the first `n` values from our `after` cursor, an alternative to cursor
-    based pagination. May not be used with `last`.
-    """
-    offset: Int
-
-    """Read all values in the set before (above) this cursor."""
-    before: Cursor
-
-    """Read all values in the set after (below) this cursor."""
-    after: Cursor
-
-    """
-    A condition to be used in determining which values should be returned by the collection.
-    """
-    condition: CommissionCondition
-
-    """
-    A filter to be used in determining which values should be returned by the collection.
-    """
-    filter: CommissionFilter
-
-    """The method to use when ordering `Commission`."""
-    orderBy: [CommissionOrderBy!] = [PRIMARY_KEY_ASC]
-  ): CommissionConnection!
-
-  """Reads and enables pagination through a set of `Payout`."""
-  payouts(
-    """Only read the first `n` values of the set."""
-    first: Int
-
-    """Only read the last `n` values of the set."""
-    last: Int
-
-    """
-    Skip the first `n` values from our `after` cursor, an alternative to cursor
-    based pagination. May not be used with `last`.
-    """
-    offset: Int
-
-    """Read all values in the set before (above) this cursor."""
-    before: Cursor
-
-    """Read all values in the set after (below) this cursor."""
-    after: Cursor
-
-    """
-    A condition to be used in determining which values should be returned by the collection.
-    """
-    condition: PayoutCondition
-
-    """
-    A filter to be used in determining which values should be returned by the collection.
-    """
-    filter: PayoutFilter
-
-    """The method to use when ordering `Payout`."""
-    orderBy: [PayoutOrderBy!] = [PRIMARY_KEY_ASC]
-  ): PayoutConnection!
-
-  """Reads and enables pagination through a set of `PartnerApplication`."""
-  partnerApplications(
-    """Only read the first `n` values of the set."""
-    first: Int
-
-    """Only read the last `n` values of the set."""
-    last: Int
-
-    """
-    Skip the first `n` values from our `after` cursor, an alternative to cursor
-    based pagination. May not be used with `last`.
-    """
-    offset: Int
-
-    """Read all values in the set before (above) this cursor."""
-    before: Cursor
-
-    """Read all values in the set after (below) this cursor."""
-    after: Cursor
-
-    """
-    A condition to be used in determining which values should be returned by the collection.
-    """
-    condition: PartnerApplicationCondition
-
-    """
-    A filter to be used in determining which values should be returned by the collection.
-    """
-    filter: PartnerApplicationFilter
-
-    """The method to use when ordering `PartnerApplication`."""
-    orderBy: [PartnerApplicationOrderBy!] = [PRIMARY_KEY_ASC]
-  ): PartnerApplicationConnection!
-
-  """
-  The program's agreement as this partner would get it now. Null when
-  the program has no agreement.
-  """
-  agreementDraft: PartnerAgreementDraft
-
-  """
-  Where the owner who sent onboarding countersigns the agreement in
-  Signet, while it waits for their countersignature. Null otherwise.
-  """
-  onboardingSignUrl: String
-}
-
-type Company implements Node {
-  """
-  A globally unique identifier. Can be used in various places throughout the system to identify this single value.
-  """
-  id: ID!
-  rowId: UUID!
-  organizationId: String!
-  name: String!
-  website: String
-  industry: String
-  phone: String
-  email: String
-  addressLine1: String
-  addressLine2: String
-  city: String
-  state: String
-  postalCode: String
-  country: String
-  notes: String
-  createdAt: Datetime
-  updatedAt: Datetime
-  customFields: JSON!
-
-  """Reads and enables pagination through a set of `CompanyMember`."""
-  companyMembers(
-    """Only read the first `n` values of the set."""
-    first: Int
-
-    """Only read the last `n` values of the set."""
-    last: Int
-
-    """
-    Skip the first `n` values from our `after` cursor, an alternative to cursor
-    based pagination. May not be used with `last`.
-    """
-    offset: Int
-
-    """Read all values in the set before (above) this cursor."""
-    before: Cursor
-
-    """Read all values in the set after (below) this cursor."""
-    after: Cursor
-
-    """
-    A condition to be used in determining which values should be returned by the collection.
-    """
-    condition: CompanyMemberCondition
-
-    """
-    A filter to be used in determining which values should be returned by the collection.
-    """
-    filter: CompanyMemberFilter
-
-    """The method to use when ordering `CompanyMember`."""
-    orderBy: [CompanyMemberOrderBy!] = [PRIMARY_KEY_ASC]
-  ): CompanyMemberConnection!
-
-  """Reads and enables pagination through a set of `Invoice`."""
-  invoices(
-    """Only read the first `n` values of the set."""
-    first: Int
-
-    """Only read the last `n` values of the set."""
-    last: Int
-
-    """
-    Skip the first `n` values from our `after` cursor, an alternative to cursor
-    based pagination. May not be used with `last`.
-    """
-    offset: Int
-
-    """Read all values in the set before (above) this cursor."""
-    before: Cursor
-
-    """Read all values in the set after (below) this cursor."""
-    after: Cursor
-
-    """
-    A condition to be used in determining which values should be returned by the collection.
-    """
-    condition: InvoiceCondition
-
-    """
-    A filter to be used in determining which values should be returned by the collection.
-    """
-    filter: InvoiceFilter
-
-    """The method to use when ordering `Invoice`."""
-    orderBy: [InvoiceOrderBy!] = [PRIMARY_KEY_ASC]
-  ): InvoiceConnection!
-
-  """Reads and enables pagination through a set of `Quote`."""
-  quotes(
-    """Only read the first `n` values of the set."""
-    first: Int
-
-    """Only read the last `n` values of the set."""
-    last: Int
-
-    """
-    Skip the first `n` values from our `after` cursor, an alternative to cursor
-    based pagination. May not be used with `last`.
-    """
-    offset: Int
-
-    """Read all values in the set before (above) this cursor."""
-    before: Cursor
-
-    """Read all values in the set after (below) this cursor."""
-    after: Cursor
-
-    """
-    A condition to be used in determining which values should be returned by the collection.
-    """
-    condition: QuoteCondition
-
-    """
-    A filter to be used in determining which values should be returned by the collection.
-    """
-    filter: QuoteFilter
-
-    """The method to use when ordering `Quote`."""
-    orderBy: [QuoteOrderBy!] = [PRIMARY_KEY_ASC]
-  ): QuoteConnection!
-
-  """Reads and enables pagination through a set of `Partner`."""
-  partners(
-    """Only read the first `n` values of the set."""
-    first: Int
-
-    """Only read the last `n` values of the set."""
-    last: Int
-
-    """
-    Skip the first `n` values from our `after` cursor, an alternative to cursor
-    based pagination. May not be used with `last`.
-    """
-    offset: Int
-
-    """Read all values in the set before (above) this cursor."""
-    before: Cursor
-
-    """Read all values in the set after (below) this cursor."""
-    after: Cursor
-
-    """
-    A condition to be used in determining which values should be returned by the collection.
-    """
-    condition: PartnerCondition
-
-    """
-    A filter to be used in determining which values should be returned by the collection.
-    """
-    filter: PartnerFilter
-
-    """The method to use when ordering `Partner`."""
-    orderBy: [PartnerOrderBy!] = [PRIMARY_KEY_ASC]
-  ): PartnerConnection!
-}
-
-"""A connection to a list of `CompanyMember` values."""
-type CompanyMemberConnection {
-  """A list of `CompanyMember` objects."""
-  nodes: [CompanyMember]!
-
-  """
-  A list of edges which contains the `CompanyMember` and cursor to aid in pagination.
-  """
-  edges: [CompanyMemberEdge]!
-
-  """Information to aid in pagination."""
-  pageInfo: PageInfo!
-
-  """The count of *all* `CompanyMember` you could get from the connection."""
-  totalCount: Int!
-}
-
-type CompanyMember implements Node {
-  """
-  A globally unique identifier. Can be used in various places throughout the system to identify this single value.
-  """
-  id: ID!
-  rowId: UUID!
-  companyId: UUID!
-  personId: UUID!
-  title: String
-  isPrimary: Boolean
-  createdAt: Datetime
-
-  """Reads a single `Company` that is related to this `CompanyMember`."""
-  company: Company
-
-  """Reads a single `Person` that is related to this `CompanyMember`."""
-  person: Person
-}
-
-type Person implements Node {
-  """
-  A globally unique identifier. Can be used in various places throughout the system to identify this single value.
-  """
-  id: ID!
-  rowId: UUID!
-  organizationId: String!
-  firstName: String!
-  lastName: String!
-  phone: String
-  avatarUrl: String
-  tags: [String]
-  notes: String
-  createdAt: Datetime
-  updatedAt: Datetime
-  emails: [String]
-  internal: Boolean!
-  emailConsent: Boolean!
-  customFields: JSON!
-  referredById: UUID
-  emailConsentChangedAt: Datetime
-  middleName: String
-
-  """Reads a single `Person` that is related to this `Person`."""
-  referredBy: Person
-
-  """Reads and enables pagination through a set of `CompanyMember`."""
-  companyMembers(
-    """Only read the first `n` values of the set."""
-    first: Int
-
-    """Only read the last `n` values of the set."""
-    last: Int
-
-    """
-    Skip the first `n` values from our `after` cursor, an alternative to cursor
-    based pagination. May not be used with `last`.
-    """
-    offset: Int
-
-    """Read all values in the set before (above) this cursor."""
-    before: Cursor
-
-    """Read all values in the set after (below) this cursor."""
-    after: Cursor
-
-    """
-    A condition to be used in determining which values should be returned by the collection.
-    """
-    condition: CompanyMemberCondition
-
-    """
-    A filter to be used in determining which values should be returned by the collection.
-    """
-    filter: CompanyMemberFilter
-
-    """The method to use when ordering `CompanyMember`."""
-    orderBy: [CompanyMemberOrderBy!] = [PRIMARY_KEY_ASC]
-  ): CompanyMemberConnection!
-
-  """Reads and enables pagination through a set of `Person`."""
-  peopleByReferredById(
-    """Only read the first `n` values of the set."""
-    first: Int
-
-    """Only read the last `n` values of the set."""
-    last: Int
-
-    """
-    Skip the first `n` values from our `after` cursor, an alternative to cursor
-    based pagination. May not be used with `last`.
-    """
-    offset: Int
-
-    """Read all values in the set before (above) this cursor."""
-    before: Cursor
-
-    """Read all values in the set after (below) this cursor."""
-    after: Cursor
-
-    """
-    A condition to be used in determining which values should be returned by the collection.
-    """
-    condition: PersonCondition
-
-    """
-    A filter to be used in determining which values should be returned by the collection.
-    """
-    filter: PersonFilter
-
-    """The method to use when ordering `Person`."""
-    orderBy: [PersonOrderBy!] = [PRIMARY_KEY_ASC]
-  ): PersonConnection!
-
-  """Reads and enables pagination through a set of `PersonExternalLink`."""
-  personExternalLinks(
-    """Only read the first `n` values of the set."""
-    first: Int
-
-    """Only read the last `n` values of the set."""
-    last: Int
-
-    """
-    Skip the first `n` values from our `after` cursor, an alternative to cursor
-    based pagination. May not be used with `last`.
-    """
-    offset: Int
-
-    """Read all values in the set before (above) this cursor."""
-    before: Cursor
-
-    """Read all values in the set after (below) this cursor."""
-    after: Cursor
-
-    """
-    A condition to be used in determining which values should be returned by the collection.
-    """
-    condition: PersonExternalLinkCondition
-
-    """
-    A filter to be used in determining which values should be returned by the collection.
-    """
-    filter: PersonExternalLinkFilter
-
-    """The method to use when ordering `PersonExternalLink`."""
-    orderBy: [PersonExternalLinkOrderBy!] = [PRIMARY_KEY_ASC]
-  ): PersonExternalLinkConnection!
-
-  """Reads and enables pagination through a set of `EmailRecipient`."""
-  emailRecipients(
-    """Only read the first `n` values of the set."""
-    first: Int
-
-    """Only read the last `n` values of the set."""
-    last: Int
-
-    """
-    Skip the first `n` values from our `after` cursor, an alternative to cursor
-    based pagination. May not be used with `last`.
-    """
-    offset: Int
-
-    """Read all values in the set before (above) this cursor."""
-    before: Cursor
-
-    """Read all values in the set after (below) this cursor."""
-    after: Cursor
-
-    """
-    A condition to be used in determining which values should be returned by the collection.
-    """
-    condition: EmailRecipientCondition
-
-    """
-    A filter to be used in determining which values should be returned by the collection.
-    """
-    filter: EmailRecipientFilter
-
-    """The method to use when ordering `EmailRecipient`."""
-    orderBy: [EmailRecipientOrderBy!] = [PRIMARY_KEY_ASC]
-  ): EmailRecipientConnection!
-
-  """Reads and enables pagination through a set of `Partner`."""
-  partners(
-    """Only read the first `n` values of the set."""
-    first: Int
-
-    """Only read the last `n` values of the set."""
-    last: Int
-
-    """
-    Skip the first `n` values from our `after` cursor, an alternative to cursor
-    based pagination. May not be used with `last`.
-    """
-    offset: Int
-
-    """Read all values in the set before (above) this cursor."""
-    before: Cursor
-
-    """Read all values in the set after (below) this cursor."""
-    after: Cursor
-
-    """
-    A condition to be used in determining which values should be returned by the collection.
-    """
-    condition: PartnerCondition
-
-    """
-    A filter to be used in determining which values should be returned by the collection.
-    """
-    filter: PartnerFilter
-
-    """The method to use when ordering `Partner`."""
-    orderBy: [PartnerOrderBy!] = [PRIMARY_KEY_ASC]
-  ): PartnerConnection!
-
-  """Reads and enables pagination through a set of `PersonActivity`."""
-  personActivities(
-    """Only read the first `n` values of the set."""
-    first: Int
-
-    """Only read the last `n` values of the set."""
-    last: Int
-
-    """
-    Skip the first `n` values from our `after` cursor, an alternative to cursor
-    based pagination. May not be used with `last`.
-    """
-    offset: Int
-
-    """Read all values in the set before (above) this cursor."""
-    before: Cursor
-
-    """Read all values in the set after (below) this cursor."""
-    after: Cursor
-
-    """
-    A condition to be used in determining which values should be returned by the collection.
-    """
-    condition: PersonActivityCondition
-
-    """
-    A filter to be used in determining which values should be returned by the collection.
-    """
-    filter: PersonActivityFilter
-
-    """The method to use when ordering `PersonActivity`."""
-    orderBy: [PersonActivityOrderBy!] = [PRIMARY_KEY_ASC]
-  ): PersonActivityConnection!
-}
-
-"""
-A condition to be used against `CompanyMember` object types. All fields are
-tested for equality and combined with a logical ‘and.’
-"""
-input CompanyMemberCondition {
-  """Checks for equality with the object’s `rowId` field."""
-  rowId: UUID
-
-  """Checks for equality with the object’s `companyId` field."""
-  companyId: UUID
-
-  """Checks for equality with the object’s `personId` field."""
-  personId: UUID
-}
-
-"""
-A filter to be used against `CompanyMember` object types. All fields are combined with a logical ‘and.’
-"""
-input CompanyMemberFilter {
-  """Filter by the object’s `rowId` field."""
-  rowId: UUIDFilter
-
-  """Filter by the object’s `companyId` field."""
-  companyId: UUIDFilter
-
-  """Filter by the object’s `personId` field."""
-  personId: UUIDFilter
-
-  """Filter by the object’s `company` relation."""
-  company: CompanyFilter
-
-  """Filter by the object’s `person` relation."""
-  person: PersonFilter
-
-  """Checks for all expressions in this list."""
-  and: [CompanyMemberFilter!]
-
-  """Checks for any expressions in this list."""
-  or: [CompanyMemberFilter!]
-
-  """Negates the expression."""
-  not: CompanyMemberFilter
-}
-
-"""
-A filter to be used against `Company` object types. All fields are combined with a logical ‘and.’
-"""
-input CompanyFilter {
-  """Filter by the object’s `rowId` field."""
-  rowId: UUIDFilter
-
-  """Filter by the object’s `organizationId` field."""
-  organizationId: StringFilter
-
-  """Filter by the object’s `companyMembers` relation."""
-  companyMembers: CompanyToManyCompanyMemberFilter
-
-  """Some related `companyMembers` exist."""
-  companyMembersExist: Boolean
-
-  """Filter by the object’s `invoices` relation."""
-  invoices: CompanyToManyInvoiceFilter
-
-  """Some related `invoices` exist."""
-  invoicesExist: Boolean
-
-  """Filter by the object’s `quotes` relation."""
-  quotes: CompanyToManyQuoteFilter
-
-  """Some related `quotes` exist."""
-  quotesExist: Boolean
-
-  """Filter by the object’s `partners` relation."""
-  partners: CompanyToManyPartnerFilter
-
-  """Some related `partners` exist."""
-  partnersExist: Boolean
-
-  """Checks for all expressions in this list."""
-  and: [CompanyFilter!]
-
-  """Checks for any expressions in this list."""
-  or: [CompanyFilter!]
-
-  """Negates the expression."""
-  not: CompanyFilter
-}
-
-"""
-A filter to be used against many `CompanyMember` object types. All fields are combined with a logical ‘and.’
-"""
-input CompanyToManyCompanyMemberFilter {
-  """
-  Every related `CompanyMember` matches the filter criteria. All fields are combined with a logical ‘and.’
-  """
-  every: CompanyMemberFilter
-
-  """
-  Some related `CompanyMember` matches the filter criteria. All fields are combined with a logical ‘and.’
-  """
-  some: CompanyMemberFilter
-
-  """
-  No related `CompanyMember` matches the filter criteria. All fields are combined with a logical ‘and.’
-  """
-  none: CompanyMemberFilter
-}
-
-"""
-A filter to be used against many `Invoice` object types. All fields are combined with a logical ‘and.’
-"""
-input CompanyToManyInvoiceFilter {
-  """
-  Every related `Invoice` matches the filter criteria. All fields are combined with a logical ‘and.’
-  """
-  every: InvoiceFilter
-
-  """
-  Some related `Invoice` matches the filter criteria. All fields are combined with a logical ‘and.’
-  """
-  some: InvoiceFilter
-
-  """
-  No related `Invoice` matches the filter criteria. All fields are combined with a logical ‘and.’
-  """
-  none: InvoiceFilter
-}
-
-"""
-A filter to be used against `Invoice` object types. All fields are combined with a logical ‘and.’
-"""
-input InvoiceFilter {
-  """Filter by the object’s `rowId` field."""
-  rowId: UUIDFilter
-
-  """Filter by the object’s `organizationId` field."""
-  organizationId: StringFilter
-
-  """Filter by the object’s `invoiceNumber` field."""
-  invoiceNumber: StringFilter
-
-  """Filter by the object’s `companyId` field."""
-  companyId: UUIDFilter
-
-  """Filter by the object’s `status` field."""
-  status: StringFilter
-
-  """Filter by the object’s `invoiceLineItems` relation."""
-  invoiceLineItems: InvoiceToManyInvoiceLineItemFilter
-
-  """Some related `invoiceLineItems` exist."""
-  invoiceLineItemsExist: Boolean
-
-  """Filter by the object’s `payments` relation."""
-  payments: InvoiceToManyPaymentFilter
-
-  """Some related `payments` exist."""
-  paymentsExist: Boolean
-
-  """Filter by the object’s `creditTransactions` relation."""
-  creditTransactions: InvoiceToManyCreditTransactionFilter
-
-  """Some related `creditTransactions` exist."""
-  creditTransactionsExist: Boolean
-
-  """Filter by the object’s `company` relation."""
-  company: CompanyFilter
-
-  """A related `company` exists."""
-  companyExists: Boolean
-
-  """Filter by the object’s `contact` relation."""
-  contact: PersonFilter
-
-  """A related `contact` exists."""
-  contactExists: Boolean
-
-  """Checks for all expressions in this list."""
-  and: [InvoiceFilter!]
-
-  """Checks for any expressions in this list."""
-  or: [InvoiceFilter!]
-
-  """Negates the expression."""
-  not: InvoiceFilter
-}
-
-"""
-A filter to be used against many `InvoiceLineItem` object types. All fields are combined with a logical ‘and.’
-"""
-input InvoiceToManyInvoiceLineItemFilter {
-  """
-  Every related `InvoiceLineItem` matches the filter criteria. All fields are combined with a logical ‘and.’
-  """
-  every: InvoiceLineItemFilter
-
-  """
-  Some related `InvoiceLineItem` matches the filter criteria. All fields are combined with a logical ‘and.’
-  """
-  some: InvoiceLineItemFilter
-
-  """
-  No related `InvoiceLineItem` matches the filter criteria. All fields are combined with a logical ‘and.’
-  """
-  none: InvoiceLineItemFilter
-}
-
-"""
-A filter to be used against `InvoiceLineItem` object types. All fields are combined with a logical ‘and.’
-"""
-input InvoiceLineItemFilter {
-  """Filter by the object’s `rowId` field."""
-  rowId: UUIDFilter
-
-  """Filter by the object’s `invoiceId` field."""
-  invoiceId: UUIDFilter
-
-  """Filter by the object’s `invoice` relation."""
-  invoice: InvoiceFilter
+  """Filter by the object’s `partner` relation."""
+  partner: PartnerFilter
 
   """Filter by the object’s `product` relation."""
   product: ProductFilter
@@ -2388,484 +1607,13 @@ input InvoiceLineItemFilter {
   productExists: Boolean
 
   """Checks for all expressions in this list."""
-  and: [InvoiceLineItemFilter!]
+  and: [PartnerProductPickFilter!]
 
   """Checks for any expressions in this list."""
-  or: [InvoiceLineItemFilter!]
+  or: [PartnerProductPickFilter!]
 
   """Negates the expression."""
-  not: InvoiceLineItemFilter
-}
-
-"""
-A filter to be used against many `Payment` object types. All fields are combined with a logical ‘and.’
-"""
-input InvoiceToManyPaymentFilter {
-  """
-  Every related `Payment` matches the filter criteria. All fields are combined with a logical ‘and.’
-  """
-  every: PaymentFilter
-
-  """
-  Some related `Payment` matches the filter criteria. All fields are combined with a logical ‘and.’
-  """
-  some: PaymentFilter
-
-  """
-  No related `Payment` matches the filter criteria. All fields are combined with a logical ‘and.’
-  """
-  none: PaymentFilter
-}
-
-"""
-A filter to be used against `Payment` object types. All fields are combined with a logical ‘and.’
-"""
-input PaymentFilter {
-  """Filter by the object’s `rowId` field."""
-  rowId: UUIDFilter
-
-  """Filter by the object’s `invoiceId` field."""
-  invoiceId: UUIDFilter
-
-  """Filter by the object’s `creditTransactions` relation."""
-  creditTransactions: PaymentToManyCreditTransactionFilter
-
-  """Some related `creditTransactions` exist."""
-  creditTransactionsExist: Boolean
-
-  """Filter by the object’s `invoice` relation."""
-  invoice: InvoiceFilter
-
-  """Checks for all expressions in this list."""
-  and: [PaymentFilter!]
-
-  """Checks for any expressions in this list."""
-  or: [PaymentFilter!]
-
-  """Negates the expression."""
-  not: PaymentFilter
-}
-
-"""
-A filter to be used against many `CreditTransaction` object types. All fields are combined with a logical ‘and.’
-"""
-input PaymentToManyCreditTransactionFilter {
-  """
-  Every related `CreditTransaction` matches the filter criteria. All fields are combined with a logical ‘and.’
-  """
-  every: CreditTransactionFilter
-
-  """
-  Some related `CreditTransaction` matches the filter criteria. All fields are combined with a logical ‘and.’
-  """
-  some: CreditTransactionFilter
-
-  """
-  No related `CreditTransaction` matches the filter criteria. All fields are combined with a logical ‘and.’
-  """
-  none: CreditTransactionFilter
-}
-
-"""
-A filter to be used against `CreditTransaction` object types. All fields are combined with a logical ‘and.’
-"""
-input CreditTransactionFilter {
-  """Filter by the object’s `rowId` field."""
-  rowId: UUIDFilter
-
-  """Filter by the object’s `organizationId` field."""
-  organizationId: StringFilter
-
-  """Filter by the object’s `invoiceId` field."""
-  invoiceId: UUIDFilter
-
-  """Filter by the object’s `paymentId` field."""
-  paymentId: UUIDFilter
-
-  """Filter by the object’s `invoice` relation."""
-  invoice: InvoiceFilter
-
-  """A related `invoice` exists."""
-  invoiceExists: Boolean
-
-  """Filter by the object’s `payment` relation."""
-  payment: PaymentFilter
-
-  """A related `payment` exists."""
-  paymentExists: Boolean
-
-  """Checks for all expressions in this list."""
-  and: [CreditTransactionFilter!]
-
-  """Checks for any expressions in this list."""
-  or: [CreditTransactionFilter!]
-
-  """Negates the expression."""
-  not: CreditTransactionFilter
-}
-
-"""
-A filter to be used against many `CreditTransaction` object types. All fields are combined with a logical ‘and.’
-"""
-input InvoiceToManyCreditTransactionFilter {
-  """
-  Every related `CreditTransaction` matches the filter criteria. All fields are combined with a logical ‘and.’
-  """
-  every: CreditTransactionFilter
-
-  """
-  Some related `CreditTransaction` matches the filter criteria. All fields are combined with a logical ‘and.’
-  """
-  some: CreditTransactionFilter
-
-  """
-  No related `CreditTransaction` matches the filter criteria. All fields are combined with a logical ‘and.’
-  """
-  none: CreditTransactionFilter
-}
-
-"""
-A filter to be used against `Person` object types. All fields are combined with a logical ‘and.’
-"""
-input PersonFilter {
-  """Filter by the object’s `rowId` field."""
-  rowId: UUIDFilter
-
-  """Filter by the object’s `organizationId` field."""
-  organizationId: StringFilter
-
-  """Filter by the object’s `emails` field."""
-  emails: StringListFilter
-
-  """Filter by the object’s `referredById` field."""
-  referredById: UUIDFilter
-
-  """Filter by the object’s `companyMembers` relation."""
-  companyMembers: PersonToManyCompanyMemberFilter
-
-  """Some related `companyMembers` exist."""
-  companyMembersExist: Boolean
-
-  """Filter by the object’s `peopleByReferredById` relation."""
-  peopleByReferredById: PersonToManyPersonFilter
-
-  """Some related `peopleByReferredById` exist."""
-  peopleByReferredByIdExist: Boolean
-
-  """Filter by the object’s `personExternalLinks` relation."""
-  personExternalLinks: PersonToManyPersonExternalLinkFilter
-
-  """Some related `personExternalLinks` exist."""
-  personExternalLinksExist: Boolean
-
-  """Filter by the object’s `emailRecipients` relation."""
-  emailRecipients: PersonToManyEmailRecipientFilter
-
-  """Some related `emailRecipients` exist."""
-  emailRecipientsExist: Boolean
-
-  """Filter by the object’s `partners` relation."""
-  partners: PersonToManyPartnerFilter
-
-  """Some related `partners` exist."""
-  partnersExist: Boolean
-
-  """Filter by the object’s `personActivities` relation."""
-  personActivities: PersonToManyPersonActivityFilter
-
-  """Some related `personActivities` exist."""
-  personActivitiesExist: Boolean
-
-  """Filter by the object’s `referredBy` relation."""
-  referredBy: PersonFilter
-
-  """A related `referredBy` exists."""
-  referredByExists: Boolean
-
-  """Checks for all expressions in this list."""
-  and: [PersonFilter!]
-
-  """Checks for any expressions in this list."""
-  or: [PersonFilter!]
-
-  """Negates the expression."""
-  not: PersonFilter
-}
-
-"""
-A filter to be used against String List fields. All fields are combined with a logical ‘and.’
-"""
-input StringListFilter {
-  """
-  Is null (if `true` is specified) or is not null (if `false` is specified).
-  """
-  isNull: Boolean
-
-  """Equal to the specified value."""
-  equalTo: [String]
-
-  """Not equal to the specified value."""
-  notEqualTo: [String]
-
-  """
-  Not equal to the specified value, treating null like an ordinary value.
-  """
-  distinctFrom: [String]
-
-  """Equal to the specified value, treating null like an ordinary value."""
-  notDistinctFrom: [String]
-
-  """Less than the specified value."""
-  lessThan: [String]
-
-  """Less than or equal to the specified value."""
-  lessThanOrEqualTo: [String]
-
-  """Greater than the specified value."""
-  greaterThan: [String]
-
-  """Greater than or equal to the specified value."""
-  greaterThanOrEqualTo: [String]
-
-  """Contains the specified list of values."""
-  contains: [String]
-
-  """Contained by the specified list of values."""
-  containedBy: [String]
-
-  """Overlaps the specified list of values."""
-  overlaps: [String]
-
-  """Any array item is equal to the specified value."""
-  anyEqualTo: String
-
-  """Any array item is not equal to the specified value."""
-  anyNotEqualTo: String
-
-  """Any array item is less than the specified value."""
-  anyLessThan: String
-
-  """Any array item is less than or equal to the specified value."""
-  anyLessThanOrEqualTo: String
-
-  """Any array item is greater than the specified value."""
-  anyGreaterThan: String
-
-  """Any array item is greater than or equal to the specified value."""
-  anyGreaterThanOrEqualTo: String
-}
-
-"""
-A filter to be used against many `CompanyMember` object types. All fields are combined with a logical ‘and.’
-"""
-input PersonToManyCompanyMemberFilter {
-  """
-  Every related `CompanyMember` matches the filter criteria. All fields are combined with a logical ‘and.’
-  """
-  every: CompanyMemberFilter
-
-  """
-  Some related `CompanyMember` matches the filter criteria. All fields are combined with a logical ‘and.’
-  """
-  some: CompanyMemberFilter
-
-  """
-  No related `CompanyMember` matches the filter criteria. All fields are combined with a logical ‘and.’
-  """
-  none: CompanyMemberFilter
-}
-
-"""
-A filter to be used against many `Person` object types. All fields are combined with a logical ‘and.’
-"""
-input PersonToManyPersonFilter {
-  """
-  Every related `Person` matches the filter criteria. All fields are combined with a logical ‘and.’
-  """
-  every: PersonFilter
-
-  """
-  Some related `Person` matches the filter criteria. All fields are combined with a logical ‘and.’
-  """
-  some: PersonFilter
-
-  """
-  No related `Person` matches the filter criteria. All fields are combined with a logical ‘and.’
-  """
-  none: PersonFilter
-}
-
-"""
-A filter to be used against many `PersonExternalLink` object types. All fields are combined with a logical ‘and.’
-"""
-input PersonToManyPersonExternalLinkFilter {
-  """
-  Every related `PersonExternalLink` matches the filter criteria. All fields are combined with a logical ‘and.’
-  """
-  every: PersonExternalLinkFilter
-
-  """
-  Some related `PersonExternalLink` matches the filter criteria. All fields are combined with a logical ‘and.’
-  """
-  some: PersonExternalLinkFilter
-
-  """
-  No related `PersonExternalLink` matches the filter criteria. All fields are combined with a logical ‘and.’
-  """
-  none: PersonExternalLinkFilter
-}
-
-"""
-A filter to be used against `PersonExternalLink` object types. All fields are combined with a logical ‘and.’
-"""
-input PersonExternalLinkFilter {
-  """Filter by the object’s `rowId` field."""
-  rowId: UUIDFilter
-
-  """Filter by the object’s `personId` field."""
-  personId: UUIDFilter
-
-  """Filter by the object’s `provider` field."""
-  provider: StringFilter
-
-  """Filter by the object’s `externalId` field."""
-  externalId: StringFilter
-
-  """Filter by the object’s `person` relation."""
-  person: PersonFilter
-
-  """Checks for all expressions in this list."""
-  and: [PersonExternalLinkFilter!]
-
-  """Checks for any expressions in this list."""
-  or: [PersonExternalLinkFilter!]
-
-  """Negates the expression."""
-  not: PersonExternalLinkFilter
-}
-
-"""
-A filter to be used against many `EmailRecipient` object types. All fields are combined with a logical ‘and.’
-"""
-input PersonToManyEmailRecipientFilter {
-  """
-  Every related `EmailRecipient` matches the filter criteria. All fields are combined with a logical ‘and.’
-  """
-  every: EmailRecipientFilter
-
-  """
-  Some related `EmailRecipient` matches the filter criteria. All fields are combined with a logical ‘and.’
-  """
-  some: EmailRecipientFilter
-
-  """
-  No related `EmailRecipient` matches the filter criteria. All fields are combined with a logical ‘and.’
-  """
-  none: EmailRecipientFilter
-}
-
-"""
-A filter to be used against `EmailRecipient` object types. All fields are combined with a logical ‘and.’
-"""
-input EmailRecipientFilter {
-  """Filter by the object’s `rowId` field."""
-  rowId: UUIDFilter
-
-  """Filter by the object’s `campaignId` field."""
-  campaignId: UUIDFilter
-
-  """Filter by the object’s `personId` field."""
-  personId: UUIDFilter
-
-  """Filter by the object’s `email` field."""
-  email: StringFilter
-
-  """Filter by the object’s `heraldMessageId` field."""
-  heraldMessageId: StringFilter
-
-  """Filter by the object’s `campaign` relation."""
-  campaign: EmailCampaignFilter
-
-  """Filter by the object’s `person` relation."""
-  person: PersonFilter
-
-  """A related `person` exists."""
-  personExists: Boolean
-
-  """Checks for all expressions in this list."""
-  and: [EmailRecipientFilter!]
-
-  """Checks for any expressions in this list."""
-  or: [EmailRecipientFilter!]
-
-  """Negates the expression."""
-  not: EmailRecipientFilter
-}
-
-"""
-A filter to be used against `EmailCampaign` object types. All fields are combined with a logical ‘and.’
-"""
-input EmailCampaignFilter {
-  """Filter by the object’s `rowId` field."""
-  rowId: UUIDFilter
-
-  """Filter by the object’s `organizationId` field."""
-  organizationId: StringFilter
-
-  """Filter by the object’s `emailRecipientsByCampaignId` relation."""
-  emailRecipientsByCampaignId: EmailCampaignToManyEmailRecipientFilter
-
-  """Some related `emailRecipientsByCampaignId` exist."""
-  emailRecipientsByCampaignIdExist: Boolean
-
-  """Checks for all expressions in this list."""
-  and: [EmailCampaignFilter!]
-
-  """Checks for any expressions in this list."""
-  or: [EmailCampaignFilter!]
-
-  """Negates the expression."""
-  not: EmailCampaignFilter
-}
-
-"""
-A filter to be used against many `EmailRecipient` object types. All fields are combined with a logical ‘and.’
-"""
-input EmailCampaignToManyEmailRecipientFilter {
-  """
-  Every related `EmailRecipient` matches the filter criteria. All fields are combined with a logical ‘and.’
-  """
-  every: EmailRecipientFilter
-
-  """
-  Some related `EmailRecipient` matches the filter criteria. All fields are combined with a logical ‘and.’
-  """
-  some: EmailRecipientFilter
-
-  """
-  No related `EmailRecipient` matches the filter criteria. All fields are combined with a logical ‘and.’
-  """
-  none: EmailRecipientFilter
-}
-
-"""
-A filter to be used against many `Partner` object types. All fields are combined with a logical ‘and.’
-"""
-input PersonToManyPartnerFilter {
-  """
-  Every related `Partner` matches the filter criteria. All fields are combined with a logical ‘and.’
-  """
-  every: PartnerFilter
-
-  """
-  Some related `Partner` matches the filter criteria. All fields are combined with a logical ‘and.’
-  """
-  some: PartnerFilter
-
-  """
-  No related `Partner` matches the filter criteria. All fields are combined with a logical ‘and.’
-  """
-  none: PartnerFilter
+  not: PartnerProductPickFilter
 }
 
 """
@@ -2889,6 +1637,12 @@ input PartnerFilter {
 
   """Filter by the object’s `onboardingDocumentId` field."""
   onboardingDocumentId: StringFilter
+
+  """Filter by the object’s `apiKeys` relation."""
+  apiKeys: PartnerToManyApiKeyFilter
+
+  """Some related `apiKeys` exist."""
+  apiKeysExist: Boolean
 
   """Filter by the object’s `referralCodes` relation."""
   referralCodes: PartnerToManyReferralCodeFilter
@@ -2920,6 +1674,12 @@ input PartnerFilter {
   """Some related `partnerApplications` exist."""
   partnerApplicationsExist: Boolean
 
+  """Filter by the object’s `partnerProductPicks` relation."""
+  partnerProductPicks: PartnerToManyPartnerProductPickFilter
+
+  """Some related `partnerProductPicks` exist."""
+  partnerProductPicksExist: Boolean
+
   """Filter by the object’s `company` relation."""
   company: CompanyFilter
 
@@ -2943,6 +1703,55 @@ input PartnerFilter {
 
   """Negates the expression."""
   not: PartnerFilter
+}
+
+"""
+A filter to be used against many `ApiKey` object types. All fields are combined with a logical ‘and.’
+"""
+input PartnerToManyApiKeyFilter {
+  """
+  Every related `ApiKey` matches the filter criteria. All fields are combined with a logical ‘and.’
+  """
+  every: ApiKeyFilter
+
+  """
+  Some related `ApiKey` matches the filter criteria. All fields are combined with a logical ‘and.’
+  """
+  some: ApiKeyFilter
+
+  """
+  No related `ApiKey` matches the filter criteria. All fields are combined with a logical ‘and.’
+  """
+  none: ApiKeyFilter
+}
+
+"""
+A filter to be used against `ApiKey` object types. All fields are combined with a logical ‘and.’
+"""
+input ApiKeyFilter {
+  """Filter by the object’s `rowId` field."""
+  rowId: UUIDFilter
+
+  """Filter by the object’s `organizationId` field."""
+  organizationId: StringFilter
+
+  """Filter by the object’s `partnerId` field."""
+  partnerId: UUIDFilter
+
+  """Filter by the object’s `partner` relation."""
+  partner: PartnerFilter
+
+  """A related `partner` exists."""
+  partnerExists: Boolean
+
+  """Checks for all expressions in this list."""
+  and: [ApiKeyFilter!]
+
+  """Checks for any expressions in this list."""
+  or: [ApiKeyFilter!]
+
+  """Negates the expression."""
+  not: ApiKeyFilter
 }
 
 """
@@ -3460,6 +2269,370 @@ input PartnerToManyPartnerApplicationFilter {
 }
 
 """
+A filter to be used against many `PartnerProductPick` object types. All fields are combined with a logical ‘and.’
+"""
+input PartnerToManyPartnerProductPickFilter {
+  """
+  Every related `PartnerProductPick` matches the filter criteria. All fields are combined with a logical ‘and.’
+  """
+  every: PartnerProductPickFilter
+
+  """
+  Some related `PartnerProductPick` matches the filter criteria. All fields are combined with a logical ‘and.’
+  """
+  some: PartnerProductPickFilter
+
+  """
+  No related `PartnerProductPick` matches the filter criteria. All fields are combined with a logical ‘and.’
+  """
+  none: PartnerProductPickFilter
+}
+
+"""
+A filter to be used against `Person` object types. All fields are combined with a logical ‘and.’
+"""
+input PersonFilter {
+  """Filter by the object’s `rowId` field."""
+  rowId: UUIDFilter
+
+  """Filter by the object’s `organizationId` field."""
+  organizationId: StringFilter
+
+  """Filter by the object’s `emails` field."""
+  emails: StringListFilter
+
+  """Filter by the object’s `referredById` field."""
+  referredById: UUIDFilter
+
+  """Filter by the object’s `companyMembers` relation."""
+  companyMembers: PersonToManyCompanyMemberFilter
+
+  """Some related `companyMembers` exist."""
+  companyMembersExist: Boolean
+
+  """Filter by the object’s `peopleByReferredById` relation."""
+  peopleByReferredById: PersonToManyPersonFilter
+
+  """Some related `peopleByReferredById` exist."""
+  peopleByReferredByIdExist: Boolean
+
+  """Filter by the object’s `personExternalLinks` relation."""
+  personExternalLinks: PersonToManyPersonExternalLinkFilter
+
+  """Some related `personExternalLinks` exist."""
+  personExternalLinksExist: Boolean
+
+  """Filter by the object’s `emailRecipients` relation."""
+  emailRecipients: PersonToManyEmailRecipientFilter
+
+  """Some related `emailRecipients` exist."""
+  emailRecipientsExist: Boolean
+
+  """Filter by the object’s `partners` relation."""
+  partners: PersonToManyPartnerFilter
+
+  """Some related `partners` exist."""
+  partnersExist: Boolean
+
+  """Filter by the object’s `personActivities` relation."""
+  personActivities: PersonToManyPersonActivityFilter
+
+  """Some related `personActivities` exist."""
+  personActivitiesExist: Boolean
+
+  """Filter by the object’s `referredBy` relation."""
+  referredBy: PersonFilter
+
+  """A related `referredBy` exists."""
+  referredByExists: Boolean
+
+  """Checks for all expressions in this list."""
+  and: [PersonFilter!]
+
+  """Checks for any expressions in this list."""
+  or: [PersonFilter!]
+
+  """Negates the expression."""
+  not: PersonFilter
+}
+
+"""
+A filter to be used against String List fields. All fields are combined with a logical ‘and.’
+"""
+input StringListFilter {
+  """
+  Is null (if `true` is specified) or is not null (if `false` is specified).
+  """
+  isNull: Boolean
+
+  """Equal to the specified value."""
+  equalTo: [String]
+
+  """Not equal to the specified value."""
+  notEqualTo: [String]
+
+  """
+  Not equal to the specified value, treating null like an ordinary value.
+  """
+  distinctFrom: [String]
+
+  """Equal to the specified value, treating null like an ordinary value."""
+  notDistinctFrom: [String]
+
+  """Less than the specified value."""
+  lessThan: [String]
+
+  """Less than or equal to the specified value."""
+  lessThanOrEqualTo: [String]
+
+  """Greater than the specified value."""
+  greaterThan: [String]
+
+  """Greater than or equal to the specified value."""
+  greaterThanOrEqualTo: [String]
+
+  """Contains the specified list of values."""
+  contains: [String]
+
+  """Contained by the specified list of values."""
+  containedBy: [String]
+
+  """Overlaps the specified list of values."""
+  overlaps: [String]
+
+  """Any array item is equal to the specified value."""
+  anyEqualTo: String
+
+  """Any array item is not equal to the specified value."""
+  anyNotEqualTo: String
+
+  """Any array item is less than the specified value."""
+  anyLessThan: String
+
+  """Any array item is less than or equal to the specified value."""
+  anyLessThanOrEqualTo: String
+
+  """Any array item is greater than the specified value."""
+  anyGreaterThan: String
+
+  """Any array item is greater than or equal to the specified value."""
+  anyGreaterThanOrEqualTo: String
+}
+
+"""
+A filter to be used against many `CompanyMember` object types. All fields are combined with a logical ‘and.’
+"""
+input PersonToManyCompanyMemberFilter {
+  """
+  Every related `CompanyMember` matches the filter criteria. All fields are combined with a logical ‘and.’
+  """
+  every: CompanyMemberFilter
+
+  """
+  Some related `CompanyMember` matches the filter criteria. All fields are combined with a logical ‘and.’
+  """
+  some: CompanyMemberFilter
+
+  """
+  No related `CompanyMember` matches the filter criteria. All fields are combined with a logical ‘and.’
+  """
+  none: CompanyMemberFilter
+}
+
+"""
+A filter to be used against many `Person` object types. All fields are combined with a logical ‘and.’
+"""
+input PersonToManyPersonFilter {
+  """
+  Every related `Person` matches the filter criteria. All fields are combined with a logical ‘and.’
+  """
+  every: PersonFilter
+
+  """
+  Some related `Person` matches the filter criteria. All fields are combined with a logical ‘and.’
+  """
+  some: PersonFilter
+
+  """
+  No related `Person` matches the filter criteria. All fields are combined with a logical ‘and.’
+  """
+  none: PersonFilter
+}
+
+"""
+A filter to be used against many `PersonExternalLink` object types. All fields are combined with a logical ‘and.’
+"""
+input PersonToManyPersonExternalLinkFilter {
+  """
+  Every related `PersonExternalLink` matches the filter criteria. All fields are combined with a logical ‘and.’
+  """
+  every: PersonExternalLinkFilter
+
+  """
+  Some related `PersonExternalLink` matches the filter criteria. All fields are combined with a logical ‘and.’
+  """
+  some: PersonExternalLinkFilter
+
+  """
+  No related `PersonExternalLink` matches the filter criteria. All fields are combined with a logical ‘and.’
+  """
+  none: PersonExternalLinkFilter
+}
+
+"""
+A filter to be used against `PersonExternalLink` object types. All fields are combined with a logical ‘and.’
+"""
+input PersonExternalLinkFilter {
+  """Filter by the object’s `rowId` field."""
+  rowId: UUIDFilter
+
+  """Filter by the object’s `personId` field."""
+  personId: UUIDFilter
+
+  """Filter by the object’s `provider` field."""
+  provider: StringFilter
+
+  """Filter by the object’s `externalId` field."""
+  externalId: StringFilter
+
+  """Filter by the object’s `person` relation."""
+  person: PersonFilter
+
+  """Checks for all expressions in this list."""
+  and: [PersonExternalLinkFilter!]
+
+  """Checks for any expressions in this list."""
+  or: [PersonExternalLinkFilter!]
+
+  """Negates the expression."""
+  not: PersonExternalLinkFilter
+}
+
+"""
+A filter to be used against many `EmailRecipient` object types. All fields are combined with a logical ‘and.’
+"""
+input PersonToManyEmailRecipientFilter {
+  """
+  Every related `EmailRecipient` matches the filter criteria. All fields are combined with a logical ‘and.’
+  """
+  every: EmailRecipientFilter
+
+  """
+  Some related `EmailRecipient` matches the filter criteria. All fields are combined with a logical ‘and.’
+  """
+  some: EmailRecipientFilter
+
+  """
+  No related `EmailRecipient` matches the filter criteria. All fields are combined with a logical ‘and.’
+  """
+  none: EmailRecipientFilter
+}
+
+"""
+A filter to be used against `EmailRecipient` object types. All fields are combined with a logical ‘and.’
+"""
+input EmailRecipientFilter {
+  """Filter by the object’s `rowId` field."""
+  rowId: UUIDFilter
+
+  """Filter by the object’s `campaignId` field."""
+  campaignId: UUIDFilter
+
+  """Filter by the object’s `personId` field."""
+  personId: UUIDFilter
+
+  """Filter by the object’s `email` field."""
+  email: StringFilter
+
+  """Filter by the object’s `heraldMessageId` field."""
+  heraldMessageId: StringFilter
+
+  """Filter by the object’s `campaign` relation."""
+  campaign: EmailCampaignFilter
+
+  """Filter by the object’s `person` relation."""
+  person: PersonFilter
+
+  """A related `person` exists."""
+  personExists: Boolean
+
+  """Checks for all expressions in this list."""
+  and: [EmailRecipientFilter!]
+
+  """Checks for any expressions in this list."""
+  or: [EmailRecipientFilter!]
+
+  """Negates the expression."""
+  not: EmailRecipientFilter
+}
+
+"""
+A filter to be used against `EmailCampaign` object types. All fields are combined with a logical ‘and.’
+"""
+input EmailCampaignFilter {
+  """Filter by the object’s `rowId` field."""
+  rowId: UUIDFilter
+
+  """Filter by the object’s `organizationId` field."""
+  organizationId: StringFilter
+
+  """Filter by the object’s `emailRecipientsByCampaignId` relation."""
+  emailRecipientsByCampaignId: EmailCampaignToManyEmailRecipientFilter
+
+  """Some related `emailRecipientsByCampaignId` exist."""
+  emailRecipientsByCampaignIdExist: Boolean
+
+  """Checks for all expressions in this list."""
+  and: [EmailCampaignFilter!]
+
+  """Checks for any expressions in this list."""
+  or: [EmailCampaignFilter!]
+
+  """Negates the expression."""
+  not: EmailCampaignFilter
+}
+
+"""
+A filter to be used against many `EmailRecipient` object types. All fields are combined with a logical ‘and.’
+"""
+input EmailCampaignToManyEmailRecipientFilter {
+  """
+  Every related `EmailRecipient` matches the filter criteria. All fields are combined with a logical ‘and.’
+  """
+  every: EmailRecipientFilter
+
+  """
+  Some related `EmailRecipient` matches the filter criteria. All fields are combined with a logical ‘and.’
+  """
+  some: EmailRecipientFilter
+
+  """
+  No related `EmailRecipient` matches the filter criteria. All fields are combined with a logical ‘and.’
+  """
+  none: EmailRecipientFilter
+}
+
+"""
+A filter to be used against many `Partner` object types. All fields are combined with a logical ‘and.’
+"""
+input PersonToManyPartnerFilter {
+  """
+  Every related `Partner` matches the filter criteria. All fields are combined with a logical ‘and.’
+  """
+  every: PartnerFilter
+
+  """
+  Some related `Partner` matches the filter criteria. All fields are combined with a logical ‘and.’
+  """
+  some: PartnerFilter
+
+  """
+  No related `Partner` matches the filter criteria. All fields are combined with a logical ‘and.’
+  """
+  none: PartnerFilter
+}
+
+"""
 A filter to be used against many `PersonActivity` object types. All fields are combined with a logical ‘and.’
 """
 input PersonToManyPersonActivityFilter {
@@ -3506,6 +2679,205 @@ input PersonActivityFilter {
 
   """Negates the expression."""
   not: PersonActivityFilter
+}
+
+"""
+A filter to be used against `ListingTemplate` object types. All fields are combined with a logical ‘and.’
+"""
+input ListingTemplateFilter {
+  """Filter by the object’s `rowId` field."""
+  rowId: UUIDFilter
+
+  """Filter by the object’s `organizationId` field."""
+  organizationId: StringFilter
+
+  """Filter by the object’s `name` field."""
+  name: StringFilter
+
+  """Filter by the object’s `products` relation."""
+  products: ListingTemplateToManyProductFilter
+
+  """Some related `products` exist."""
+  productsExist: Boolean
+
+  """Checks for all expressions in this list."""
+  and: [ListingTemplateFilter!]
+
+  """Checks for any expressions in this list."""
+  or: [ListingTemplateFilter!]
+
+  """Negates the expression."""
+  not: ListingTemplateFilter
+}
+
+"""
+A filter to be used against many `Product` object types. All fields are combined with a logical ‘and.’
+"""
+input ListingTemplateToManyProductFilter {
+  """
+  Every related `Product` matches the filter criteria. All fields are combined with a logical ‘and.’
+  """
+  every: ProductFilter
+
+  """
+  Some related `Product` matches the filter criteria. All fields are combined with a logical ‘and.’
+  """
+  some: ProductFilter
+
+  """
+  No related `Product` matches the filter criteria. All fields are combined with a logical ‘and.’
+  """
+  none: ProductFilter
+}
+
+"""
+A filter to be used against `Supplier` object types. All fields are combined with a logical ‘and.’
+"""
+input SupplierFilter {
+  """Filter by the object’s `rowId` field."""
+  rowId: UUIDFilter
+
+  """Filter by the object’s `organizationId` field."""
+  organizationId: StringFilter
+
+  """Filter by the object’s `code` field."""
+  code: StringFilter
+
+  """Checks for all expressions in this list."""
+  and: [SupplierFilter!]
+
+  """Checks for any expressions in this list."""
+  or: [SupplierFilter!]
+
+  """Negates the expression."""
+  not: SupplierFilter
+}
+
+"""
+A filter to be used against many `Payment` object types. All fields are combined with a logical ‘and.’
+"""
+input InvoiceToManyPaymentFilter {
+  """
+  Every related `Payment` matches the filter criteria. All fields are combined with a logical ‘and.’
+  """
+  every: PaymentFilter
+
+  """
+  Some related `Payment` matches the filter criteria. All fields are combined with a logical ‘and.’
+  """
+  some: PaymentFilter
+
+  """
+  No related `Payment` matches the filter criteria. All fields are combined with a logical ‘and.’
+  """
+  none: PaymentFilter
+}
+
+"""
+A filter to be used against `Payment` object types. All fields are combined with a logical ‘and.’
+"""
+input PaymentFilter {
+  """Filter by the object’s `rowId` field."""
+  rowId: UUIDFilter
+
+  """Filter by the object’s `invoiceId` field."""
+  invoiceId: UUIDFilter
+
+  """Filter by the object’s `creditTransactions` relation."""
+  creditTransactions: PaymentToManyCreditTransactionFilter
+
+  """Some related `creditTransactions` exist."""
+  creditTransactionsExist: Boolean
+
+  """Filter by the object’s `invoice` relation."""
+  invoice: InvoiceFilter
+
+  """Checks for all expressions in this list."""
+  and: [PaymentFilter!]
+
+  """Checks for any expressions in this list."""
+  or: [PaymentFilter!]
+
+  """Negates the expression."""
+  not: PaymentFilter
+}
+
+"""
+A filter to be used against many `CreditTransaction` object types. All fields are combined with a logical ‘and.’
+"""
+input PaymentToManyCreditTransactionFilter {
+  """
+  Every related `CreditTransaction` matches the filter criteria. All fields are combined with a logical ‘and.’
+  """
+  every: CreditTransactionFilter
+
+  """
+  Some related `CreditTransaction` matches the filter criteria. All fields are combined with a logical ‘and.’
+  """
+  some: CreditTransactionFilter
+
+  """
+  No related `CreditTransaction` matches the filter criteria. All fields are combined with a logical ‘and.’
+  """
+  none: CreditTransactionFilter
+}
+
+"""
+A filter to be used against `CreditTransaction` object types. All fields are combined with a logical ‘and.’
+"""
+input CreditTransactionFilter {
+  """Filter by the object’s `rowId` field."""
+  rowId: UUIDFilter
+
+  """Filter by the object’s `organizationId` field."""
+  organizationId: StringFilter
+
+  """Filter by the object’s `invoiceId` field."""
+  invoiceId: UUIDFilter
+
+  """Filter by the object’s `paymentId` field."""
+  paymentId: UUIDFilter
+
+  """Filter by the object’s `invoice` relation."""
+  invoice: InvoiceFilter
+
+  """A related `invoice` exists."""
+  invoiceExists: Boolean
+
+  """Filter by the object’s `payment` relation."""
+  payment: PaymentFilter
+
+  """A related `payment` exists."""
+  paymentExists: Boolean
+
+  """Checks for all expressions in this list."""
+  and: [CreditTransactionFilter!]
+
+  """Checks for any expressions in this list."""
+  or: [CreditTransactionFilter!]
+
+  """Negates the expression."""
+  not: CreditTransactionFilter
+}
+
+"""
+A filter to be used against many `CreditTransaction` object types. All fields are combined with a logical ‘and.’
+"""
+input InvoiceToManyCreditTransactionFilter {
+  """
+  Every related `CreditTransaction` matches the filter criteria. All fields are combined with a logical ‘and.’
+  """
+  every: CreditTransactionFilter
+
+  """
+  Some related `CreditTransaction` matches the filter criteria. All fields are combined with a logical ‘and.’
+  """
+  some: CreditTransactionFilter
+
+  """
+  No related `CreditTransaction` matches the filter criteria. All fields are combined with a logical ‘and.’
+  """
+  none: CreditTransactionFilter
 }
 
 """
@@ -3732,6 +3104,21 @@ type PersonEdge {
 
   """The `Person` at the end of the edge."""
   node: Person
+}
+
+"""Information about pagination in a connection."""
+type PageInfo {
+  """When paginating forwards, are there more items?"""
+  hasNextPage: Boolean!
+
+  """When paginating backwards, are there more items?"""
+  hasPreviousPage: Boolean!
+
+  """When paginating backwards, the cursor to continue."""
+  startCursor: Cursor
+
+  """When paginating forwards, the cursor to continue."""
+  endCursor: Cursor
 }
 
 """
@@ -4331,6 +3718,836 @@ type InvoiceLineItem implements Node {
 
   """Reads a single `Product` that is related to this `InvoiceLineItem`."""
   product: Product
+}
+
+type Product implements Node {
+  """
+  A globally unique identifier. Can be used in various places throughout the system to identify this single value.
+  """
+  id: ID!
+  rowId: UUID!
+  organizationId: String!
+  name: String!
+  description: String
+  sku: String
+  unitPrice: BigFloat
+  currentQuantity: Int
+  lowStockThreshold: Int
+  isActive: Boolean
+  createdAt: Datetime
+  updatedAt: Datetime
+  supplierId: UUID
+  fulfillmentType: String
+  supplierSku: String
+  upc: String
+  costPrice: BigFloat
+  retailPrice: BigFloat
+  weight: BigFloat
+  category1: String
+  category2: String
+  imageUrl: String
+  imageUrl2: String
+  imageUrl3: String
+  isRestricted: Boolean
+  channels: [String]
+  listingTemplateId: UUID
+  templateFields: JSON!
+  tags: JSON!
+  collections: [String]!
+
+  """Reads a single `ListingTemplate` that is related to this `Product`."""
+  listingTemplate: ListingTemplate
+
+  """Reads a single `Supplier` that is related to this `Product`."""
+  supplier: Supplier
+
+  """Reads and enables pagination through a set of `InventoryAdjustment`."""
+  inventoryAdjustments(
+    """Only read the first `n` values of the set."""
+    first: Int
+
+    """Only read the last `n` values of the set."""
+    last: Int
+
+    """
+    Skip the first `n` values from our `after` cursor, an alternative to cursor
+    based pagination. May not be used with `last`.
+    """
+    offset: Int
+
+    """Read all values in the set before (above) this cursor."""
+    before: Cursor
+
+    """Read all values in the set after (below) this cursor."""
+    after: Cursor
+
+    """
+    A condition to be used in determining which values should be returned by the collection.
+    """
+    condition: InventoryAdjustmentCondition
+
+    """
+    A filter to be used in determining which values should be returned by the collection.
+    """
+    filter: InventoryAdjustmentFilter
+
+    """The method to use when ordering `InventoryAdjustment`."""
+    orderBy: [InventoryAdjustmentOrderBy!] = [PRIMARY_KEY_ASC]
+  ): InventoryAdjustmentConnection!
+
+  """Reads and enables pagination through a set of `ProductExternalLink`."""
+  productExternalLinks(
+    """Only read the first `n` values of the set."""
+    first: Int
+
+    """Only read the last `n` values of the set."""
+    last: Int
+
+    """
+    Skip the first `n` values from our `after` cursor, an alternative to cursor
+    based pagination. May not be used with `last`.
+    """
+    offset: Int
+
+    """Read all values in the set before (above) this cursor."""
+    before: Cursor
+
+    """Read all values in the set after (below) this cursor."""
+    after: Cursor
+
+    """
+    A condition to be used in determining which values should be returned by the collection.
+    """
+    condition: ProductExternalLinkCondition
+
+    """
+    A filter to be used in determining which values should be returned by the collection.
+    """
+    filter: ProductExternalLinkFilter
+
+    """The method to use when ordering `ProductExternalLink`."""
+    orderBy: [ProductExternalLinkOrderBy!] = [PRIMARY_KEY_ASC]
+  ): ProductExternalLinkConnection!
+
+  """Reads and enables pagination through a set of `ProductVariant`."""
+  productVariants(
+    """Only read the first `n` values of the set."""
+    first: Int
+
+    """Only read the last `n` values of the set."""
+    last: Int
+
+    """
+    Skip the first `n` values from our `after` cursor, an alternative to cursor
+    based pagination. May not be used with `last`.
+    """
+    offset: Int
+
+    """Read all values in the set before (above) this cursor."""
+    before: Cursor
+
+    """Read all values in the set after (below) this cursor."""
+    after: Cursor
+
+    """
+    A condition to be used in determining which values should be returned by the collection.
+    """
+    condition: ProductVariantCondition
+
+    """
+    A filter to be used in determining which values should be returned by the collection.
+    """
+    filter: ProductVariantFilter
+
+    """The method to use when ordering `ProductVariant`."""
+    orderBy: [ProductVariantOrderBy!] = [PRIMARY_KEY_ASC]
+  ): ProductVariantConnection!
+
+  """Reads and enables pagination through a set of `PartnerProductPick`."""
+  partnerProductPicks(
+    """Only read the first `n` values of the set."""
+    first: Int
+
+    """Only read the last `n` values of the set."""
+    last: Int
+
+    """
+    Skip the first `n` values from our `after` cursor, an alternative to cursor
+    based pagination. May not be used with `last`.
+    """
+    offset: Int
+
+    """Read all values in the set before (above) this cursor."""
+    before: Cursor
+
+    """Read all values in the set after (below) this cursor."""
+    after: Cursor
+
+    """
+    A condition to be used in determining which values should be returned by the collection.
+    """
+    condition: PartnerProductPickCondition
+
+    """
+    A filter to be used in determining which values should be returned by the collection.
+    """
+    filter: PartnerProductPickFilter
+
+    """The method to use when ordering `PartnerProductPick`."""
+    orderBy: [PartnerProductPickOrderBy!] = [PRIMARY_KEY_ASC]
+  ): PartnerProductPickConnection!
+
+  """
+  The product's channel listing description rendered from its listing
+  template. Null when the product has no template, or when the
+  template uses a placeholder the product does not fill.
+  """
+  renderedListingDescription: String
+}
+
+type ListingTemplate implements Node {
+  """
+  A globally unique identifier. Can be used in various places throughout the system to identify this single value.
+  """
+  id: ID!
+  rowId: UUID!
+  organizationId: String!
+  name: String!
+  description: String!
+  tags: JSON!
+  materials: JSON
+  channelDefaults: JSON!
+  createdAt: Datetime
+  updatedAt: Datetime
+
+  """Reads and enables pagination through a set of `Product`."""
+  products(
+    """Only read the first `n` values of the set."""
+    first: Int
+
+    """Only read the last `n` values of the set."""
+    last: Int
+
+    """
+    Skip the first `n` values from our `after` cursor, an alternative to cursor
+    based pagination. May not be used with `last`.
+    """
+    offset: Int
+
+    """Read all values in the set before (above) this cursor."""
+    before: Cursor
+
+    """Read all values in the set after (below) this cursor."""
+    after: Cursor
+
+    """
+    A condition to be used in determining which values should be returned by the collection.
+    """
+    condition: ProductCondition
+
+    """
+    A filter to be used in determining which values should be returned by the collection.
+    """
+    filter: ProductFilter
+
+    """The method to use when ordering `Product`."""
+    orderBy: [ProductOrderBy!] = [PRIMARY_KEY_ASC]
+  ): ProductConnection!
+}
+
+"""A connection to a list of `Product` values."""
+type ProductConnection {
+  """A list of `Product` objects."""
+  nodes: [Product]!
+
+  """
+  A list of edges which contains the `Product` and cursor to aid in pagination.
+  """
+  edges: [ProductEdge]!
+
+  """Information to aid in pagination."""
+  pageInfo: PageInfo!
+
+  """The count of *all* `Product` you could get from the connection."""
+  totalCount: Int!
+}
+
+"""A `Product` edge in the connection."""
+type ProductEdge {
+  """A cursor for use in pagination."""
+  cursor: Cursor
+
+  """The `Product` at the end of the edge."""
+  node: Product
+}
+
+"""
+A condition to be used against `Product` object types. All fields are tested for equality and combined with a logical ‘and.’
+"""
+input ProductCondition {
+  """Checks for equality with the object’s `rowId` field."""
+  rowId: UUID
+
+  """Checks for equality with the object’s `organizationId` field."""
+  organizationId: String
+
+  """Checks for equality with the object’s `sku` field."""
+  sku: String
+
+  """Checks for equality with the object’s `listingTemplateId` field."""
+  listingTemplateId: UUID
+}
+
+"""Methods to use when ordering `Product`."""
+enum ProductOrderBy {
+  NATURAL
+  PRIMARY_KEY_ASC
+  PRIMARY_KEY_DESC
+  ROW_ID_ASC
+  ROW_ID_DESC
+  ORGANIZATION_ID_ASC
+  ORGANIZATION_ID_DESC
+  SKU_ASC
+  SKU_DESC
+  LISTING_TEMPLATE_ID_ASC
+  LISTING_TEMPLATE_ID_DESC
+}
+
+type Supplier implements Node {
+  """
+  A globally unique identifier. Can be used in various places throughout the system to identify this single value.
+  """
+  id: ID!
+  rowId: UUID!
+  organizationId: String!
+  name: String!
+  code: String
+  contactEmail: String
+  contactPhone: String
+  website: String
+  notes: String
+  isActive: Boolean
+  createdAt: Datetime
+  updatedAt: Datetime
+}
+
+"""A connection to a list of `InventoryAdjustment` values."""
+type InventoryAdjustmentConnection {
+  """A list of `InventoryAdjustment` objects."""
+  nodes: [InventoryAdjustment]!
+
+  """
+  A list of edges which contains the `InventoryAdjustment` and cursor to aid in pagination.
+  """
+  edges: [InventoryAdjustmentEdge]!
+
+  """Information to aid in pagination."""
+  pageInfo: PageInfo!
+
+  """
+  The count of *all* `InventoryAdjustment` you could get from the connection.
+  """
+  totalCount: Int!
+}
+
+type InventoryAdjustment implements Node {
+  """
+  A globally unique identifier. Can be used in various places throughout the system to identify this single value.
+  """
+  id: ID!
+  rowId: UUID!
+  productId: UUID!
+  quantityChange: Int!
+  reason: String!
+  referenceId: UUID
+  createdAt: Datetime
+
+  """
+  Reads a single `Product` that is related to this `InventoryAdjustment`.
+  """
+  product: Product
+}
+
+"""A `InventoryAdjustment` edge in the connection."""
+type InventoryAdjustmentEdge {
+  """A cursor for use in pagination."""
+  cursor: Cursor
+
+  """The `InventoryAdjustment` at the end of the edge."""
+  node: InventoryAdjustment
+}
+
+"""
+A condition to be used against `InventoryAdjustment` object types. All fields
+are tested for equality and combined with a logical ‘and.’
+"""
+input InventoryAdjustmentCondition {
+  """Checks for equality with the object’s `rowId` field."""
+  rowId: UUID
+
+  """Checks for equality with the object’s `productId` field."""
+  productId: UUID
+}
+
+"""Methods to use when ordering `InventoryAdjustment`."""
+enum InventoryAdjustmentOrderBy {
+  NATURAL
+  PRIMARY_KEY_ASC
+  PRIMARY_KEY_DESC
+  ROW_ID_ASC
+  ROW_ID_DESC
+  PRODUCT_ID_ASC
+  PRODUCT_ID_DESC
+}
+
+"""A connection to a list of `ProductExternalLink` values."""
+type ProductExternalLinkConnection {
+  """A list of `ProductExternalLink` objects."""
+  nodes: [ProductExternalLink]!
+
+  """
+  A list of edges which contains the `ProductExternalLink` and cursor to aid in pagination.
+  """
+  edges: [ProductExternalLinkEdge]!
+
+  """Information to aid in pagination."""
+  pageInfo: PageInfo!
+
+  """
+  The count of *all* `ProductExternalLink` you could get from the connection.
+  """
+  totalCount: Int!
+}
+
+type ProductExternalLink implements Node {
+  """
+  A globally unique identifier. Can be used in various places throughout the system to identify this single value.
+  """
+  id: ID!
+  rowId: UUID!
+  productId: UUID!
+  provider: String!
+  externalId: String!
+  metadata: JSON
+  createdAt: Datetime
+  updatedAt: Datetime
+
+  """
+  Reads a single `Product` that is related to this `ProductExternalLink`.
+  """
+  product: Product
+}
+
+"""A `ProductExternalLink` edge in the connection."""
+type ProductExternalLinkEdge {
+  """A cursor for use in pagination."""
+  cursor: Cursor
+
+  """The `ProductExternalLink` at the end of the edge."""
+  node: ProductExternalLink
+}
+
+"""
+A condition to be used against `ProductExternalLink` object types. All fields
+are tested for equality and combined with a logical ‘and.’
+"""
+input ProductExternalLinkCondition {
+  """Checks for equality with the object’s `rowId` field."""
+  rowId: UUID
+
+  """Checks for equality with the object’s `productId` field."""
+  productId: UUID
+
+  """Checks for equality with the object’s `provider` field."""
+  provider: String
+
+  """Checks for equality with the object’s `externalId` field."""
+  externalId: String
+}
+
+"""Methods to use when ordering `ProductExternalLink`."""
+enum ProductExternalLinkOrderBy {
+  NATURAL
+  PRIMARY_KEY_ASC
+  PRIMARY_KEY_DESC
+  ROW_ID_ASC
+  ROW_ID_DESC
+  PRODUCT_ID_ASC
+  PRODUCT_ID_DESC
+  PROVIDER_ASC
+  PROVIDER_DESC
+  EXTERNAL_ID_ASC
+  EXTERNAL_ID_DESC
+}
+
+"""A connection to a list of `ProductVariant` values."""
+type ProductVariantConnection {
+  """A list of `ProductVariant` objects."""
+  nodes: [ProductVariant]!
+
+  """
+  A list of edges which contains the `ProductVariant` and cursor to aid in pagination.
+  """
+  edges: [ProductVariantEdge]!
+
+  """Information to aid in pagination."""
+  pageInfo: PageInfo!
+
+  """The count of *all* `ProductVariant` you could get from the connection."""
+  totalCount: Int!
+}
+
+type ProductVariant implements Node {
+  """
+  A globally unique identifier. Can be used in various places throughout the system to identify this single value.
+  """
+  id: ID!
+  rowId: UUID!
+  organizationId: String!
+  productId: UUID!
+  sku: String
+  options: JSON!
+  price: BigFloat
+  costPrice: BigFloat
+  supplierSku: String
+  quantity: Int!
+  isActive: Boolean!
+  position: Int!
+  createdAt: Datetime
+  updatedAt: Datetime
+
+  """
+  Lowercase hex SHA-256 of the variant's print file (STL). Members download the file from GET /print-files/:variantId with their access token. Temporary until Foundry, which becomes the home for model files (plans/2026-12-10-matterforge-model-files-roadmap.md).
+  """
+  printFileSha256: String
+
+  """
+  Size of the variant's print file in bytes. Temporary until Foundry, which becomes the home for model files (plans/2026-12-10-matterforge-model-files-roadmap.md).
+  """
+  printFileSizeBytes: Int
+
+  """
+  Original filename of the variant's print file. Temporary until Foundry, which becomes the home for model files (plans/2026-12-10-matterforge-model-files-roadmap.md).
+  """
+  printFileName: String
+
+  """
+  When the variant's current print file was uploaded. Temporary until Foundry, which becomes the home for model files (plans/2026-12-10-matterforge-model-files-roadmap.md).
+  """
+  printFileUploadedAt: Datetime
+
+  """
+  The manufacturing supplier's id for the current print file (the Slant 3D file id). Cleared when the print file changes. Not the supplier SKU, which names the variant itself. Temporary until Foundry, which becomes the home for model files (plans/2026-12-10-matterforge-model-files-roadmap.md).
+  """
+  supplierFileId: String
+
+  """Reads a single `Product` that is related to this `ProductVariant`."""
+  product: Product
+
+  """Reads and enables pagination through a set of `ChannelOrderLine`."""
+  channelOrderLines(
+    """Only read the first `n` values of the set."""
+    first: Int
+
+    """Only read the last `n` values of the set."""
+    last: Int
+
+    """
+    Skip the first `n` values from our `after` cursor, an alternative to cursor
+    based pagination. May not be used with `last`.
+    """
+    offset: Int
+
+    """Read all values in the set before (above) this cursor."""
+    before: Cursor
+
+    """Read all values in the set after (below) this cursor."""
+    after: Cursor
+
+    """
+    A condition to be used in determining which values should be returned by the collection.
+    """
+    condition: ChannelOrderLineCondition
+
+    """
+    A filter to be used in determining which values should be returned by the collection.
+    """
+    filter: ChannelOrderLineFilter
+
+    """The method to use when ordering `ChannelOrderLine`."""
+    orderBy: [ChannelOrderLineOrderBy!] = [PRIMARY_KEY_ASC]
+  ): ChannelOrderLineConnection!
+}
+
+"""A connection to a list of `ChannelOrderLine` values."""
+type ChannelOrderLineConnection {
+  """A list of `ChannelOrderLine` objects."""
+  nodes: [ChannelOrderLine]!
+
+  """
+  A list of edges which contains the `ChannelOrderLine` and cursor to aid in pagination.
+  """
+  edges: [ChannelOrderLineEdge]!
+
+  """Information to aid in pagination."""
+  pageInfo: PageInfo!
+
+  """
+  The count of *all* `ChannelOrderLine` you could get from the connection.
+  """
+  totalCount: Int!
+}
+
+type ChannelOrderLine implements Node {
+  """
+  A globally unique identifier. Can be used in various places throughout the system to identify this single value.
+  """
+  id: ID!
+  rowId: UUID!
+  channelOrderId: UUID!
+  externalId: String!
+  sku: String
+  productVariantId: UUID
+  quantity: Int!
+  unitPrice: BigFloat!
+  title: String
+  createdAt: Datetime
+
+  """
+  Reads a single `ChannelOrder` that is related to this `ChannelOrderLine`.
+  """
+  channelOrder: ChannelOrder
+
+  """
+  Reads a single `ProductVariant` that is related to this `ChannelOrderLine`.
+  """
+  productVariant: ProductVariant
+}
+
+type ChannelOrder implements Node {
+  """
+  A globally unique identifier. Can be used in various places throughout the system to identify this single value.
+  """
+  id: ID!
+  rowId: UUID!
+  organizationId: String!
+  connectionId: UUID
+  provider: String!
+  externalId: String!
+  status: String!
+  shippingAddress: JSON
+  placedAt: Datetime!
+  shippedAt: Datetime
+  carrier: String
+  trackingNumber: String
+  metadata: JSON!
+  createdAt: Datetime
+  updatedAt: Datetime
+  shippedTrackingNumbers: [String]!
+
+  """Reads and enables pagination through a set of `ChannelOrderLine`."""
+  channelOrderLines(
+    """Only read the first `n` values of the set."""
+    first: Int
+
+    """Only read the last `n` values of the set."""
+    last: Int
+
+    """
+    Skip the first `n` values from our `after` cursor, an alternative to cursor
+    based pagination. May not be used with `last`.
+    """
+    offset: Int
+
+    """Read all values in the set before (above) this cursor."""
+    before: Cursor
+
+    """Read all values in the set after (below) this cursor."""
+    after: Cursor
+
+    """
+    A condition to be used in determining which values should be returned by the collection.
+    """
+    condition: ChannelOrderLineCondition
+
+    """
+    A filter to be used in determining which values should be returned by the collection.
+    """
+    filter: ChannelOrderLineFilter
+
+    """The method to use when ordering `ChannelOrderLine`."""
+    orderBy: [ChannelOrderLineOrderBy!] = [PRIMARY_KEY_ASC]
+  ): ChannelOrderLineConnection!
+}
+
+"""
+A condition to be used against `ChannelOrderLine` object types. All fields are
+tested for equality and combined with a logical ‘and.’
+"""
+input ChannelOrderLineCondition {
+  """Checks for equality with the object’s `rowId` field."""
+  rowId: UUID
+
+  """Checks for equality with the object’s `channelOrderId` field."""
+  channelOrderId: UUID
+
+  """Checks for equality with the object’s `externalId` field."""
+  externalId: String
+
+  """Checks for equality with the object’s `productVariantId` field."""
+  productVariantId: UUID
+}
+
+"""Methods to use when ordering `ChannelOrderLine`."""
+enum ChannelOrderLineOrderBy {
+  NATURAL
+  PRIMARY_KEY_ASC
+  PRIMARY_KEY_DESC
+  ROW_ID_ASC
+  ROW_ID_DESC
+  CHANNEL_ORDER_ID_ASC
+  CHANNEL_ORDER_ID_DESC
+  EXTERNAL_ID_ASC
+  EXTERNAL_ID_DESC
+  PRODUCT_VARIANT_ID_ASC
+  PRODUCT_VARIANT_ID_DESC
+}
+
+"""A `ChannelOrderLine` edge in the connection."""
+type ChannelOrderLineEdge {
+  """A cursor for use in pagination."""
+  cursor: Cursor
+
+  """The `ChannelOrderLine` at the end of the edge."""
+  node: ChannelOrderLine
+}
+
+"""A `ProductVariant` edge in the connection."""
+type ProductVariantEdge {
+  """A cursor for use in pagination."""
+  cursor: Cursor
+
+  """The `ProductVariant` at the end of the edge."""
+  node: ProductVariant
+}
+
+"""
+A condition to be used against `ProductVariant` object types. All fields are
+tested for equality and combined with a logical ‘and.’
+"""
+input ProductVariantCondition {
+  """Checks for equality with the object’s `rowId` field."""
+  rowId: UUID
+
+  """Checks for equality with the object’s `organizationId` field."""
+  organizationId: String
+
+  """Checks for equality with the object’s `productId` field."""
+  productId: UUID
+
+  """Checks for equality with the object’s `sku` field."""
+  sku: String
+}
+
+"""Methods to use when ordering `ProductVariant`."""
+enum ProductVariantOrderBy {
+  NATURAL
+  PRIMARY_KEY_ASC
+  PRIMARY_KEY_DESC
+  ROW_ID_ASC
+  ROW_ID_DESC
+  ORGANIZATION_ID_ASC
+  ORGANIZATION_ID_DESC
+  PRODUCT_ID_ASC
+  PRODUCT_ID_DESC
+  SKU_ASC
+  SKU_DESC
+}
+
+"""A connection to a list of `PartnerProductPick` values."""
+type PartnerProductPickConnection {
+  """A list of `PartnerProductPick` objects."""
+  nodes: [PartnerProductPick]!
+
+  """
+  A list of edges which contains the `PartnerProductPick` and cursor to aid in pagination.
+  """
+  edges: [PartnerProductPickEdge]!
+
+  """Information to aid in pagination."""
+  pageInfo: PageInfo!
+
+  """
+  The count of *all* `PartnerProductPick` you could get from the connection.
+  """
+  totalCount: Int!
+}
+
+type PartnerProductPick implements Node {
+  """
+  A globally unique identifier. Can be used in various places throughout the system to identify this single value.
+  """
+  id: ID!
+  rowId: UUID!
+  organizationId: String!
+  partnerId: UUID!
+  kind: String!
+  value: String
+  productId: UUID
+  createdAt: Datetime
+
+  """Reads a single `Partner` that is related to this `PartnerProductPick`."""
+  partner: Partner
+
+  """Reads a single `Product` that is related to this `PartnerProductPick`."""
+  product: Product
+}
+
+"""A `PartnerProductPick` edge in the connection."""
+type PartnerProductPickEdge {
+  """A cursor for use in pagination."""
+  cursor: Cursor
+
+  """The `PartnerProductPick` at the end of the edge."""
+  node: PartnerProductPick
+}
+
+"""
+A condition to be used against `PartnerProductPick` object types. All fields are
+tested for equality and combined with a logical ‘and.’
+"""
+input PartnerProductPickCondition {
+  """Checks for equality with the object’s `rowId` field."""
+  rowId: UUID
+
+  """Checks for equality with the object’s `organizationId` field."""
+  organizationId: String
+
+  """Checks for equality with the object’s `partnerId` field."""
+  partnerId: UUID
+
+  """Checks for equality with the object’s `kind` field."""
+  kind: String
+
+  """Checks for equality with the object’s `productId` field."""
+  productId: UUID
+}
+
+"""Methods to use when ordering `PartnerProductPick`."""
+enum PartnerProductPickOrderBy {
+  NATURAL
+  PRIMARY_KEY_ASC
+  PRIMARY_KEY_DESC
+  ROW_ID_ASC
+  ROW_ID_DESC
+  ORGANIZATION_ID_ASC
+  ORGANIZATION_ID_DESC
+  PARTNER_ID_ASC
+  PARTNER_ID_DESC
+  KIND_ASC
+  KIND_DESC
+  PRODUCT_ID_ASC
+  PRODUCT_ID_DESC
 }
 
 """A `InvoiceLineItem` edge in the connection."""
@@ -4966,13 +5183,130 @@ type ConversionConnection {
   totalCount: Int!
 }
 
-"""A `Conversion` edge in the connection."""
-type ConversionEdge {
-  """A cursor for use in pagination."""
-  cursor: Cursor
+type Conversion implements Node {
+  """
+  A globally unique identifier. Can be used in various places throughout the system to identify this single value.
+  """
+  id: ID!
+  rowId: UUID!
+  organizationId: String!
+  programId: UUID!
+  partnerId: UUID!
+  referralCodeId: UUID
+  code: String!
+  channel: String!
+  source: String!
+  attribution: String!
+  externalOrderId: String!
+  occurredOn: Date!
+  baseAmount: BigFloat!
+  currency: String!
+  state: String!
+  reviewReason: String
+  decidedBy: String
+  decidedAt: Datetime
+  note: String
+  facts: JSON!
+  createdAt: Datetime
+  updatedAt: Datetime
 
-  """The `Conversion` at the end of the edge."""
-  node: Conversion
+  """Reads a single `Partner` that is related to this `Conversion`."""
+  partner: Partner
+
+  """Reads a single `PartnerProgram` that is related to this `Conversion`."""
+  program: PartnerProgram
+
+  """Reads a single `ReferralCode` that is related to this `Conversion`."""
+  referralCode: ReferralCode
+
+  """Reads and enables pagination through a set of `Commission`."""
+  commissions(
+    """Only read the first `n` values of the set."""
+    first: Int
+
+    """Only read the last `n` values of the set."""
+    last: Int
+
+    """
+    Skip the first `n` values from our `after` cursor, an alternative to cursor
+    based pagination. May not be used with `last`.
+    """
+    offset: Int
+
+    """Read all values in the set before (above) this cursor."""
+    before: Cursor
+
+    """Read all values in the set after (below) this cursor."""
+    after: Cursor
+
+    """
+    A condition to be used in determining which values should be returned by the collection.
+    """
+    condition: CommissionCondition
+
+    """
+    A filter to be used in determining which values should be returned by the collection.
+    """
+    filter: CommissionFilter
+
+    """The method to use when ordering `Commission`."""
+    orderBy: [CommissionOrderBy!] = [PRIMARY_KEY_ASC]
+  ): CommissionConnection!
+}
+
+type ReferralCode implements Node {
+  """
+  A globally unique identifier. Can be used in various places throughout the system to identify this single value.
+  """
+  id: ID!
+  rowId: UUID!
+  organizationId: String!
+  partnerId: UUID!
+  code: String!
+  channel: String!
+  active: Boolean!
+  createdAt: Datetime
+  updatedAt: Datetime
+  etsyCouponOffAt: Datetime
+  lateUses: JSON!
+  etsyCouponPending: Boolean!
+
+  """Reads a single `Partner` that is related to this `ReferralCode`."""
+  partner: Partner
+
+  """Reads and enables pagination through a set of `Conversion`."""
+  conversions(
+    """Only read the first `n` values of the set."""
+    first: Int
+
+    """Only read the last `n` values of the set."""
+    last: Int
+
+    """
+    Skip the first `n` values from our `after` cursor, an alternative to cursor
+    based pagination. May not be used with `last`.
+    """
+    offset: Int
+
+    """Read all values in the set before (above) this cursor."""
+    before: Cursor
+
+    """Read all values in the set after (below) this cursor."""
+    after: Cursor
+
+    """
+    A condition to be used in determining which values should be returned by the collection.
+    """
+    condition: ConversionCondition
+
+    """
+    A filter to be used in determining which values should be returned by the collection.
+    """
+    filter: ConversionFilter
+
+    """The method to use when ordering `Conversion`."""
+    orderBy: [ConversionOrderBy!] = [PRIMARY_KEY_ASC]
+  ): ConversionConnection!
 }
 
 """
@@ -5031,6 +5365,183 @@ enum ConversionOrderBy {
   OCCURRED_ON_DESC
   STATE_ASC
   STATE_DESC
+}
+
+"""A connection to a list of `Commission` values."""
+type CommissionConnection {
+  """A list of `Commission` objects."""
+  nodes: [Commission]!
+
+  """
+  A list of edges which contains the `Commission` and cursor to aid in pagination.
+  """
+  edges: [CommissionEdge]!
+
+  """Information to aid in pagination."""
+  pageInfo: PageInfo!
+
+  """The count of *all* `Commission` you could get from the connection."""
+  totalCount: Int!
+}
+
+type Commission implements Node {
+  """
+  A globally unique identifier. Can be used in various places throughout the system to identify this single value.
+  """
+  id: ID!
+  rowId: UUID!
+  organizationId: String!
+  conversionId: UUID!
+  partnerId: UUID!
+  amount: BigFloat!
+  rate: BigFloat!
+  currency: String!
+  status: String!
+  holdUntil: Date!
+  approvedAt: Datetime
+  paidAt: Datetime
+  reversedAt: Datetime
+  reversalReason: String
+  note: String
+  createdAt: Datetime
+  updatedAt: Datetime
+  payoutId: UUID
+
+  """Reads a single `Conversion` that is related to this `Commission`."""
+  conversion: Conversion
+
+  """Reads a single `Partner` that is related to this `Commission`."""
+  partner: Partner
+
+  """Reads a single `Payout` that is related to this `Commission`."""
+  payout: Payout
+}
+
+type Payout implements Node {
+  """
+  A globally unique identifier. Can be used in various places throughout the system to identify this single value.
+  """
+  id: ID!
+  rowId: UUID!
+  organizationId: String!
+  partnerId: UUID!
+  amount: BigFloat!
+  currency: String!
+  paidOn: Date!
+  method: String
+  reference: String
+  note: String
+  recordedBy: String
+  origin: String!
+  disclosureChecked: Boolean!
+  voidedAt: Datetime
+  voidReason: String
+  createdAt: Datetime
+  updatedAt: Datetime
+  statementSentAt: Datetime
+
+  """Reads a single `Partner` that is related to this `Payout`."""
+  partner: Partner
+
+  """Reads and enables pagination through a set of `Commission`."""
+  commissions(
+    """Only read the first `n` values of the set."""
+    first: Int
+
+    """Only read the last `n` values of the set."""
+    last: Int
+
+    """
+    Skip the first `n` values from our `after` cursor, an alternative to cursor
+    based pagination. May not be used with `last`.
+    """
+    offset: Int
+
+    """Read all values in the set before (above) this cursor."""
+    before: Cursor
+
+    """Read all values in the set after (below) this cursor."""
+    after: Cursor
+
+    """
+    A condition to be used in determining which values should be returned by the collection.
+    """
+    condition: CommissionCondition
+
+    """
+    A filter to be used in determining which values should be returned by the collection.
+    """
+    filter: CommissionFilter
+
+    """The method to use when ordering `Commission`."""
+    orderBy: [CommissionOrderBy!] = [PRIMARY_KEY_ASC]
+  ): CommissionConnection!
+}
+
+"""
+A condition to be used against `Commission` object types. All fields are tested
+for equality and combined with a logical ‘and.’
+"""
+input CommissionCondition {
+  """Checks for equality with the object’s `rowId` field."""
+  rowId: UUID
+
+  """Checks for equality with the object’s `organizationId` field."""
+  organizationId: String
+
+  """Checks for equality with the object’s `conversionId` field."""
+  conversionId: UUID
+
+  """Checks for equality with the object’s `partnerId` field."""
+  partnerId: UUID
+
+  """Checks for equality with the object’s `status` field."""
+  status: String
+
+  """Checks for equality with the object’s `holdUntil` field."""
+  holdUntil: Date
+
+  """Checks for equality with the object’s `payoutId` field."""
+  payoutId: UUID
+}
+
+"""Methods to use when ordering `Commission`."""
+enum CommissionOrderBy {
+  NATURAL
+  PRIMARY_KEY_ASC
+  PRIMARY_KEY_DESC
+  ROW_ID_ASC
+  ROW_ID_DESC
+  ORGANIZATION_ID_ASC
+  ORGANIZATION_ID_DESC
+  CONVERSION_ID_ASC
+  CONVERSION_ID_DESC
+  PARTNER_ID_ASC
+  PARTNER_ID_DESC
+  STATUS_ASC
+  STATUS_DESC
+  HOLD_UNTIL_ASC
+  HOLD_UNTIL_DESC
+  PAYOUT_ID_ASC
+  PAYOUT_ID_DESC
+}
+
+"""A `Commission` edge in the connection."""
+type CommissionEdge {
+  """A cursor for use in pagination."""
+  cursor: Cursor
+
+  """The `Commission` at the end of the edge."""
+  node: Commission
+}
+
+"""A `Conversion` edge in the connection."""
+type ConversionEdge {
+  """A cursor for use in pagination."""
+  cursor: Cursor
+
+  """The `Conversion` at the end of the edge."""
+  node: Conversion
 }
 
 """A connection to a list of `PartnerApplication` values."""
@@ -5129,6 +5640,59 @@ enum PartnerApplicationOrderBy {
   PARTNER_ID_DESC
 }
 
+"""A connection to a list of `ApiKey` values."""
+type ApiKeyConnection {
+  """A list of `ApiKey` objects."""
+  nodes: [ApiKey]!
+
+  """
+  A list of edges which contains the `ApiKey` and cursor to aid in pagination.
+  """
+  edges: [ApiKeyEdge]!
+
+  """Information to aid in pagination."""
+  pageInfo: PageInfo!
+
+  """The count of *all* `ApiKey` you could get from the connection."""
+  totalCount: Int!
+}
+
+"""A `ApiKey` edge in the connection."""
+type ApiKeyEdge {
+  """A cursor for use in pagination."""
+  cursor: Cursor
+
+  """The `ApiKey` at the end of the edge."""
+  node: ApiKey
+}
+
+"""
+A condition to be used against `ApiKey` object types. All fields are tested for equality and combined with a logical ‘and.’
+"""
+input ApiKeyCondition {
+  """Checks for equality with the object’s `rowId` field."""
+  rowId: UUID
+
+  """Checks for equality with the object’s `organizationId` field."""
+  organizationId: String
+
+  """Checks for equality with the object’s `partnerId` field."""
+  partnerId: UUID
+}
+
+"""Methods to use when ordering `ApiKey`."""
+enum ApiKeyOrderBy {
+  NATURAL
+  PRIMARY_KEY_ASC
+  PRIMARY_KEY_DESC
+  ROW_ID_ASC
+  ROW_ID_DESC
+  ORGANIZATION_ID_ASC
+  ORGANIZATION_ID_DESC
+  PARTNER_ID_ASC
+  PARTNER_ID_DESC
+}
+
 """A connection to a list of `ReferralCode` values."""
 type ReferralCodeConnection {
   """A list of `ReferralCode` objects."""
@@ -5144,61 +5708,6 @@ type ReferralCodeConnection {
 
   """The count of *all* `ReferralCode` you could get from the connection."""
   totalCount: Int!
-}
-
-type ReferralCode implements Node {
-  """
-  A globally unique identifier. Can be used in various places throughout the system to identify this single value.
-  """
-  id: ID!
-  rowId: UUID!
-  organizationId: String!
-  partnerId: UUID!
-  code: String!
-  channel: String!
-  active: Boolean!
-  createdAt: Datetime
-  updatedAt: Datetime
-  etsyCouponOffAt: Datetime
-  lateUses: JSON!
-  etsyCouponPending: Boolean!
-
-  """Reads a single `Partner` that is related to this `ReferralCode`."""
-  partner: Partner
-
-  """Reads and enables pagination through a set of `Conversion`."""
-  conversions(
-    """Only read the first `n` values of the set."""
-    first: Int
-
-    """Only read the last `n` values of the set."""
-    last: Int
-
-    """
-    Skip the first `n` values from our `after` cursor, an alternative to cursor
-    based pagination. May not be used with `last`.
-    """
-    offset: Int
-
-    """Read all values in the set before (above) this cursor."""
-    before: Cursor
-
-    """Read all values in the set after (below) this cursor."""
-    after: Cursor
-
-    """
-    A condition to be used in determining which values should be returned by the collection.
-    """
-    condition: ConversionCondition
-
-    """
-    A filter to be used in determining which values should be returned by the collection.
-    """
-    filter: ConversionFilter
-
-    """The method to use when ordering `Conversion`."""
-    orderBy: [ConversionOrderBy!] = [PRIMARY_KEY_ASC]
-  ): ConversionConnection!
 }
 
 """A `ReferralCode` edge in the connection."""
@@ -5243,80 +5752,6 @@ enum ReferralCodeOrderBy {
   CODE_DESC
 }
 
-"""A connection to a list of `Commission` values."""
-type CommissionConnection {
-  """A list of `Commission` objects."""
-  nodes: [Commission]!
-
-  """
-  A list of edges which contains the `Commission` and cursor to aid in pagination.
-  """
-  edges: [CommissionEdge]!
-
-  """Information to aid in pagination."""
-  pageInfo: PageInfo!
-
-  """The count of *all* `Commission` you could get from the connection."""
-  totalCount: Int!
-}
-
-"""A `Commission` edge in the connection."""
-type CommissionEdge {
-  """A cursor for use in pagination."""
-  cursor: Cursor
-
-  """The `Commission` at the end of the edge."""
-  node: Commission
-}
-
-"""
-A condition to be used against `Commission` object types. All fields are tested
-for equality and combined with a logical ‘and.’
-"""
-input CommissionCondition {
-  """Checks for equality with the object’s `rowId` field."""
-  rowId: UUID
-
-  """Checks for equality with the object’s `organizationId` field."""
-  organizationId: String
-
-  """Checks for equality with the object’s `conversionId` field."""
-  conversionId: UUID
-
-  """Checks for equality with the object’s `partnerId` field."""
-  partnerId: UUID
-
-  """Checks for equality with the object’s `status` field."""
-  status: String
-
-  """Checks for equality with the object’s `holdUntil` field."""
-  holdUntil: Date
-
-  """Checks for equality with the object’s `payoutId` field."""
-  payoutId: UUID
-}
-
-"""Methods to use when ordering `Commission`."""
-enum CommissionOrderBy {
-  NATURAL
-  PRIMARY_KEY_ASC
-  PRIMARY_KEY_DESC
-  ROW_ID_ASC
-  ROW_ID_DESC
-  ORGANIZATION_ID_ASC
-  ORGANIZATION_ID_DESC
-  CONVERSION_ID_ASC
-  CONVERSION_ID_DESC
-  PARTNER_ID_ASC
-  PARTNER_ID_DESC
-  STATUS_ASC
-  STATUS_DESC
-  HOLD_UNTIL_ASC
-  HOLD_UNTIL_DESC
-  PAYOUT_ID_ASC
-  PAYOUT_ID_DESC
-}
-
 """A connection to a list of `Payout` values."""
 type PayoutConnection {
   """A list of `Payout` objects."""
@@ -5332,67 +5767,6 @@ type PayoutConnection {
 
   """The count of *all* `Payout` you could get from the connection."""
   totalCount: Int!
-}
-
-type Payout implements Node {
-  """
-  A globally unique identifier. Can be used in various places throughout the system to identify this single value.
-  """
-  id: ID!
-  rowId: UUID!
-  organizationId: String!
-  partnerId: UUID!
-  amount: BigFloat!
-  currency: String!
-  paidOn: Date!
-  method: String
-  reference: String
-  note: String
-  recordedBy: String
-  origin: String!
-  disclosureChecked: Boolean!
-  voidedAt: Datetime
-  voidReason: String
-  createdAt: Datetime
-  updatedAt: Datetime
-  statementSentAt: Datetime
-
-  """Reads a single `Partner` that is related to this `Payout`."""
-  partner: Partner
-
-  """Reads and enables pagination through a set of `Commission`."""
-  commissions(
-    """Only read the first `n` values of the set."""
-    first: Int
-
-    """Only read the last `n` values of the set."""
-    last: Int
-
-    """
-    Skip the first `n` values from our `after` cursor, an alternative to cursor
-    based pagination. May not be used with `last`.
-    """
-    offset: Int
-
-    """Read all values in the set before (above) this cursor."""
-    before: Cursor
-
-    """Read all values in the set after (below) this cursor."""
-    after: Cursor
-
-    """
-    A condition to be used in determining which values should be returned by the collection.
-    """
-    condition: CommissionCondition
-
-    """
-    A filter to be used in determining which values should be returned by the collection.
-    """
-    filter: CommissionFilter
-
-    """The method to use when ordering `Commission`."""
-    orderBy: [CommissionOrderBy!] = [PRIMARY_KEY_ASC]
-  ): CommissionConnection!
 }
 
 """A `Payout` edge in the connection."""
@@ -5429,6 +5803,23 @@ enum PayoutOrderBy {
   ORGANIZATION_ID_DESC
   PARTNER_ID_ASC
   PARTNER_ID_DESC
+}
+
+type ChannelConnection implements Node {
+  """
+  A globally unique identifier. Can be used in various places throughout the system to identify this single value.
+  """
+  id: ID!
+  rowId: UUID!
+  organizationId: String!
+  provider: String!
+  status: String!
+  externalShopId: String
+  scopes: [String]
+  syncConfig: JSON!
+  lastSyncedAt: Datetime
+  createdAt: Datetime
+  updatedAt: Datetime
 }
 
 type CommissionRule implements Node {
@@ -5548,74 +5939,6 @@ type SavedView implements Node {
   position: Int!
   createdAt: Datetime
   updatedAt: Datetime
-}
-
-"""A connection to a list of `ApiKey` values."""
-type ApiKeyConnection {
-  """A list of `ApiKey` objects."""
-  nodes: [ApiKey]!
-
-  """
-  A list of edges which contains the `ApiKey` and cursor to aid in pagination.
-  """
-  edges: [ApiKeyEdge]!
-
-  """Information to aid in pagination."""
-  pageInfo: PageInfo!
-
-  """The count of *all* `ApiKey` you could get from the connection."""
-  totalCount: Int!
-}
-
-"""A `ApiKey` edge in the connection."""
-type ApiKeyEdge {
-  """A cursor for use in pagination."""
-  cursor: Cursor
-
-  """The `ApiKey` at the end of the edge."""
-  node: ApiKey
-}
-
-"""
-A condition to be used against `ApiKey` object types. All fields are tested for equality and combined with a logical ‘and.’
-"""
-input ApiKeyCondition {
-  """Checks for equality with the object’s `rowId` field."""
-  rowId: UUID
-
-  """Checks for equality with the object’s `organizationId` field."""
-  organizationId: String
-}
-
-"""
-A filter to be used against `ApiKey` object types. All fields are combined with a logical ‘and.’
-"""
-input ApiKeyFilter {
-  """Filter by the object’s `rowId` field."""
-  rowId: UUIDFilter
-
-  """Filter by the object’s `organizationId` field."""
-  organizationId: StringFilter
-
-  """Checks for all expressions in this list."""
-  and: [ApiKeyFilter!]
-
-  """Checks for any expressions in this list."""
-  or: [ApiKeyFilter!]
-
-  """Negates the expression."""
-  not: ApiKeyFilter
-}
-
-"""Methods to use when ordering `ApiKey`."""
-enum ApiKeyOrderBy {
-  NATURAL
-  PRIMARY_KEY_ASC
-  PRIMARY_KEY_DESC
-  ROW_ID_ASC
-  ROW_ID_DESC
-  ORGANIZATION_ID_ASC
-  ORGANIZATION_ID_DESC
 }
 
 """A connection to a list of `ChannelConnection` values."""
@@ -7008,6 +7331,52 @@ input PartnerInput {
   pauseReason: String
 }
 
+"""The output of our create `PartnerProductPick` mutation."""
+type CreatePartnerProductPickPayload {
+  """
+  The exact same `clientMutationId` that was provided in the mutation input,
+  unchanged and unused. May be used by a client to track mutations.
+  """
+  clientMutationId: String
+
+  """The `PartnerProductPick` that was created by this mutation."""
+  partnerProductPick: PartnerProductPick
+
+  """
+  Our root query field type. Allows us to run any query from our mutation payload.
+  """
+  query: Query
+
+  """An edge for our `PartnerProductPick`. May be used by Relay 1."""
+  partnerProductPickEdge(
+    """The method to use when ordering `PartnerProductPick`."""
+    orderBy: [PartnerProductPickOrderBy!]! = [PRIMARY_KEY_ASC]
+  ): PartnerProductPickEdge
+}
+
+"""All input for the create `PartnerProductPick` mutation."""
+input CreatePartnerProductPickInput {
+  """
+  An arbitrary string value with no semantic meaning. Will be included in the
+  payload verbatim. May be used to track mutations by the client.
+  """
+  clientMutationId: String
+
+  """The `PartnerProductPick` to be created by this mutation."""
+  partnerProductPick: PartnerProductPickInput!
+}
+
+"""An input for mutations affecting `PartnerProductPick`"""
+input PartnerProductPickInput {
+  rowId: UUID
+  organizationId: String!
+  partnerId: UUID!
+  kind: String!
+  value: String
+  productId: UUID
+  createdAt: Datetime
+}
+
 """The output of our create `PartnerProgram` mutation."""
 type CreatePartnerProgramPayload {
   """
@@ -7274,6 +7643,7 @@ input ProductInput {
   listingTemplateId: UUID
   templateFields: JSON
   tags: JSON
+  collections: [String]
 }
 
 """The output of our create `ProductExternalLink` mutation."""
@@ -8600,6 +8970,7 @@ input ProductPatch {
   listingTemplateId: UUID
   templateFields: JSON
   tags: JSON
+  collections: [String]
 }
 
 """The output of our update `ProductExternalLink` mutation."""
@@ -9447,6 +9818,40 @@ input DeletePartnerApplicationInput {
   rowId: UUID!
 }
 
+"""The output of our delete `PartnerProductPick` mutation."""
+type DeletePartnerProductPickPayload {
+  """
+  The exact same `clientMutationId` that was provided in the mutation input,
+  unchanged and unused. May be used by a client to track mutations.
+  """
+  clientMutationId: String
+
+  """The `PartnerProductPick` that was deleted by this mutation."""
+  partnerProductPick: PartnerProductPick
+  deletedPartnerProductPickId: ID
+
+  """
+  Our root query field type. Allows us to run any query from our mutation payload.
+  """
+  query: Query
+
+  """An edge for our `PartnerProductPick`. May be used by Relay 1."""
+  partnerProductPickEdge(
+    """The method to use when ordering `PartnerProductPick`."""
+    orderBy: [PartnerProductPickOrderBy!]! = [PRIMARY_KEY_ASC]
+  ): PartnerProductPickEdge
+}
+
+"""All input for the `deletePartnerProductPick` mutation."""
+input DeletePartnerProductPickInput {
+  """
+  An arbitrary string value with no semantic meaning. Will be included in the
+  payload verbatim. May be used to track mutations by the client.
+  """
+  clientMutationId: String
+  rowId: UUID!
+}
+
 """The output of our delete `PartnerProgram` mutation."""
 type DeletePartnerProgramPayload {
   """
@@ -9925,7 +10330,9 @@ input CreateApiKeyInput {
 
   """
   One or more of people:read, catalog:read, channels:read,
-  orders:read, orders:write and partners:read. Defaults to people:read
+  orders:read, orders:write, partners:read and partners:apply.
+  Defaults to people:read. A partner's site key (partners:feed) is
+  created with createPartnerSiteKey
   """
   scopes: [String!]
 }
@@ -10647,6 +11054,24 @@ type PartnerWelcomeTemplate {
   blanks: [String!]!
 }
 
+type PreparePartnerInvitePayload {
+  """
+  The "Partner prospects" contact view (contacts tagged partner prospect)
+  """
+  savedViewId: UUID!
+
+  """The Herald audience that reads the view"""
+  audienceId: String!
+
+  """The "Partner invite" template in Herald"""
+  templateId: String!
+
+  """
+  Whether the template was made just now; an existing one is kept as edited
+  """
+  templateCreated: Boolean!
+}
+
 """The root query type which gives access points into the data universe."""
 type Query implements Node {
   """
@@ -10722,6 +11147,9 @@ type Query implements Node {
 
   """Get a single `PartnerApplication`."""
   partnerApplication(rowId: UUID!): PartnerApplication
+
+  """Get a single `PartnerProductPick`."""
+  partnerProductPick(rowId: UUID!): PartnerProductPick
 
   """Get a single `PartnerProgram`."""
   partnerProgram(rowId: UUID!): PartnerProgram
@@ -10929,6 +11357,14 @@ type Query implements Node {
     """
     id: ID!
   ): PartnerApplication
+
+  """Reads a single `PartnerProductPick` using its globally unique `ID`."""
+  partnerProductPickById(
+    """
+    The globally unique `ID` to be used in selecting a single `PartnerProductPick`.
+    """
+    id: ID!
+  ): PartnerProductPick
 
   """Reads a single `PartnerProgram` using its globally unique `ID`."""
   partnerProgramById(
@@ -11744,6 +12180,40 @@ type Query implements Node {
     orderBy: [PartnerApplicationOrderBy!] = [PRIMARY_KEY_ASC]
   ): PartnerApplicationConnection
 
+  """Reads and enables pagination through a set of `PartnerProductPick`."""
+  partnerProductPicks(
+    """Only read the first `n` values of the set."""
+    first: Int
+
+    """Only read the last `n` values of the set."""
+    last: Int
+
+    """
+    Skip the first `n` values from our `after` cursor, an alternative to cursor
+    based pagination. May not be used with `last`.
+    """
+    offset: Int
+
+    """Read all values in the set before (above) this cursor."""
+    before: Cursor
+
+    """Read all values in the set after (below) this cursor."""
+    after: Cursor
+
+    """
+    A condition to be used in determining which values should be returned by the collection.
+    """
+    condition: PartnerProductPickCondition
+
+    """
+    A filter to be used in determining which values should be returned by the collection.
+    """
+    filter: PartnerProductPickFilter
+
+    """The method to use when ordering `PartnerProductPick`."""
+    orderBy: [PartnerProductPickOrderBy!] = [PRIMARY_KEY_ASC]
+  ): PartnerProductPickConnection
+
   """Reads and enables pagination through a set of `PartnerProgram`."""
   partnerPrograms(
     """Only read the first `n` values of the set."""
@@ -12268,6 +12738,13 @@ type Query implements Node {
   the blanks a program's welcome may hold
   """
   defaultPartnerWelcome: PartnerWelcomeTemplate!
+
+  """
+  A partner's product feed. A partner's site key reads its own partner's
+  feed (partnerId may be left out); a workspace member names the
+  partner and reads the preview
+  """
+  partnerFeed(partnerId: UUID): PartnerFeed!
 }
 
 """
@@ -12361,6 +12838,14 @@ type Mutation {
     """
     input: CreatePartnerInput!
   ): CreatePartnerPayload
+
+  """Creates a single `PartnerProductPick`."""
+  createPartnerProductPick(
+    """
+    The exclusive input argument for this mutation. An object type, make sure to see documentation for this object’s fields.
+    """
+    input: CreatePartnerProductPickInput!
+  ): CreatePartnerProductPickPayload
 
   """Creates a single `PartnerProgram`."""
   createPartnerProgram(
@@ -12755,6 +13240,14 @@ type Mutation {
     """
     input: DeletePartnerApplicationInput!
   ): DeletePartnerApplicationPayload
+
+  """Deletes a single `PartnerProductPick` using a unique key."""
+  deletePartnerProductPick(
+    """
+    The exclusive input argument for this mutation. An object type, make sure to see documentation for this object’s fields.
+    """
+    input: DeletePartnerProductPickInput!
+  ): DeletePartnerProductPickPayload
 
   """Deletes a single `PartnerProgram` using a unique key."""
   deletePartnerProgram(
@@ -13153,22 +13646,66 @@ type Mutation {
   Owners and admins, with Partners on.
   """
   preparePartnerInvite(organizationId: String!): PreparePartnerInvitePayload!
+
+  """
+  Create a site key for a partner: an API key that reads the partner's
+  product feed and nothing else. Its secret is shown only now. Owners
+  and admins, with Partners on
+  """
+  createPartnerSiteKey(
+    """
+    The exclusive input argument for this mutation. An object type, make sure to see documentation for this object’s fields.
+    """
+    input: CreatePartnerSiteKeyInput!
+  ): CreatedApiKey!
 }
 
-type PreparePartnerInvitePayload {
-  """
-  The "Partner prospects" contact view (contacts tagged partner prospect)
-  """
-  savedViewId: UUID!
+"""One product on a partner's site, public fields only"""
+type PartnerFeedItem {
+  name: String!
 
-  """The Herald audience that reads the view"""
-  audienceId: String!
+  """The product's main photo; null when it has none"""
+  imageUrl: String
 
-  """The "Partner invite" template in Herald"""
-  templateId: String!
+  """The lowest price a buyer can pick, e.g. 24.00; null when unpriced"""
+  price: String
+
+  """Whether options differ in price, so price is a starting price"""
+  fromPrice: Boolean!
+
+  """ISO 4217 code of the price, e.g. USD"""
+  currency: String!
 
   """
-  Whether the template was made just now; an existing one is kept as edited
+  The product's Etsy listing, carrying the partner's code
+  (?coupon=CODE) so the buyer gets the discount and the sale is
+  credited to the partner
   """
-  templateCreated: Boolean!
+  etsyUrl: String!
+  category: String
+
+  """The picked collections the product is in, as the picks name them"""
+  collections: [String!]!
+}
+
+type PartnerFeed {
+  """
+  Whether the partner's site shows the feed: the partner is approved and
+  within their dates, the program is active, Partners is on, and the
+  partner has a live Etsy code
+  """
+  live: Boolean!
+
+  """Why the feed is off, in the workspace's own preview only"""
+  offReason: String
+
+  """
+  The picked products, by name. Empty for a site key while the feed is
+  off; the workspace's preview lists them either way
+  """
+  items: [PartnerFeedItem!]!
+}
+
+input CreatePartnerSiteKeyInput {
+  partnerId: UUID!
 }

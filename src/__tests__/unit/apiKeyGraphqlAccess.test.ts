@@ -126,4 +126,36 @@ describe("API key GraphQL scopes", () => {
       ),
     ).toEqual([]);
   });
+
+  test("partners:feed reaches the partner feed and nothing else", () => {
+    expect(
+      refusedCoordinates(
+        schema,
+        parse(`{
+          partnerFeed {
+            live
+            items { name imageUrl price fromPrice currency etsyUrl category collections }
+          }
+        }`),
+        ["partners:feed"],
+      ),
+    ).toEqual([]);
+
+    expect(
+      refusedCoordinates(
+        schema,
+        parse(
+          "{ partners { nodes { rowId } } products { nodes { costPrice } } __schema { types { name } } }",
+        ),
+        ["partners:feed"],
+      ),
+    ).toEqual(
+      expect.arrayContaining([
+        "Product.costPrice",
+        "Query.__schema",
+        "Query.partners",
+        "Query.products",
+      ]),
+    );
+  });
 });
