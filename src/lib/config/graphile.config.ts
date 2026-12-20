@@ -31,6 +31,7 @@ import KeystoneFormMessagePlugin from "lib/graphql/plugins/keystoneFormMessage.p
 import ListingTemplatesPlugin from "lib/graphql/plugins/listingTemplates.plugin";
 import PartnerApplicationsPlugin from "lib/graphql/plugins/partnerApplications.plugin";
 import PartnerDispatchPlugin from "lib/graphql/plugins/partnerDispatch.plugin";
+import PartnerFeedPlugin from "lib/graphql/plugins/partnerFeed.plugin";
 import PartnerLifecyclePlugin from "lib/graphql/plugins/partnerLifecycle.plugin";
 import PartnerOnboardingPlugin from "lib/graphql/plugins/partnerOnboarding.plugin";
 import PartnerProspectsPlugin from "lib/graphql/plugins/partnerProspects.plugin";
@@ -95,6 +96,7 @@ const graphilePreset: GraphileConfig.Preset = {
     PartnerApplicationsPlugin,
     PartnerDispatchPlugin,
     PartnerProspectsPlugin,
+    PartnerFeedPlugin,
     // Last, so it wraps every other mutation plugin: events are emitted only
     // after all of their side effects succeed, with the final row state
     EventEmissionPlugin,

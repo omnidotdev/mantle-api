@@ -449,6 +449,13 @@
       "when": 1797739132573,
       "tag": "0063_messy_taskmaster",
       "breakpoints": true
+    },
+    {
+      "idx": 64,
+      "version": "7",
+      "when": 1797740445656,
+      "tag": "0064_mean_giant_man",
+      "breakpoints": true
     }
   ]
 }

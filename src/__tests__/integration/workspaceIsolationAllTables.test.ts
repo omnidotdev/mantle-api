@@ -65,6 +65,7 @@ const CASES: TableCase[] = [
   { table: "partner", collection: "partners", single: "partner", type: "Partner", column: "notes", field: "notes" },
   { table: "partner_application", collection: "partnerApplications", single: "partnerApplication", type: "PartnerApplication", column: "message", field: "message" },
   { table: "referral_code", collection: "referralCodes", single: "referralCode", type: "ReferralCode", column: "channel", field: "channel" },
+  { table: "partner_product_pick", collection: "partnerProductPicks", single: "partnerProductPick", type: "PartnerProductPick", column: "value", field: "value" },
   { table: "conversion", collection: "conversions", single: "conversion", type: "Conversion", column: "note", field: "note" },
   { table: "commission", collection: "commissions", single: "commission", type: "Commission", column: "note", field: "note" },
   { table: "payout", collection: "payouts", single: "payout", type: "Payout", column: "note", field: "note" },
@@ -214,6 +215,10 @@ const seedWorkspace = async (
       [org, partnerProgram],
     ),
     referral_code: referralCode,
+    partner_product_pick: await one(
+      "insert into partner_product_pick (organization_id, partner_id, kind, value) values ($1, $2, 'collection', 'Seed') returning id",
+      [org, partner],
+    ),
     conversion,
     payout: await one(
       "insert into payout (organization_id, partner_id, amount, currency, paid_on, note) values ($1, $2, 4.05, 'USD', '2027-01-02', 'seed') returning id",

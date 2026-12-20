@@ -52,6 +52,13 @@ export const PARTNERS_READ_SCOPE = "partners:read";
  */
 export const PARTNERS_APPLY_SCOPE = "partners:apply";
 
+/**
+ * Read one partner's product feed (`partnerFeed`), and nothing else: for a
+ * partner's own site to show the brand's products it features. A key with it
+ * is tied to that partner (a site key) and cannot hold another scope
+ */
+export const PARTNERS_FEED_SCOPE = "partners:feed";
+
 interface ScopeAccess {
   query?: readonly string[];
   mutation?: readonly string[];
@@ -132,6 +139,10 @@ export const GRAPHQL_SCOPE_ACCESS: Readonly<Record<string, ScopeAccess>> = {
   [PARTNERS_APPLY_SCOPE]: {
     mutation: ["submitPartnerApplication"],
     types: ["SubmitPartnerApplicationPayload"],
+  },
+  [PARTNERS_FEED_SCOPE]: {
+    query: ["partnerFeed"],
+    types: ["PartnerFeed", "PartnerFeedItem"],
   },
 };
 

@@ -67,6 +67,13 @@ export const productTable = pgTable(
       .default({}),
     /** The product's own channel-agnostic keywords, ahead of a template's */
     tags: jsonb().$type<string[]>().notNull().default([]),
+    /**
+     * The workspace's own groupings of the product (e.g. Zodiac), to pick
+     * products by: a partner's featured products, a site's product sections.
+     * Never sent to a sales channel, unlike `tags` (which become listing
+     * keywords), so a collection changes no live listing
+     */
+    collections: text().array().notNull().default(sql`'{}'::text[]`),
     createdAt: generateDefaultDate(),
     updatedAt: generateDefaultDate(),
   },
@@ -81,6 +88,10 @@ export const productTable = pgTable(
     check(
       "product_template_fields_check",
       sql`jsonb_typeof(${table.templateFields}) = 'object' and not jsonb_path_exists(${table.templateFields}, '$.* ? (@.type() != "string")')`,
+    ),
+    check(
+      "product_collections_check",
+      sql`array_position(${table.collections}, null) is null`,
     ),
     check(
       "product_tags_check",
