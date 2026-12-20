@@ -103,6 +103,25 @@ export const coverText = (agreement: string): string =>
     .trim()}\n`;
 
 /**
+ * Signet's cover document for an agreement: its leading `# ` heading becomes
+ * the title Signet prints, and is taken out of the text so it appears once.
+ * An agreement without one is titled "<Brand> Partner Agreement"
+ */
+export const coverDocument = (
+  text: string,
+  brand: string,
+): { title: string; text: string } => {
+  const heading = /^#[ \t]+(.+?)[ \t]*(?:\r?\n|$)/.exec(text.trimStart());
+  const title = heading?.[1]?.trim()
+    ? heading[1].trim()
+    : `${brand} Partner Agreement`;
+  const body = heading
+    ? text.trimStart().slice(heading[0].length).trimStart()
+    : text;
+  return { title: title.slice(0, MAX_COVER_TITLE), text: body };
+};
+
+/**
  * The company's countersignature, stacked under Signet's signature line: the
  * person signing for it, their title when set, then the company's legal name,
  * one per line ("Jane Doe\nOwner\nMatterForge LLC"). The person alone when
@@ -417,10 +436,7 @@ export const sendPartnerOnboarding = async (
         signers: [{ name: partnerName, email: partner.email }],
         name: `${brand} partner onboarding`,
         verification: "email_otp",
-        cover: {
-          title: `${brand} partner agreement`.slice(0, MAX_COVER_TITLE),
-          text: sentText,
-        },
+        cover: coverDocument(sentText, brand),
         countersign: {
           label: countersignLabel(
             typeof partner.company_name === "string"
