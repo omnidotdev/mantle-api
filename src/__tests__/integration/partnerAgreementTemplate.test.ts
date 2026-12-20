@@ -67,8 +67,11 @@ const mockSignet = () => {
   const covers: string[] = [];
   mswServer.use(
     http.post(`${SIGNET}/api/templates/:id/send`, async ({ request }) => {
-      const body = (await request.json()) as { cover: { text: string } };
-      covers.push(body.cover.text);
+      const body = (await request.json()) as {
+        cover: { title: string; text: string };
+      };
+      // Signet prints the title over the text, so the partner sees both
+      covers.push(`# ${body.cover.title}\n\n${body.cover.text}`);
       return HttpResponse.json(
         {
           ok: true,
