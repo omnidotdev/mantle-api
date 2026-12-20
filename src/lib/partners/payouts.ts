@@ -15,6 +15,7 @@ import {
   partnerTable,
   payoutTable,
 } from "lib/db/schema";
+import { workspaceDay } from "lib/time/workspaceTimeZone";
 import { buildStatement, isDue, rateConversions } from "./engine";
 import { checkSyncedOrders, dueOrderIds } from "./orderChecks";
 import {
@@ -36,12 +37,18 @@ import type { ChannelDb } from "lib/channels/store";
 import type { CheckOrders, OrderState } from "./orderChecks";
 import type { CommissionEvent, LedgerTx, ProgramContext } from "./store";
 
-/** Today as a UTC date (YYYY-MM-DD) */
-const today = () => new Date().toISOString().slice(0, 10);
-
-/** A YYYY-MM-DD date, or today when none is given */
-const parseDay = (value: string | null | undefined, field: string): string => {
-  if (value === null || value === undefined || value === "") return today();
+/**
+ * A YYYY-MM-DD date, or the workspace's today (in its time zone) when none is
+ * given
+ */
+const parseDay = async (
+  db: ChannelDb,
+  organizationId: string,
+  value: string | null | undefined,
+  field: string,
+): Promise<string> => {
+  if (value === null || value === undefined || value === "")
+    return workspaceDay(db, organizationId);
 
   const day = value.trim();
   const time = Date.parse(`${day}T00:00:00Z`);
@@ -192,7 +199,7 @@ const approvePartner = async (
 interface ApproveInput {
   organizationId: string;
   programId: string;
-  /** YYYY-MM-DD; today (UTC) when omitted */
+  /** YYYY-MM-DD; the workspace's today (in its time zone) when omitted */
   asOf?: string | null;
 }
 
@@ -212,7 +219,12 @@ export const approveCommissions = async (
   result: { approvedCount: number; approvedAmount: string };
   events: CommissionEvent[];
 }> => {
-  const asOf = parseDay(input.asOf, "approval date");
+  const asOf = await parseDay(
+    db,
+    input.organizationId,
+    input.asOf,
+    "approval date",
+  );
   const orderIds = await dueOrderIds(
     db,
     input.organizationId,
@@ -408,16 +420,16 @@ const statementFor = async (
 };
 
 /**
- * Every partner's statement in a program as of a day (today when omitted),
- * by partner name. Reads only, so it needs no lock
+ * Every partner's statement in a program as of a day (the workspace's today
+ * when omitted), by partner name. Reads only, so it needs no lock
  */
-export const partnerStatements = (
+export const partnerStatements = async (
   db: ChannelDb,
   organizationId: string,
   programId: string,
   asOf?: string | null,
 ): Promise<PartnerStatement[]> => {
-  const day = parseDay(asOf, "statement date");
+  const day = await parseDay(db, organizationId, asOf, "statement date");
 
   return db.transaction(async (tx) => {
     const context = await loadProgramContext(tx, organizationId, programId);
@@ -479,7 +491,7 @@ export const recordOrganization = async (
 
 interface RecordPayoutInput {
   partnerId: string;
-  /** YYYY-MM-DD; today (UTC) when omitted */
+  /** YYYY-MM-DD; the workspace's today (in its time zone) when omitted */
   paidOn?: string | null;
   /** How it was paid; the partner's payout method when omitted */
   method?: string | null;
@@ -505,12 +517,17 @@ interface RecordPayoutInput {
  * payment not yet matched to a commission (e.g. one whose commission was
  * reversed after it was paid)
  */
-export const recordPayout = (
+export const recordPayout = async (
   db: ChannelDb,
   organizationId: string,
   input: RecordPayoutInput,
 ): Promise<{ payoutId: string; events: CommissionEvent[] }> => {
-  const paidOn = parseDay(input.paidOn, "payment date");
+  const paidOn = await parseDay(
+    db,
+    organizationId,
+    input.paidOn,
+    "payment date",
+  );
   const entered = parseAmount(input.amount);
 
   return withPartnersLock(db, organizationId, async (tx) => {

@@ -16,7 +16,8 @@ import { sql } from "drizzle-orm";
 
 import { sendEmail } from "lib/herald/client";
 import { legalName } from "lib/people/legalName";
-import { PARTNER_RULES_SQL, formatWholeMoney, rateText } from "./agreement";
+import { workspaceDay } from "lib/time/workspaceTimeZone";
+import { formatWholeMoney, partnerRulesSql, rateText } from "./agreement";
 import { askedCode, ensurePartnerCode, programChannel } from "./channelCodes";
 import {
   DEFAULT_WELCOME_MESSAGE,
@@ -36,9 +37,6 @@ import type { Send, Sender } from "./notify";
 
 /** The database, with its pool for plain queries */
 type Db = typeof dbPool;
-
-/** Today as a UTC date (YYYY-MM-DD) */
-const today = () => new Date().toISOString().slice(0, 10);
 
 const refuse = (message: string, code: string): never => {
   throw new PartnerLedgerError(message, code);
@@ -80,8 +78,13 @@ interface DispatchDeps {
   ) => Promise<Sender | null>;
 }
 
-/** The partner and program facts a dispatch reads */
-const loadPartner = async (db: Db, organizationId: string, partnerId: string) =>
+/** The partner and program facts a dispatch reads, with the rules in force on `day` */
+const loadPartner = async (
+  db: Db,
+  organizationId: string,
+  partnerId: string,
+  day: string,
+) =>
   (
     await rowsOf(
       db,
@@ -94,7 +97,7 @@ const loadPartner = async (db: Db, organizationId: string, partnerId: string) =>
                  prog.currency, prog.partner_sender_email,
                  prog.welcome_subject, prog.welcome_message,
                  s.company_name,
-                 ${PARTNER_RULES_SQL}
+                 ${partnerRulesSql(day)}
             FROM partner p
             JOIN partner_program prog ON prog.id = p.program_id
             LEFT JOIN person pe ON pe.id = p.person_id
@@ -128,7 +131,9 @@ export const dispatchPartner = async (
   const { organizationId, partnerId } = input;
   const requestedCode = askedCode(input.code);
 
-  const partner = await loadPartner(db, organizationId, partnerId);
+  // The workspace's day, in its time zone
+  const today = await workspaceDay(db, organizationId);
+  const partner = await loadPartner(db, organizationId, partnerId, today);
   if (!partner) return refuse("Partner not found", "NOT_FOUND");
   if (partner.status === "removed" || partner.status === "paused")
     return refuse(
@@ -236,7 +241,7 @@ export const dispatchPartner = async (
   // Nothing goes out before their code works in Etsy
   if (code.pending) {
     await db.execute(
-      sql`UPDATE partner SET dispatch_held_on = coalesce(dispatch_held_on, ${today()}::date),
+      sql`UPDATE partner SET dispatch_held_on = coalesce(dispatch_held_on, ${today}::date),
                              updated_at = now()
            WHERE id = ${partnerId}`,
     );
@@ -263,7 +268,7 @@ export const dispatchPartner = async (
   if (!partner.welcome_sent_on && sender) {
     // Claim the welcome, so two clicks never send two
     const claimed = await db.execute(
-      sql`UPDATE partner SET welcome_sent_on = ${today()}::date, updated_at = now()
+      sql`UPDATE partner SET welcome_sent_on = ${today}::date, updated_at = now()
            WHERE id = ${partnerId} AND welcome_sent_on IS NULL
        RETURNING id`,
     );

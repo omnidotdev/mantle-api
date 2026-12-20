@@ -19,6 +19,8 @@ import {
   referralCodeTable,
 } from "lib/db/schema";
 import { legalName } from "lib/people/legalName";
+import { localDay } from "lib/time/localDay";
+import { workspaceTimeZone } from "lib/time/workspaceTimeZone";
 import { rateConversions } from "./engine";
 
 import type { ChannelDb } from "lib/channels/store";
@@ -84,7 +86,11 @@ export interface ProgramContext {
     currency: string;
     holdDays: number;
     minimumPayoutCents: number;
+    /** The workspace's time zone, null for UTC */
+    timeZone: string | null;
   };
+  /** The workspace's day when the context was loaded (YYYY-MM-DD), in its time zone */
+  today: string;
   /** The program's default rules, oldest effective first */
   defaultRules: DatedRule[];
   /** Partners' own rules in this program by partner id, oldest effective first */
@@ -206,7 +212,8 @@ export const withPartnersLock = <T>(
 
 /**
  * The first sale date a rule row applies to (YYYY-MM-DD): its effective day,
- * else the day it was created (UTC)
+ * else the day it was created. Only rules made before rules were dated lack
+ * one, and their unique indexes read that day in UTC, so it stays UTC here
  */
 export const ruleEffectiveOnSql = sql<string>`coalesce(${commissionRuleTable.effectiveOn}, (${commissionRuleTable.createdAt} at time zone 'UTC')::date)::text`;
 
@@ -332,6 +339,7 @@ export const loadProgramContext = async (
       ),
     );
   const codes = workspaceCodes.filter((c) => partnerIds.has(c.partnerId));
+  const timeZone = await workspaceTimeZone(tx, organizationId);
 
   return {
     program: {
@@ -340,7 +348,9 @@ export const loadProgramContext = async (
       currency: program.currency,
       holdDays: program.holdDays,
       minimumPayoutCents: toCents(program.minimumPayout),
+      timeZone,
     },
+    today: localDay(timeZone),
     defaultRules,
     partnerRules,
     partners: partners.map((p) => ({
@@ -363,9 +373,6 @@ export const loadProgramContext = async (
   };
 };
 
-/** Today as a UTC date (YYYY-MM-DD) */
-export const today = () => new Date().toISOString().slice(0, 10);
-
 /** The latest of these rules in force on `day`, undefined when none is yet */
 const inForce = (rules: DatedRule[], day: string): DatedRule | undefined =>
   rules.filter((r) => r.effectiveOn <= day).at(-1);
@@ -386,7 +393,7 @@ const defaultRuleOn = (context: ProgramContext, day: string): Rule | null =>
 const ruleFor = (
   context: ProgramContext,
   partnerId: string,
-  day: string = today(),
+  day: string = context.today,
 ): Rule | null => {
   const own = context.partnerRules.get(partnerId) ?? [];
   const current = inForce(own, day);

@@ -368,6 +368,59 @@ describe("organization settings", () => {
 		});
 	});
 
+	test("stores a time zone, refuses an unknown one, and clears it", async () => {
+		const owner = ctx.graphqlAs({ id: "owner", name: "O" }, ["zone-org"]);
+		const CREATE = `mutation ($input: CreateOrganizationSettingInput!) {
+			createOrganizationSetting(input: $input) {
+				organizationSetting { rowId timezone }
+			}
+		}`;
+		const UPDATE = `mutation ($input: UpdateOrganizationSettingInput!) {
+			updateOrganizationSetting(input: $input) {
+				organizationSetting { rowId timezone }
+			}
+		}`;
+		type Written = { organizationSetting: { rowId: string; timezone: string | null } };
+
+		const refused = await owner.execute(CREATE, {
+			input: {
+				organizationSetting: { organizationId: "zone-org", timezone: "Mars/Olympus" },
+			},
+		});
+		expect(refused.errors?.[0]?.message).toContain("Choose a time zone");
+
+		const created = await owner.execute<{ createOrganizationSetting: Written }>(
+			CREATE,
+			{
+				input: {
+					organizationSetting: {
+						organizationId: "zone-org",
+						timezone: "America/Chicago",
+					},
+				},
+			},
+		);
+		expect(created.errors).toBeUndefined();
+		const settings = created.data?.createOrganizationSetting.organizationSetting;
+		expect(settings?.timezone).toBe("America/Chicago");
+
+		for (const timezone of ["+05:00", ""]) {
+			const bad = await owner.execute(UPDATE, {
+				input: { rowId: settings?.rowId, patch: { timezone } },
+			});
+			expect(bad.errors?.[0]?.message).toContain("Choose a time zone");
+		}
+
+		const cleared = await owner.execute<{ updateOrganizationSetting: Written }>(
+			UPDATE,
+			{ input: { rowId: settings?.rowId, patch: { timezone: null } } },
+		);
+		expect(cleared.errors).toBeUndefined();
+		expect(
+			cleared.data?.updateOrganizationSetting.organizationSetting.timezone,
+		).toBeNull();
+	});
+
 	test("only the workspace's owners and admins can write its profile", async () => {
 		const member = ctx.graphqlAs({ id: "member", name: "M" }, ["role-org"], [
 			"member",

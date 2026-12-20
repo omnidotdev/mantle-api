@@ -12,6 +12,7 @@ import { sql } from "drizzle-orm";
 import { heraldCredentials } from "lib/emailCampaigns";
 import { sendEmail, verifiedDomains } from "lib/herald/client";
 import { personLegalNameSql } from "lib/people/legalName";
+import { localDay } from "lib/time/localDay";
 import { codeAlerts } from "./codes";
 import { brandName, ownerDigest, payoutStatement } from "./emails";
 import { partnerImportStatus } from "./importStatus";
@@ -38,9 +39,6 @@ export interface Sender {
 
 const rowsOf = async (db: Db, query: ReturnType<typeof sql>) =>
   (await db.execute(query)).rows as Record<string, unknown>[];
-
-/** Today as a UTC date (YYYY-MM-DD) */
-const today = () => new Date().toISOString().slice(0, 10);
 
 /**
  * The workspace's sender, or null (with the reason logged) when it has no
@@ -238,66 +236,83 @@ const digestFacts = async (
 const DIGEST_DAYS = 3;
 
 /**
- * Send each workspace with Partners on its monthly digest, once a month in
- * the first days of the month. Each workspace's month is claimed before
- * sending (so replicas never send twice) and released if sending fails; a
- * month with nothing to say is claimed and skipped. Returns how many were
- * sent
+ * Send a workspace with Partners on its monthly digest, once a month in the
+ * first days of the month, by `day` (its today, in its time zone). Its month
+ * is claimed before sending (so replicas never send twice) and released if
+ * sending fails; a month with nothing to say is claimed and skipped. Returns
+ * whether it was sent
+ */
+export const sendOwnerDigest = async (
+  db: Db,
+  organizationId: string,
+  day: string,
+  send: Send = sendEmail,
+): Promise<boolean> => {
+  if (Number(day.slice(8, 10)) > DIGEST_DAYS) return false;
+
+  const claimed = await rowsOf(
+    db,
+    sql`UPDATE partner_program AS p SET last_digest_on = ${day}::date
+          FROM (SELECT id, last_digest_on FROM partner_program WHERE organization_id = ${organizationId}) AS before
+         WHERE p.id = before.id
+           AND (p.last_digest_on IS NULL OR p.last_digest_on < date_trunc('month', ${day}::date))
+     RETURNING p.id, before.last_digest_on::text AS previous`,
+  );
+  if (!claimed.length) return false;
+
+  try {
+    const sender = await workspaceSender(db, organizationId);
+    const email = sender
+      ? ownerDigest(
+          await digestFacts(db, organizationId, day),
+          sender.name || "your workspace",
+        )
+      : null;
+
+    if (sender && email) {
+      await send(sender.apiKey, {
+        to: sender.address,
+        from: fromOf(sender),
+        ...email,
+      });
+      return true;
+    }
+  } catch (err) {
+    for (const row of claimed)
+      await db.execute(
+        sql`UPDATE partner_program SET last_digest_on = ${row.previous ?? null}::date WHERE id = ${String(row.id)}`,
+      );
+    console.warn(
+      `[partners] ${organizationId}: monthly digest failed (${err instanceof Error ? err.message : "unknown error"})`,
+    );
+  }
+
+  return false;
+};
+
+/**
+ * Send each workspace with Partners on its monthly digest (see
+ * sendOwnerDigest), on `day`, or on each workspace's own today (in its time
+ * zone) when omitted. Returns how many were sent
  */
 export const sendOwnerDigests = async (
   db: Db,
-  day: string = today(),
+  day?: string,
   send: Send = sendEmail,
 ): Promise<number> => {
-  if (Number(day.slice(8, 10)) > DIGEST_DAYS) return 0;
-
   const workspaces = await rowsOf(
     db,
-    sql`SELECT DISTINCT p.organization_id
+    sql`SELECT DISTINCT p.organization_id, s.timezone
           FROM partner_program p
           JOIN organization_settings s ON s.organization_id = p.organization_id
          WHERE 'partners' = ANY (s.enabled_modules)`,
   );
   let sent = 0;
 
-  for (const { organization_id } of workspaces) {
-    const organizationId = String(organization_id);
-    const claimed = await rowsOf(
-      db,
-      sql`UPDATE partner_program AS p SET last_digest_on = ${day}::date
-            FROM (SELECT id, last_digest_on FROM partner_program WHERE organization_id = ${organizationId}) AS before
-           WHERE p.id = before.id
-             AND (p.last_digest_on IS NULL OR p.last_digest_on < date_trunc('month', ${day}::date))
-       RETURNING p.id, before.last_digest_on::text AS previous`,
-    );
-    if (!claimed.length) continue;
-
-    try {
-      const sender = await workspaceSender(db, organizationId);
-      const email = sender
-        ? ownerDigest(
-            await digestFacts(db, organizationId, day),
-            sender.name || "your workspace",
-          )
-        : null;
-
-      if (sender && email) {
-        await send(sender.apiKey, {
-          to: sender.address,
-          from: fromOf(sender),
-          ...email,
-        });
-        sent++;
-      }
-    } catch (err) {
-      for (const row of claimed)
-        await db.execute(
-          sql`UPDATE partner_program SET last_digest_on = ${row.previous ?? null}::date WHERE id = ${String(row.id)}`,
-        );
-      console.warn(
-        `[partners] ${organizationId}: monthly digest failed (${err instanceof Error ? err.message : "unknown error"})`,
-      );
-    }
+  for (const { organization_id, timezone } of workspaces) {
+    const today =
+      day ?? localDay(typeof timezone === "string" ? timezone : null);
+    if (await sendOwnerDigest(db, String(organization_id), today, send)) sent++;
   }
 
   return sent;

@@ -758,7 +758,10 @@ const PartnersPlugin = makeExtendSchemaPlugin((build) => {
 			input ApprovePartnerCommissionsInput {
 				organizationId: String!
 				programId: UUID!
-				"""Approve what is past its hold on this day (UTC); today when omitted"""
+				"""
+				Approve what is past its hold on this day; the workspace's today, in
+				its time zone, when omitted
+				"""
 				asOf: Date
 			}
 
@@ -818,7 +821,10 @@ const PartnersPlugin = makeExtendSchemaPlugin((build) => {
 
 			input RecordPartnerPayoutInput {
 				partnerId: UUID!
-				"""The day it was paid (UTC); today when omitted"""
+				"""
+				The day it was paid; the workspace's today, in its time zone, when
+				omitted
+				"""
 				paidOn: Date
 				"""How it was paid; the partner's payout method when omitted"""
 				method: String
@@ -884,8 +890,9 @@ const PartnersPlugin = makeExtendSchemaPlugin((build) => {
 				"""A partner's rule only: back to the program's default"""
 				followDefault: Boolean
 				"""
-				First sale date the rule applies to (UTC). Today for a first rule,
-				else 30 days from today, the notice the partner agreement gives
+				First sale date the rule applies to. Today (the workspace's, in its
+				time zone) for a first rule, else 30 days from today, the notice the
+				partner agreement gives
 				"""
 				effectiveOn: Date
 			}
@@ -916,7 +923,8 @@ const PartnersPlugin = makeExtendSchemaPlugin((build) => {
 			extend type Query {
 				"""
 				What each partner in a program earned, was paid and is owed, as of a
-				day (UTC; today when omitted). Any member of the workspace.
+				day (the workspace's today, in its time zone, when omitted). Any
+				member of the workspace.
 				"""
 				partnerStatements(
 					organizationId: String!

@@ -10,6 +10,7 @@ import { sql } from "drizzle-orm";
 
 import { heraldCredentials } from "lib/emailCampaigns";
 import { ensureTemplate, outreachAudience } from "lib/herald/client";
+import { workspaceDay } from "lib/time/workspaceTimeZone";
 import { RULE_IN_FORCE_ORDER, formatWholeMoney, rateText } from "./agreement";
 import { brandName, inviteEmail } from "./emails";
 import { PartnerLedgerError, toCents } from "./store";
@@ -75,6 +76,8 @@ export const preparePartnerInvite = async (
       "HERALD_NOT_CONNECTED",
     );
 
+  // The default rule in force on the workspace's day, in its time zone
+  const today = await workspaceDay(db, organizationId);
   const [program] = await rowsOf(
     db,
     sql`SELECT prog.name, prog.buyer_discount_percent, prog.minimum_payout,
@@ -82,7 +85,7 @@ export const preparePartnerInvite = async (
                (SELECT jsonb_build_object('rate', r.rate, 'levels', r.levels)
                   FROM commission_rule r
                  WHERE r.program_id = prog.id AND r.partner_id IS NULL
-                 ORDER BY ${RULE_IN_FORCE_ORDER(sql`current_date`)} LIMIT 1) AS rule
+                 ORDER BY ${RULE_IN_FORCE_ORDER(sql`${today}::date`)} LIMIT 1) AS rule
           FROM partner_program prog
           LEFT JOIN organization_settings s ON s.organization_id = prog.organization_id
          WHERE prog.organization_id = ${organizationId} AND prog.status = 'active'

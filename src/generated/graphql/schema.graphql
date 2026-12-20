@@ -5532,6 +5532,7 @@ type OrganizationSetting implements Node {
   stateOfFormation: String
   entityType: String
   privacyUrl: String
+  timezone: String
 }
 
 type SavedView implements Node {
@@ -6948,6 +6949,7 @@ input OrganizationSettingInput {
   stateOfFormation: String
   entityType: String
   privacyUrl: String
+  timezone: String
 }
 
 """The output of our create `Partner` mutation."""
@@ -8248,6 +8250,7 @@ input OrganizationSettingPatch {
   stateOfFormation: String
   entityType: String
   privacyUrl: String
+  timezone: String
 }
 
 """The output of our update `Partner` mutation."""
@@ -9948,7 +9951,8 @@ input GenerateDocumentNumberInput {
 
   """
   The caller's IANA time zone (e.g. America/Chicago), so the date in
-  the number is the caller's day. Defaults to UTC
+  the number is the caller's day when the workspace has no time zone
+  set. Defaults to UTC
   """
   timeZone: String
 }
@@ -9996,7 +10000,8 @@ input ConvertQuoteToInvoiceInput {
 
   """
   The caller's IANA time zone (e.g. America/Chicago), for the invoice's
-  issue date and number. Defaults to UTC
+  issue date and number when the workspace has no time zone set.
+  Defaults to UTC
   """
   timeZone: String
 }
@@ -10314,7 +10319,10 @@ input ApprovePartnerCommissionsInput {
   organizationId: String!
   programId: UUID!
 
-  """Approve what is past its hold on this day (UTC); today when omitted"""
+  """
+  Approve what is past its hold on this day; the workspace's today, in
+  its time zone, when omitted
+  """
   asOf: Date
 }
 
@@ -10391,7 +10399,10 @@ type PartnerStatement {
 input RecordPartnerPayoutInput {
   partnerId: UUID!
 
-  """The day it was paid (UTC); today when omitted"""
+  """
+  The day it was paid; the workspace's today, in its time zone, when
+  omitted
+  """
   paidOn: Date
 
   """How it was paid; the partner's payout method when omitted"""
@@ -10467,8 +10478,9 @@ input SetCommissionRuleInput {
   followDefault: Boolean
 
   """
-  First sale date the rule applies to (UTC). Today for a first rule,
-  else 30 days from today, the notice the partner agreement gives
+  First sale date the rule applies to. Today (the workspace's, in its
+  time zone) for a first rule, else 30 days from today, the notice the
+  partner agreement gives
   """
   effectiveOn: Date
 }
@@ -12234,7 +12246,8 @@ type Query implements Node {
 
   """
   What each partner in a program earned, was paid and is owed, as of a
-  day (UTC; today when omitted). Any member of the workspace.
+  day (the workspace's today, in its time zone, when omitted). Any
+  member of the workspace.
   """
   partnerStatements(organizationId: String!, programId: UUID!, asOf: Date): [PartnerStatement!]!
 

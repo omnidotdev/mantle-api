@@ -14,7 +14,8 @@ const GenerateDocumentNumberPlugin = makeExtendSchemaPlugin({
 			idStrategy: String
 			"""
 			The caller's IANA time zone (e.g. America/Chicago), so the date in
-			the number is the caller's day. Defaults to UTC
+			the number is the caller's day when the workspace has no time zone
+			set. Defaults to UTC
 			"""
 			timeZone: String
 		}

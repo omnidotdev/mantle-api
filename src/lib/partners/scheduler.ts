@@ -3,15 +3,17 @@
  * importing Etsy's Orders export and recording payments: commissions past
  * their hold are approved every day, in every workspace with Partners on,
  * and each such workspace's owner gets a digest at the start of the month.
- * Every hour, onboarding requests still out are reconciled with Signet, so a
- * missed event never leaves an agreement unsigned in Mantle
+ * Each workspace's day is its own, in its time zone. Every hour, onboarding
+ * requests still out are reconciled with Signet, so a missed event never
+ * leaves an agreement unsigned in Mantle
  */
 
 import { sql } from "drizzle-orm";
 
 import { dbPool } from "lib/db/db";
+import { isTimeZone, localDay } from "lib/time/localDay";
 import { emitCommissionEvents } from "./ledger";
-import { sendOwnerDigests } from "./notify";
+import { sendOwnerDigest } from "./notify";
 import { approveCommissions } from "./payouts";
 import { reconcileOnboarding } from "./reconcileOnboarding";
 
@@ -23,41 +25,53 @@ const TICK_MS = 60 * 60 * 1000;
 /** Wait after boot before the first run, so startup stays light */
 const FIRST_RUN_MS = 60 * 1000;
 
-/** Today as a UTC date (YYYY-MM-DD) */
-const today = () => new Date().toISOString().slice(0, 10);
+/** A workspace with Partners on: its time zone (null for UTC) and its programs */
+interface PartnerWorkspace {
+  organizationId: string;
+  timeZone: string | null;
+  programIds: string[];
+}
 
-/** Every partner program in a workspace with Partners on */
-const programsWithPartnersOn = async (
+/** Every workspace with Partners on, with its partner programs */
+const workspacesWithPartnersOn = async (
   db: ChannelDb,
-): Promise<{ organizationId: string; programId: string }[]> => {
+): Promise<PartnerWorkspace[]> => {
   const result = await db.execute(
-    sql`SELECT p.organization_id, p.id
+    sql`SELECT p.organization_id, p.id, s.timezone
           FROM partner_program p
           JOIN organization_settings s ON s.organization_id = p.organization_id
          WHERE 'partners' = ANY (s.enabled_modules)
          ORDER BY p.organization_id, p.created_at`,
   );
 
-  return result.rows.map((row) => ({
-    organizationId: String(row.organization_id),
-    programId: String(row.id),
-  }));
+  const workspaces = new Map<string, PartnerWorkspace>();
+  for (const row of result.rows) {
+    const organizationId = String(row.organization_id);
+    const workspace = workspaces.get(organizationId) ?? {
+      organizationId,
+      timeZone: isTimeZone(row.timezone) ? row.timezone : null,
+      programIds: [],
+    };
+    workspace.programIds.push(String(row.id));
+    workspaces.set(organizationId, workspace);
+  }
+
+  return [...workspaces.values()];
 };
 
 /**
- * Approve every program's commissions past their hold as of `day`, emitting
- * the approval events. Idempotent, so every replica may run it; a failing
- * program is logged and skipped. Returns how many were approved
+ * Approve a workspace's commissions past their hold as of `day`, emitting
+ * the approval events. A failing program is logged and skipped. Returns how
+ * many were approved
  */
-export const approveDueCommissions = async (
+const approveWorkspace = async (
   db: ChannelDb,
-  day: string = today(),
+  { organizationId, programIds }: PartnerWorkspace,
+  day: string,
 ): Promise<number> => {
   let approved = 0;
 
-  for (const { organizationId, programId } of await programsWithPartnersOn(
-    db,
-  )) {
+  for (const programId of programIds) {
     try {
       const { result, events } = await approveCommissions(db, {
         organizationId,
@@ -82,12 +96,36 @@ export const approveDueCommissions = async (
   return approved;
 };
 
+/**
+ * Approve every program's commissions past their hold as of `day`, or as of
+ * each workspace's own today (in its time zone) when omitted, emitting the
+ * approval events. Idempotent, so every replica may run it; a failing
+ * program is logged and skipped. Returns how many were approved
+ */
+export const approveDueCommissions = async (
+  db: ChannelDb,
+  day?: string,
+): Promise<number> => {
+  let approved = 0;
+
+  for (const workspace of await workspacesWithPartnersOn(db))
+    approved += await approveWorkspace(
+      db,
+      workspace,
+      day ?? localDay(workspace.timeZone),
+    );
+
+  return approved;
+};
+
 let running = false;
-let lastRunDay: string | null = null;
+
+/** The last day the daily jobs ran for each workspace, in its time zone */
+const lastRunDays = new Map<string, string>();
 
 /**
  * Reconcile onboarding with Signet on every check, then run the day's jobs
- * once per UTC day; never throws
+ * once per day of each workspace, in its time zone; never throws
  */
 const tick = async () => {
   if (running) return;
@@ -101,12 +139,22 @@ const tick = async () => {
     );
   }
 
-  const day = today();
   try {
-    if (day !== lastRunDay) {
-      await approveDueCommissions(dbPool, day);
-      await sendOwnerDigests(dbPool, day);
-      lastRunDay = day;
+    const at = new Date();
+
+    for (const workspace of await workspacesWithPartnersOn(dbPool)) {
+      const day = localDay(workspace.timeZone, at);
+      if (lastRunDays.get(workspace.organizationId) === day) continue;
+
+      try {
+        await approveWorkspace(dbPool, workspace, day);
+        await sendOwnerDigest(dbPool, workspace.organizationId, day);
+        lastRunDays.set(workspace.organizationId, day);
+      } catch (err) {
+        console.warn(
+          `[partners] ${workspace.organizationId}: daily jobs failed (${err instanceof Error ? err.message : "unknown error"})`,
+        );
+      }
     }
   } catch (err) {
     console.warn(
@@ -120,7 +168,7 @@ const tick = async () => {
 /**
  * Run the Partners module's jobs for as long as the server runs: a minute
  * after boot, then every hour (the daily ones on the first check of each new
- * UTC day)
+ * day in each workspace's time zone)
  */
 export const startPartnerScheduler = () => {
   setTimeout(tick, FIRST_RUN_MS).unref?.();

@@ -23,6 +23,8 @@ import {
   getSignetDocumentStatus,
   signetConfig,
 } from "lib/signet/client";
+import { localDay } from "lib/time/localDay";
+import { workspaceTimeZones } from "lib/time/workspaceTimeZone";
 import {
   recordCompleted,
   recordPartnerSigned,
@@ -46,8 +48,11 @@ const KEY_WINDOW_HOURS = 24;
 /** Statuses of a request that stopped accepting signatures unsigned */
 const ENDED = new Set(["voided", "expired"]);
 
-const dayOf = (iso: string | null | undefined): string =>
-  (iso ? new Date(iso) : new Date()).toISOString().slice(0, 10);
+/** The day of `iso` (now when absent) in `timeZone`, UTC when null */
+const dayOf = (
+  timeZone: string | null,
+  iso: string | null | undefined,
+): string => localDay(timeZone, iso ? new Date(iso) : new Date());
 
 interface ReconcileDeps {
   config?: SignetConfig | null;
@@ -71,6 +76,7 @@ export interface ReconcileResult {
 const applyStatus = async (
   db: Db,
   organizationId: string,
+  timeZone: string | null,
   status: SignetDocumentStatus,
   appUrl: string | undefined,
   partnerSignedRecorded: boolean,
@@ -98,7 +104,7 @@ const applyStatus = async (
       db,
       organizationId,
       documentId,
-      dayOf(firstSigned),
+      dayOf(timeZone, firstSigned),
     ))
   )
     applied.push("signet.signature.completed");
@@ -109,7 +115,7 @@ const applyStatus = async (
       db,
       organizationId,
       documentId,
-      dayOf(status.completedAt),
+      dayOf(timeZone, status.completedAt),
       appUrl,
     ))
   )
@@ -122,13 +128,15 @@ const applyStatus = async (
  * Track the document of a send Signet never confirmed, found by its
  * idempotency key. One still out is recorded as the partner's request; one
  * already voided, or a key Signet no longer knows after its window, frees
- * the partner to be sent onboarding again. Returns what changed
+ * the partner to be sent onboarding again. Days are the workspace's, in
+ * `timeZone` (UTC when null). Returns what changed
  */
 const adoptUnconfirmed = async (
   db: Db,
   config: SignetConfig,
   findByKey: typeof findSignetDocumentByIdempotencyKey,
   row: { id: string; organization_id: string; onboarding_request_key: string },
+  timeZone: string | null,
 ): Promise<string | null> => {
   const found = await findByKey(
     config,
@@ -148,7 +156,8 @@ const adoptUnconfirmed = async (
              SET onboarding_document_id = ${found.documentId},
                  onboarding_request_key = NULL,
                  onboarding_sent_on = coalesce(onboarding_sent_on,
-                   agreement_sent_at::date, current_date),
+                   (agreement_sent_at AT TIME ZONE ${timeZone ?? "UTC"}::text)::date,
+                   ${localDay(timeZone)}::date),
                  tax_form_status = CASE WHEN tax_form_status = 'received'
                    THEN 'received' ELSE 'requested' END,
                  updated_at = now()
@@ -209,6 +218,7 @@ export const reconcileOnboarding = async (
 
   let outstanding: Record<string, unknown>[];
   let unconfirmed: Record<string, unknown>[];
+  let zones: Map<string, string | null>;
   try {
     outstanding = (
       await db.execute(
@@ -235,6 +245,13 @@ export const reconcileOnboarding = async (
              LIMIT ${BATCH}`,
       )
     ).rows as Record<string, unknown>[];
+    // Every workspace's time zone in one read, for the days recorded
+    zones = await workspaceTimeZones(
+      db,
+      [...outstanding, ...unconfirmed].map((row) =>
+        String(row.organization_id),
+      ),
+    );
   } catch (err) {
     console.warn(
       `[partners] onboarding reconcile could not read partners (${describeError(err)})`,
@@ -249,7 +266,13 @@ export const reconcileOnboarding = async (
       onboarding_request_key: String(row.onboarding_request_key),
     };
     try {
-      const change = await adoptUnconfirmed(db, config, findByKey, partner);
+      const change = await adoptUnconfirmed(
+        db,
+        config,
+        findByKey,
+        partner,
+        zones.get(partner.organization_id) ?? null,
+      );
       if (change) {
         result.reconciled++;
         console.warn(
@@ -276,6 +299,7 @@ export const reconcileOnboarding = async (
       const applied = await applyStatus(
         db,
         organizationId,
+        zones.get(organizationId) ?? null,
         status,
         appUrl,
         row.partner_signed === true,

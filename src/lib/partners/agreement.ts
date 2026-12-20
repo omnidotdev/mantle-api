@@ -11,6 +11,7 @@
 import { sql } from "drizzle-orm";
 
 import { personLegalNameSql } from "lib/people/legalName";
+import { workspaceDay } from "lib/time/workspaceTimeZone";
 import { brandName } from "./emails";
 import { toCents } from "./store";
 
@@ -50,7 +51,11 @@ type Placeholder = (typeof AGREEMENT_PLACEHOLDERS)[number];
 
 export type Rule = { rate?: string | number | null; levels?: unknown } | null;
 
-/** A commission rule's first sale date, for SQL over `commission_rule r` */
+/**
+ * A commission rule's first sale date, for SQL over `commission_rule r`. The
+ * UTC fallback only covers rules made before rules were dated (see
+ * ruleEffectiveOnSql in ./store)
+ */
 const RULE_EFFECTIVE_ON = sql.raw(
   "coalesce(r.effective_on, (r.created_at at time zone 'UTC')::date)",
 );
@@ -64,20 +69,21 @@ export const RULE_IN_FORCE_ORDER = (day: ReturnType<typeof sql>) =>
 
 /**
  * SQL for the partner's own rule and the program's default (as `partner_rule`
- * and `program_rule`) in force for their next sale: today, or their start
- * when that is later. Needs `partner p` and `partner_program prog`
+ * and `program_rule`) in force for their next sale: on `today` (the
+ * workspace's day, YYYY-MM-DD), or their start when that is later. Needs
+ * `partner p` and `partner_program prog`
  */
-export const PARTNER_RULES_SQL = sql`
+export const partnerRulesSql = (today: string) => sql`
   (SELECT jsonb_build_object('rate', r.rate, 'levels', r.levels)
      FROM commission_rule r
     WHERE r.program_id = prog.id AND r.partner_id IS NULL
-    ORDER BY ${RULE_IN_FORCE_ORDER(sql`greatest(current_date, p.started_on)`)}
+    ORDER BY ${RULE_IN_FORCE_ORDER(sql`greatest(${today}::date, p.started_on)`)}
     LIMIT 1) AS program_rule,
   (SELECT CASE WHEN r.rate IS NOT NULL OR r.levels IS NOT NULL
             THEN jsonb_build_object('rate', r.rate, 'levels', r.levels) END
      FROM commission_rule r
     WHERE r.partner_id = p.id
-      AND ${RULE_EFFECTIVE_ON} <= greatest(current_date, p.started_on)
+      AND ${RULE_EFFECTIVE_ON} <= greatest(${today}::date, p.started_on)
     ORDER BY ${RULE_EFFECTIVE_ON} DESC
     LIMIT 1) AS partner_rule`;
 
@@ -284,6 +290,8 @@ export const loadAgreementSource = async (
   organizationId: string,
   partnerId: string,
 ): Promise<PartnerAgreementSource | null> => {
+  // Rules in force on the workspace's day, in its time zone
+  const today = await workspaceDay(db, organizationId);
   const [row] = (
     await db.execute(
       sql`SELECT p.started_on::text AS started_on, p.payout_method,
@@ -298,7 +306,7 @@ export const loadAgreementSource = async (
                  (SELECT rc.code FROM referral_code rc
                    WHERE rc.partner_id = p.id
                    ORDER BY rc.active DESC, rc.created_at LIMIT 1) AS code,
-                 ${PARTNER_RULES_SQL}
+                 ${partnerRulesSql(today)}
             FROM partner p
             JOIN partner_program prog ON prog.id = p.program_id
             LEFT JOIN person pe ON pe.id = p.person_id

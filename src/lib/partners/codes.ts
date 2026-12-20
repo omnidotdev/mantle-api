@@ -6,14 +6,14 @@
  * Etsy coupon is off, and orders that still used it are listed per code
  */
 
+import { localDay } from "lib/time/localDay";
+import { workspaceTimeZoneVia } from "lib/time/workspaceTimeZone";
+
 /** Runs one statement and returns its rows */
 export type CodeQuery = (
   text: string,
   values: unknown[],
 ) => Promise<readonly Record<string, unknown>[]>;
-
-/** Today as a UTC date (YYYY-MM-DD) */
-const today = () => new Date().toISOString().slice(0, 10);
 
 /**
  * Why a code cannot be given to this partner, or null when it can. A code
@@ -131,13 +131,17 @@ const PARTNER_NAME = `coalesce(
  * partner paused, removed or past their end date, and the owner has not
  * confirmed the coupon off), and its codes orders used after they stopped
  * earning, each by code, until the coupon is confirmed off (and again if
- * orders used it on or after that day). Never holds buyer data
+ * orders used it on or after that day). Days are the workspace's, in its time
+ * zone; `day` is its today when omitted. Never holds buyer data
  */
 export const codeAlerts = async (
   query: CodeQuery,
   organizationId: string,
-  day: string = today(),
+  day?: string,
 ): Promise<CodeAlerts> => {
+  const timeZone = await workspaceTimeZoneVia(query, organizationId);
+  const today = day ?? localDay(timeZone);
+
   const toCreate = await query(
     `SELECT rc.id, rc.code, p.id AS partner_id, ${PARTNER_NAME} AS partner_name
        FROM referral_code rc
@@ -172,7 +176,7 @@ export const codeAlerts = async (
           OR p.status IN ('paused', 'removed')
           OR (p.ended_on IS NOT NULL AND p.ended_on < $2::date))
       ORDER BY rc.code`,
-    [organizationId, day],
+    [organizationId, today],
   );
 
   // Listed until the coupon is confirmed off, and again if orders used it
@@ -191,9 +195,9 @@ export const codeAlerts = async (
       WHERE rc.organization_id = $1
         AND uses.orders > 0
         AND (rc.etsy_coupon_off_at IS NULL
-          OR uses.latest_on >= (rc.etsy_coupon_off_at AT TIME ZONE 'UTC')::date::text)
+          OR uses.latest_on >= (rc.etsy_coupon_off_at AT TIME ZONE $2::text)::date::text)
       ORDER BY uses.latest_on DESC, rc.code`,
-    [organizationId],
+    [organizationId, timeZone ?? "UTC"],
   );
 
   return {
