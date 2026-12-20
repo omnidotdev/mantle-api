@@ -35,6 +35,12 @@ export const organizationSettingsTable = pgTable(
     entityType: text("entity_type"),
     /** The company's privacy policy, which partner agreements point to */
     privacyUrl: text("privacy_url"),
+    /**
+     * The workspace's IANA time zone, e.g. America/Chicago. Every day it
+     * records (a signed day, a paid day, a partner's start) is a day in this
+     * zone; UTC when unset. Checked on write (lib/time/localDay)
+     */
+    timezone: text(),
     email: text(),
     phone: text(),
     website: text(),

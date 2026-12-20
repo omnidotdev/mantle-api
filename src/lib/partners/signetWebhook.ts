@@ -7,6 +7,7 @@ import {
   SIGNET_EVENTS_WEBHOOK_SECRET,
 } from "lib/config/env.config";
 import { dbPool } from "lib/db/db";
+import { workspaceDay } from "lib/time/workspaceTimeZone";
 import {
   recordCompleted,
   recordPartnerSigned,
@@ -39,12 +40,10 @@ interface SignetEvent {
 const nonEmptyString = (value: unknown): value is string =>
   typeof value === "string" && value.length > 0;
 
-/** The UTC day an event happened, or today when it carries no usable time */
-const eventDay = (time: unknown): string => {
+/** When an event happened, or now when it carries no usable time */
+const eventTime = (time: unknown): Date => {
   const parsed = typeof time === "string" ? new Date(time) : null;
-  return (parsed && !Number.isNaN(parsed.getTime()) ? parsed : new Date())
-    .toISOString()
-    .slice(0, 10);
+  return parsed && !Number.isNaN(parsed.getTime()) ? parsed : new Date();
 };
 
 interface SignetWebhookDeps {
@@ -64,6 +63,9 @@ interface SignetWebhookDeps {
  * `POST /webhooks/signet`: Signet's document events, delivered by Vortex as
  * HMAC-signed CloudEvents (envelope mode, `x-vortex-signature`, hex
  * HMAC-SHA256 of the raw body).
+ *
+ * Days are recorded in the workspace's time zone, on the day the event
+ * happened there.
  *
  * `signet.signature.completed` for a partner's onboarding document (matched
  * on the document and its workspace) records that the partner finished their
@@ -127,23 +129,36 @@ export const createSignetWebhook = ({
       }
 
       try {
-        const matched =
-          event.type === "signet.signature.completed"
-            ? await recordPartnerSigned(
-                db,
-                data.organizationId,
-                data.documentId,
-                eventDay(event.time),
-              )
-            : event.type === "signet.document.completed"
-              ? await recordCompleted(
+        let matched: boolean;
+        if (event.type === "signet.document.voided") {
+          matched = await recordVoided(
+            db,
+            data.organizationId,
+            data.documentId,
+          );
+        } else {
+          // The day it happened in the workspace's time zone
+          const day = await workspaceDay(
+            db,
+            data.organizationId,
+            eventTime(event.time),
+          );
+          matched =
+            event.type === "signet.signature.completed"
+              ? await recordPartnerSigned(
                   db,
                   data.organizationId,
                   data.documentId,
-                  eventDay(event.time),
-                  appUrl,
+                  day,
                 )
-              : await recordVoided(db, data.organizationId, data.documentId);
+              : await recordCompleted(
+                  db,
+                  data.organizationId,
+                  data.documentId,
+                  day,
+                  appUrl,
+                );
+        }
         if (matched)
           // biome-ignore lint/suspicious/noConsole: webhook observability
           console.log(

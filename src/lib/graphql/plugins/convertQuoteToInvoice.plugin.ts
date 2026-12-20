@@ -75,7 +75,8 @@ const ConvertQuoteToInvoicePlugin = makeExtendSchemaPlugin({
 			quoteId: UUID!
 			"""
 			The caller's IANA time zone (e.g. America/Chicago), for the invoice's
-			issue date and number. Defaults to UTC
+			issue date and number when the workspace has no time zone set.
+			Defaults to UTC
 			"""
 			timeZone: String
 		}
@@ -114,9 +115,8 @@ const ConvertQuoteToInvoicePlugin = makeExtendSchemaPlugin({
             const { GraphQLError } = await import("graphql");
             const { pgPool } = await import("lib/db/db");
             const { withTransaction } = await import("lib/db/transaction");
-            const { datePartsIn, nextDocumentNumber } = await import(
-              "lib/documents/documentNumber"
-            );
+            const { datePartsIn, documentTimeZone, nextDocumentNumber } =
+              await import("lib/documents/documentNumber");
             const { hasRoomFor, resolveLimits } = await import(
               "lib/entitlements"
             );
@@ -266,8 +266,12 @@ const ConvertQuoteToInvoicePlugin = makeExtendSchemaPlugin({
                 timeZone,
               });
 
-              // Issued on the caller's day, not the server's (UTC)
-              const today = datePartsIn(new Date(), timeZone);
+              // Issued on the workspace's day (else the caller's), not the
+              // server's (UTC)
+              const today = datePartsIn(
+                new Date(),
+                await documentTimeZone(query, organizationId, timeZone),
+              );
 
               const [created] = await query<{ id: string }>(
                 `INSERT INTO invoice

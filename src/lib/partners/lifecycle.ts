@@ -5,26 +5,44 @@
  * from the first day of the pause
  */
 
+import { isTimeZone, localDay } from "lib/time/localDay";
+
 /** Runs one statement, in whatever transaction the caller holds */
 export type LifecycleQuery = (
   text: string,
   values: unknown[],
-) => Promise<unknown>;
+) => Promise<{ rows: readonly Record<string, unknown>[] }>;
 
-/** Today as a UTC date (YYYY-MM-DD) */
-const today = () => new Date().toISOString().slice(0, 10);
+/** Today in the time zone of the partner's workspace (YYYY-MM-DD) */
+const partnerToday = async (
+  query: LifecycleQuery,
+  partnerId: string,
+): Promise<string> => {
+  const { rows } = await query(
+    `SELECT s.timezone FROM partner p
+       LEFT JOIN organization_settings s ON s.organization_id = p.organization_id
+      WHERE p.id = $1`,
+    [partnerId],
+  );
+  const timeZone = rows[0]?.timezone;
+
+  return localDay(isTimeZone(timeZone) ? timeZone : null);
+};
 
 /**
  * Bring a partner's dates in line with their status: a removed partner
  * without an end date ends today (their last day of sales, never before they
  * started), and `paused_on` is set while paused and cleared with the pause
- * reason otherwise. Changes nothing when the dates already agree
+ * reason otherwise. Changes nothing when the dates already agree. `day` is
+ * today in the workspace's time zone when omitted
  */
 export const applyPartnerLifecycle = async (
   query: LifecycleQuery,
   partnerId: string,
-  day: string = today(),
+  day?: string,
 ): Promise<void> => {
+  const today = day ?? (await partnerToday(query, partnerId));
+
   await query(
     `UPDATE partner SET
        paused_on = CASE WHEN status = 'paused' THEN coalesce(paused_on, $2::date) END,
@@ -39,6 +57,6 @@ export const applyPartnerLifecycle = async (
        AND ((status = 'paused') <> (paused_on IS NOT NULL)
          OR (status <> 'paused' AND pause_reason IS NOT NULL)
          OR (status = 'removed' AND ended_on IS NULL))`,
-    [partnerId, day],
+    [partnerId, today],
   );
 };

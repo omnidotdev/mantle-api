@@ -1,3 +1,5 @@
+import { workspaceTimeZoneVia } from "lib/time/workspaceTimeZone";
+
 import type { Query } from "lib/db/transaction";
 
 /** Default prefix per document type */
@@ -121,9 +123,23 @@ export interface NextDocumentNumberInput {
   documentType: string;
   companyId?: string | null;
   idStrategy?: string | null;
-  /** The caller's IANA time zone, for the date in the number */
+  /**
+   * The caller's IANA time zone, for the date in the number when the
+   * workspace has none set
+   */
   timeZone?: string | null;
 }
+
+/**
+ * The time zone a workspace's documents are dated in: its own when set, else
+ * the caller's (UTC when neither is given)
+ */
+export const documentTimeZone = async (
+  query: Query,
+  organizationId: string,
+  callerTimeZone?: string | null,
+): Promise<string | null> =>
+  (await workspaceTimeZoneVia(query, organizationId)) ?? callerTimeZone ?? null;
 
 /**
  * Advance a workspace's numbering sequence and return the next document
@@ -176,7 +192,10 @@ export const nextDocumentNumber = async (
     throw new Error("Failed to resolve document numbering config");
   }
 
-  const now = datePartsIn(new Date(), timeZone);
+  const now = datePartsIn(
+    new Date(),
+    await documentTimeZone(query, organizationId, timeZone),
+  );
   const datePart = buildDatePart(config.date_format, now);
 
   // A per-call override wins over the workspace config

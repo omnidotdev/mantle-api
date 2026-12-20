@@ -508,6 +508,33 @@ describe("partner payouts", () => {
       await expect(pay(partnerId)).rejects.toThrow("Nothing is owed to Jane Doe");
     });
 
+    test("is paid on the workspace's day when no date is given", async () => {
+      // UTC+14, so its day is not UTC's for 14 hours of every day
+      const timeZone = "Pacific/Kiritimati";
+      await ctx.pool.query(
+        "insert into organization_settings (organization_id, timezone) values ($1, $2)",
+        [ORG, timeZone],
+      );
+      const { partnerId } = await seedOwed();
+
+      await recordPayout(ctx.db, ORG, {
+        partnerId,
+        disclosureChecked: true,
+        recordedBy: owner.id,
+      });
+
+      const { rows } = await ctx.pool.query(
+        "select paid_on::text from payout",
+      );
+      expect(rows).toEqual([
+        {
+          paid_on: new Intl.DateTimeFormat("en-CA", { timeZone }).format(
+            new Date(),
+          ),
+        },
+      ]);
+    });
+
     test("an amount below the minimum carries over unless one is entered", async () => {
       const { programId, partnerId } = await seed({ rate: 0.1 });
       await importFiles(programId, [ETSY_CSV]);

@@ -39,6 +39,7 @@ import RecomputeInvoiceTotalsPlugin from "lib/graphql/plugins/recomputeInvoiceTo
 import RecordOverpaymentCreditPlugin from "lib/graphql/plugins/recordOverpaymentCredit.plugin";
 import ReleaseConvertedQuotePlugin from "lib/graphql/plugins/releaseConvertedQuote.plugin";
 import ValidatePaymentLinkPlugin from "lib/graphql/plugins/validatePaymentLink.plugin";
+import ValidateTimeZonePlugin from "lib/graphql/plugins/validateTimeZone.plugin";
 import VariantPrintFileTagsPlugin from "lib/graphql/plugins/variantPrintFiles.plugin";
 import WorkspaceModulesPlugin from "lib/graphql/plugins/workspaceModules.plugin";
 import WorkspacePlanPlugin from "lib/graphql/plugins/workspacePlan.plugin";
@@ -68,6 +69,7 @@ const graphilePreset: GraphileConfig.Preset = {
     PlanLimitsPlugin,
     PartnerLifecyclePlugin,
     ValidatePaymentLinkPlugin,
+    ValidateTimeZonePlugin,
     CustomFieldsPlugin,
     EmailConsentStampPlugin,
     EmailCampaignsPlugin,

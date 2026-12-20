@@ -11,6 +11,7 @@
 import { sql } from "drizzle-orm";
 
 import { hasRoomFor, resolveLimits } from "lib/entitlements";
+import { workspaceDay } from "lib/time/workspaceTimeZone";
 import { askedCode, ensurePartnerCode, programChannel } from "./channelCodes";
 import { PartnerLedgerError } from "./store";
 
@@ -447,10 +448,12 @@ export const approvePartnerApplication = async (
           "PLAN_LIMIT",
         );
 
+      // They start on the workspace's day, in its time zone
+      const startedOn = await workspaceDay(tx, organizationId);
       const [row] = (await rowsOf(
         tx,
-        sql`INSERT INTO partner (organization_id, program_id, person_id, status)
-            VALUES (${organizationId}, ${programId}, ${personId}, 'approved')
+        sql`INSERT INTO partner (organization_id, program_id, person_id, status, started_on)
+            VALUES (${organizationId}, ${programId}, ${personId}, 'approved', ${startedOn}::date)
             RETURNING id, organization_id, program_id, person_id, company_id,
                       status, started_on::text AS started_on, ended_on::text AS ended_on`,
       )) as unknown as PartnerRow[];

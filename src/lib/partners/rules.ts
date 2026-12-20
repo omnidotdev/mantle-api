@@ -20,7 +20,6 @@ import {
   rateText,
   reratePartner,
   ruleEffectiveOnSql,
-  today,
   withPartnersLock,
 } from "./store";
 
@@ -178,7 +177,8 @@ export const setCommissionRule = (
       .from(commissionRuleTable)
       .where(scopeOf(input.programId, partnerId))
       .limit(1);
-    const day = today();
+    // The workspace's day, in its time zone
+    const day = context.today;
     const effectiveOn = input.effectiveOn
       ? parseDay(input.effectiveOn)
       : existing
@@ -272,7 +272,11 @@ export const cancelCommissionRuleChange = (
 
   return withPartnersLock(db, input.organizationId, async (tx) => {
     // Refuses a program outside the workspace
-    await loadProgramContext(tx, input.organizationId, input.programId);
+    const context = await loadProgramContext(
+      tx,
+      input.organizationId,
+      input.programId,
+    );
 
     const cancelled = await tx
       .delete(commissionRuleTable)
@@ -280,7 +284,7 @@ export const cancelCommissionRuleChange = (
         and(
           eq(commissionRuleTable.organizationId, input.organizationId),
           scopeOf(input.programId, partnerId),
-          gt(ruleEffectiveOnSql, today()),
+          gt(ruleEffectiveOnSql, context.today),
         ),
       )
       .returning({ id: commissionRuleTable.id });

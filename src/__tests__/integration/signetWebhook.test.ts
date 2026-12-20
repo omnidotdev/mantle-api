@@ -180,6 +180,36 @@ describe("POST /webhooks/signet", () => {
     expect(await partnerRow()).toEqual(signed);
   });
 
+  test("records the days in the workspace's time zone", async () => {
+    await ctx.pool.query(
+      "insert into organization_settings (organization_id, timezone) values ($1, 'America/Chicago')",
+      [ORG],
+    );
+
+    // 9:28pm Central on Dec 19, already Dec 20 in UTC
+    const evening = "2026-12-20T03:28:00.000Z";
+    await post(signature({}, evening));
+    await post(event("signet.document.completed", completed().data, evening));
+
+    expect(await partnerSignedOn()).toBe("2026-12-19");
+    expect(await partnerRow()).toMatchObject({
+      agreement_signed_on: "2026-12-19",
+      tax_form_received_on: "2026-12-19",
+    });
+  });
+
+  test("records UTC days for a workspace without a time zone", async () => {
+    await post(
+      event(
+        "signet.document.completed",
+        completed().data,
+        "2026-12-20T03:28:00.000Z",
+      ),
+    );
+
+    expect((await partnerRow())?.agreement_signed_on).toBe("2026-12-20");
+  });
+
   test("the partner's signature waits for the countersignature, then completion records it", async () => {
     expect((await post(signature())).status).toBe(200);
     expect(await partnerSignedOn()).toBe("2026-12-12");

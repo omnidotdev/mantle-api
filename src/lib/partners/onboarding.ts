@@ -21,6 +21,7 @@ import {
   sendSignetTemplate,
   signetConfig,
 } from "lib/signet/client";
+import { workspaceDay } from "lib/time/workspaceTimeZone";
 import {
   agreementBlanks,
   fillPartnerAgreement,
@@ -66,9 +67,6 @@ const SIGNATURE_BLANK = /^[^\n:]+:\s*_{3,}\s+Date:\s*_{3,}[ \t]*$/gim;
  */
 const SIGNATURE_BLOCK =
   /^(?:Signature:[ \t]*)?_{3,}[ \t]+Date:[ \t]*_{3,}[ \t]*\\?[ \t]*(?:\n(?![ \t]*\n)[^\n]*)*/gm;
-
-/** Today as a UTC date (YYYY-MM-DD) */
-const today = () => new Date().toISOString().slice(0, 10);
 
 /** The longest version label kept from an agreement */
 const MAX_VERSION_LABEL = 100;
@@ -364,9 +362,11 @@ export const sendPartnerOnboarding = async (
   // Claim the send, so two clicks never send two requests. A new send gets
   // a new idempotency key and records the agreement it sends; a send never
   // confirmed keeps both, and the claim answers with what it holds
+  // Sent on the workspace's day, in its time zone
+  const today = await workspaceDay(db, organizationId);
   const claimed = await db.execute(
     sql`UPDATE partner AS p
-           SET onboarding_sent_on = ${today()}::date,
+           SET onboarding_sent_on = ${today}::date,
                onboarding_document_id = NULL,
                onboarding_request_key = coalesce(p.onboarding_request_key,
                  ${`partner-onboarding:${partnerId}:${randomUUID()}`}),
