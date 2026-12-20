@@ -88,6 +88,13 @@ const errorCode = (result: ExecutionResult<unknown>) =>
   (result.errors?.[0] as { extensions?: { code?: string } } | undefined)
     ?.extensions?.code;
 
+
+/** The agreement as the partner got it: Signet prints the title over the text */
+const sentAgreement = (cover: unknown): string => {
+  const { title, text } = cover as { title: string; text: string };
+  return `# ${title}\n\n${text}`;
+};
+
 describe("sendPartnerOnboarding", () => {
   const ctx = setupTestContext();
   const asOwner = () => ctx.graphqlAs(owner, [ORG]);
@@ -185,7 +192,7 @@ describe("sendPartnerOnboarding", () => {
     expect(body.name).toBe("MatterForge partner onboarding");
     expect(body.verification).toBe("email_otp");
     expect(body.draft).toBeFalsy();
-    expect(body.cover.title).toBe("MatterForge partner agreement");
+    expect(body.cover.title).toBe("MatterForge Partner Agreement");
     // The partner's details are filled in, and Signet adds its own signature
     // and date lines in place of the blank ones
     expect(body.cover.text).toContain("**Jane Doe**, starting **October 1, 2026**");
@@ -193,7 +200,8 @@ describe("sendPartnerOnboarding", () => {
     expect(body.cover.text).toContain("Paid by **PayPal**");
     expect(body.cover.text).not.toContain("[");
     expect(body.cover.text).not.toContain("____");
-    expect(body.cover.text).toContain("# MatterForge Partner Agreement");
+    // the heading is the title, printed once
+    expect(body.cover.text).not.toContain("# MatterForge Partner Agreement");
 
     expect(await partnerRow()).toMatchObject({
       onboarding_document_id: "doc-0001",
@@ -492,7 +500,7 @@ describe("sendPartnerOnboarding", () => {
     expect((await asOwner().execute(SEND, { input: { partnerId } })).errors)
       .toBeUndefined();
 
-    const sentText = (calls[0]!.body.cover as { text: string }).text;
+    const sentText = sentAgreement(calls[0]!.body.cover);
     const row = await snapshotRow();
     expect(row.agreement_text).toBe(sentText);
     expect(row.agreement_sha256).toBe(
@@ -566,9 +574,7 @@ describe("sendPartnerOnboarding", () => {
     expect(pending.onboarding_request_key).toMatch(
       new RegExp(`^partner-onboarding:${partnerId}:`),
     );
-    expect(pending.agreement_text).toBe(
-      (calls[0]!.body.cover as { text: string }).text,
-    );
+    expect(pending.agreement_text).toBe(sentAgreement(calls[0]!.body.cover));
     expect(await partnerRow()).toMatchObject({
       onboarding_document_id: null,
       onboarding_sent_on: null,

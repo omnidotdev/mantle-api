@@ -1,7 +1,11 @@
 import { describe, expect, test } from "bun:test";
 
 import { agreementBlanks, fillPartnerAgreement } from "lib/partners/agreement";
-import { countersignLabel, coverText } from "lib/partners/onboarding";
+import {
+  countersignLabel,
+  coverDocument,
+  coverText,
+} from "lib/partners/onboarding";
 import { onboardingSignUrl } from "lib/signet/links";
 
 /** The agreement Signet gets as the onboarding request's cover document */
@@ -122,5 +126,28 @@ describe("partner onboarding countersignature", () => {
       }),
     ).toBeNull();
     expect(onboardingSignUrl(undefined, waiting)).toBeNull();
+  });
+});
+
+describe("coverDocument", () => {
+  test("lifts the agreement's heading into the title, so it shows once", () => {
+    const cover = coverDocument(
+      "# MatterForge Partner Agreement\n\nThis agreement is between us.\n",
+      "MatterForge",
+    );
+    expect(cover.title).toBe("MatterForge Partner Agreement");
+    expect(cover.text).toBe("This agreement is between us.\n");
+  });
+
+  test("titles an agreement with no heading in title case", () => {
+    const cover = coverDocument("Paid monthly.\n", "MatterForge");
+    expect(cover.title).toBe("MatterForge Partner Agreement");
+    expect(cover.text).toBe("Paid monthly.\n");
+  });
+
+  test("leaves a later heading in the text", () => {
+    const cover = coverDocument("Intro.\n\n# Terms\n\nPaid.\n", "Acme");
+    expect(cover.title).toBe("Acme Partner Agreement");
+    expect(cover.text).toBe("Intro.\n\n# Terms\n\nPaid.\n");
   });
 });
