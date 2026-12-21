@@ -33,6 +33,7 @@ export * from "./productExternalLink.table";
 export * from "./productVariant.table";
 export * from "./quote.table";
 export * from "./quoteLineItem.table";
+export * from "./referral.table";
 export * from "./referralCode.table";
 export * from "./savedView.table";
 export * from "./supplier.table";

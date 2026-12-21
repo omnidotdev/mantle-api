@@ -44,6 +44,17 @@ export const partnerProgramTable = pgTable(
     buyerDiscountPercent: integer("buyer_discount_percent")
       .notNull()
       .default(10),
+    /**
+     * Months a referred customer's payments keep earning, counted from the
+     * day of their first paid invoice; null when only that first invoice
+     * earns (subscription referrals, lib/partners/omniReferrals)
+     */
+    recurringMonths: integer("recurring_months"),
+    /**
+     * The site partners link to with `?ref=<code>`, e.g. https://omni.dev;
+     * set, each partner's page builds their links to it
+     */
+    linkSite: text("link_site"),
     /** Partner agreement (markdown) */
     terms: text(),
     /**
@@ -98,6 +109,14 @@ export const partnerProgramTable = pgTable(
       sql`${table.currency} ~ '^[A-Z]{3}$'`,
     ),
     check("partner_program_hold_days_check", sql`${table.holdDays} >= 0`),
+    check(
+      "partner_program_recurring_months_check",
+      sql`${table.recurringMonths} is null or ${table.recurringMonths} between 1 and 120`,
+    ),
+    check(
+      "partner_program_link_site_check",
+      sql`${table.linkSite} is null or ${table.linkSite} ~ '^https://[a-z0-9.-]+[a-z0-9]$'`,
+    ),
     check(
       "partner_program_terms_version_check",
       sql`${table.termsVersion} >= 1`,

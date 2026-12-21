@@ -461,6 +461,10 @@ describe("partners", () => {
       "insert into commission_rule (organization_id, program_id, partner_id, rate) values ($1, $2, $3, 0.2)",
       [ORG, programId, partnerId],
     );
+    await ctx.pool.query(
+      "insert into referral (organization_id, user_id, partner_id, referral_code_id, code, referred_at) values ($1, 'user-referred', $2, $3, 'audrey', now())",
+      [ORG, partnerId, codeId],
+    );
     await seedPartner(OTHER_ORG);
 
     const counts = await deleteOrganizationData(ORG, ctx.db);
@@ -469,6 +473,7 @@ describe("partners", () => {
       conversions: 1,
       payouts: 1,
       referralCodes: 1,
+      referrals: 1,
       commissionRules: 2,
       partners: 1,
       partnerPrograms: 1,
@@ -482,6 +487,7 @@ describe("partners", () => {
       "commission_rule",
       "partner",
       "referral_code",
+      "referral",
       "person",
     ]) {
       const { rowCount } = await ctx.pool.query(

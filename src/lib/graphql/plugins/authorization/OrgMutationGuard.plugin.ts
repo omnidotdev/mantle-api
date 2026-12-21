@@ -41,6 +41,7 @@ export const TABLE_OWNERSHIP: Record<string, Ownership> = {
   product: { kind: "org" },
   product_variant: { kind: "org" },
   quote: { kind: "org" },
+  referral: { kind: "org" },
   referral_code: { kind: "org" },
   saved_view: { kind: "org" },
   supplier: { kind: "org" },

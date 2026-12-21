@@ -54,7 +54,9 @@ import { jsonPgSmartTags } from "postgraphile/utils";
  * (`referral_code.late_uses`, kept by the import). Conversions, commissions
  * and payouts (the money ledger) are read-only (`-insert -update -delete`): the partner
  * ledger (lib/partners/store) is their only writer, through the Partners
- * mutations
+ * mutations. Referrals (customers who signed up through a partner's link) are
+ * read-only too, written by the referral webhook only, and the hash of the
+ * customer's email kept to block self-referral is hidden (`-*`)
  *
  * Person activities (where a contact came from, e.g. a Keystone site form)
  * are read-only (`-insert -update -delete`): Mantle's event webhooks are their
@@ -143,6 +145,7 @@ const WORKSPACE_TABLES = [
   "product",
   "product_variant",
   "quote",
+  "referral",
   "referral_code",
   "saved_view",
   "supplier",
@@ -165,6 +168,8 @@ const HideInternalDataPlugin = jsonPgSmartTags(
         // Changed only through setCommissionRule, which keeps each rule's history
         commission_rule: { tags: READ_ONLY },
         payout: { tags: READ_ONLY },
+        // Written only by the referral webhook (lib/partners/omniReferrals)
+        referral: { tags: READ_ONLY },
         partner_application: { tags: APPLICATION_HISTORY },
         partner_product_pick: { tags: PICK_RULES },
         person_activity: { tags: READ_ONLY },
@@ -215,6 +220,7 @@ const HideInternalDataPlugin = jsonPgSmartTags(
         "referral_code.partner_id": { tags: CREATE_ONLY },
         "referral_code.code": { tags: CREATE_ONLY },
         "referral_code.late_uses": { tags: SERVER_ONLY },
+        "referral.email_sha256": { tags: HIDDEN },
         "commission_rule.program_id": { tags: CREATE_ONLY },
         "commission_rule.partner_id": { tags: CREATE_ONLY },
         ...Object.fromEntries(

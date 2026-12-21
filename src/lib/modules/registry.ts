@@ -60,6 +60,7 @@ export const MODULES = [
       "partner_application",
       "partner_product_pick",
       "referral_code",
+      "referral",
       "conversion",
       "commission",
       "payout",
