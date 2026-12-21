@@ -1,0 +1,391 @@
+/**
+ * Subscription referrals for Omni's own partner program: a customer who signs
+ * up through a partner's `?ref=<code>` link is recorded as their referral,
+ * and each of the customer's paid invoices inside the program's recurring
+ * window becomes a conversion the partner ledger (./store) commissions at the
+ * partner's rate, held for the program's hold days. Refunds undo it the way
+ * Etsy refunds do: a full refund excludes the conversion and reverses its
+ * commission (a paid one too, netted from the next payout), a partial one
+ * holds it for review. Amounts arrive in the currency's minor units.
+ *
+ * Fed by POST /webhooks/omni-partners (./omniPartnersWebhook). Every write is
+ * idempotent: one referral per user, one conversion per invoice
+ */
+
+import { and, eq, sql } from "drizzle-orm";
+
+import {
+  conversionTable,
+  partnerProgramTable,
+  partnerTable,
+  personTable,
+  referralCodeTable,
+  referralTable,
+} from "lib/db/schema";
+import { localDay } from "lib/time/localDay";
+import { workspaceDay } from "lib/time/workspaceTimeZone";
+import { hashEmail, minorToCents, paidWithinWindow } from "./recurring";
+import {
+  fromCents,
+  loadProgramContext,
+  now,
+  reratePartner,
+  reverseCommission,
+  withPartnersLock,
+} from "./store";
+
+import type { ChannelDb } from "lib/channels/store";
+import type {
+  ConversionFacts,
+  REFERRAL_UNCREDITED_REASONS,
+} from "lib/db/schema";
+import type { CommissionEvent } from "./store";
+
+type UncreditedReason = (typeof REFERRAL_UNCREDITED_REASONS)[number];
+
+/** Conversions of subscription invoices live on their own channel */
+const CHANNEL = "omni";
+
+export interface ReferralInput {
+  userId: string;
+  /** Lowercased, as the link carried it */
+  code: string;
+  /** Hex SHA-256 of the user's lowercased, trimmed email, null when unknown */
+  emailSha256: string | null;
+  /** ISO time */
+  referredAt: string;
+}
+
+/**
+ * Record a sign-up through a partner's link. A code no partner in the
+ * workspace holds is skipped and nothing is kept. A known code is recorded
+ * with its partner, earning nothing (with the reason) when the user's email
+ * is one of the partner's own, the code is switched off, the partner is
+ * paused, or they were not an approved partner on the day (not approved
+ * yet, removed, or outside their dates). The first referral of a user stands
+ */
+export const recordReferral = async (
+  db: ChannelDb,
+  organizationId: string,
+  input: ReferralInput,
+): Promise<UncreditedReason | "credited" | "unknown_code" | "duplicate"> => {
+  const [match] = await db
+    .select({
+      referralCodeId: referralCodeTable.id,
+      active: referralCodeTable.active,
+      partnerId: partnerTable.id,
+      status: partnerTable.status,
+      startedOn: partnerTable.startedOn,
+      endedOn: partnerTable.endedOn,
+      emails: personTable.emails,
+    })
+    .from(referralCodeTable)
+    .innerJoin(partnerTable, eq(partnerTable.id, referralCodeTable.partnerId))
+    .leftJoin(personTable, eq(personTable.id, partnerTable.personId))
+    .where(
+      and(
+        eq(referralCodeTable.organizationId, organizationId),
+        eq(referralCodeTable.code, input.code.toUpperCase()),
+      ),
+    );
+
+  if (!match) return "unknown_code";
+
+  const day = await workspaceDay(
+    db,
+    organizationId,
+    new Date(input.referredAt),
+  );
+  const ownEmail =
+    input.emailSha256 !== null &&
+    (match.emails ?? []).some(
+      (email) => hashEmail(email) === input.emailSha256,
+    );
+
+  let reason: UncreditedReason | null = null;
+  if (ownEmail) reason = "self_referral";
+  else if (!match.active) reason = "code_inactive";
+  else if (match.status === "paused") reason = "partner_paused";
+  else if (
+    match.status !== "approved" ||
+    day < match.startedOn ||
+    (match.endedOn !== null && day > match.endedOn)
+  )
+    reason = "partner_inactive";
+
+  const inserted = await db
+    .insert(referralTable)
+    .values({
+      organizationId,
+      userId: input.userId,
+      partnerId: match.partnerId,
+      referralCodeId: match.referralCodeId,
+      code: input.code,
+      emailSha256: input.emailSha256,
+      referredAt: input.referredAt,
+      uncreditedReason: reason,
+    })
+    .onConflictDoNothing({
+      target: [referralTable.organizationId, referralTable.userId],
+    })
+    .returning({ id: referralTable.id });
+
+  if (!inserted.length) return "duplicate";
+
+  return reason ?? "credited";
+};
+
+export interface InvoicePaidInput {
+  invoiceId: string;
+  /** The paying workspace's owner, matched against referred users */
+  ownerUserId: string;
+  /** Subscription-only amount in the currency's minor units */
+  commissionableAmount: number;
+  /** Uppercase ISO 4217 */
+  currency: string;
+  /** ISO time */
+  paidAt: string;
+}
+
+type PaidOutcome =
+  | "not_referred"
+  | "nothing_to_credit"
+  | "uncredited"
+  | "outside_window"
+  | "partner_inactive"
+  | "duplicate"
+  | "credited"
+  | "review";
+
+/**
+ * Credit a referred customer's paid invoice. The first invoice with a
+ * commissionable amount starts the program's recurring window (Mantle keeps
+ * the earliest it sees); every invoice inside it becomes a conversion on the
+ * invoice's day in the workspace's time zone, and the ledger re-rates the
+ * partner, which creates its pending commission. An invoice in another
+ * currency, or paid while the partner is paused, waits for review; one after
+ * the partner ended earns nothing. Delivered again, nothing changes
+ */
+export const recordInvoicePaid = async (
+  db: ChannelDb,
+  organizationId: string,
+  input: InvoicePaidInput,
+): Promise<{ outcome: PaidOutcome; events: CommissionEvent[] }> => {
+  const none = (outcome: PaidOutcome) => ({ outcome, events: [] });
+
+  if (input.commissionableAmount <= 0) return none("nothing_to_credit");
+
+  return withPartnersLock(db, organizationId, async (tx) => {
+    const paidAt = sql`${input.paidAt}::timestamptz`;
+    const [referral] = await tx
+      .update(referralTable)
+      .set({
+        firstPaidAt: sql`least(coalesce(${referralTable.firstPaidAt}, ${paidAt}), ${paidAt})`,
+        updatedAt: now(),
+      })
+      .where(
+        and(
+          eq(referralTable.organizationId, organizationId),
+          eq(referralTable.userId, input.ownerUserId),
+        ),
+      )
+      .returning({
+        partnerId: referralTable.partnerId,
+        referralCodeId: referralTable.referralCodeId,
+        code: referralTable.code,
+        uncreditedReason: referralTable.uncreditedReason,
+        firstPaidAt: sql<string>`to_json(${referralTable.firstPaidAt}) #>> '{}'`,
+      });
+
+    if (!referral) return none("not_referred");
+    if (!referral.partnerId || referral.uncreditedReason)
+      return none("uncredited");
+
+    const [existing] = await tx
+      .select({ id: conversionTable.id })
+      .from(conversionTable)
+      .where(
+        and(
+          eq(conversionTable.organizationId, organizationId),
+          eq(conversionTable.channel, CHANNEL),
+          eq(conversionTable.externalOrderId, input.invoiceId),
+        ),
+      );
+    if (existing) return none("duplicate");
+
+    const [partner] = await tx
+      .select({
+        programId: partnerTable.programId,
+        status: partnerTable.status,
+        endedOn: partnerTable.endedOn,
+        pausedOn: partnerTable.pausedOn,
+        recurringMonths: partnerProgramTable.recurringMonths,
+      })
+      .from(partnerTable)
+      .innerJoin(
+        partnerProgramTable,
+        eq(partnerProgramTable.id, partnerTable.programId),
+      )
+      .where(eq(partnerTable.id, referral.partnerId));
+    if (!partner) return none("uncredited");
+
+    if (
+      !paidWithinWindow(
+        referral.firstPaidAt,
+        input.paidAt,
+        partner.recurringMonths,
+      )
+    )
+      return none("outside_window");
+
+    const context = await loadProgramContext(
+      tx,
+      organizationId,
+      partner.programId,
+    );
+    const day = localDay(context.program.timeZone, new Date(input.paidAt));
+
+    if (
+      partner.status === "applied" ||
+      (partner.endedOn !== null && day > partner.endedOn)
+    )
+      return none("partner_inactive");
+
+    const currency = input.currency.toUpperCase();
+    const reviewReason =
+      currency !== context.program.currency
+        ? ("currency" as const)
+        : partner.pausedOn !== null && day >= partner.pausedOn
+          ? ("partner_paused" as const)
+          : null;
+    const baseCents = minorToCents(input.commissionableAmount, currency);
+    const amount = baseCents / 100;
+
+    await tx
+      .insert(conversionTable)
+      .values({
+        organizationId,
+        programId: partner.programId,
+        partnerId: referral.partnerId,
+        referralCodeId: referral.referralCodeId,
+        code: referral.code,
+        channel: CHANNEL,
+        source: "event",
+        attribution: "link",
+        externalOrderId: input.invoiceId,
+        occurredOn: day,
+        baseAmount: fromCents(baseCents),
+        currency,
+        state: reviewReason ? "review" : "counted",
+        reviewReason,
+        facts: {
+          orderValue: amount,
+          discount: 0,
+          orderTotal: amount,
+          adjustedTotal: null,
+        },
+      })
+      .onConflictDoNothing();
+
+    return {
+      outcome: reviewReason ? "review" : "credited",
+      events: await reratePartner(tx, context, referral.partnerId),
+    };
+  });
+};
+
+export interface InvoiceRefundedInput {
+  invoiceId: string;
+  /** Cumulative refunded amount on the charge, in minor units */
+  amountRefunded: number;
+  /** What the charge was for, in minor units */
+  amountCharged: number;
+  currency: string;
+  fullyRefunded: boolean;
+}
+
+type RefundOutcome = "not_credited" | "unchanged" | "excluded" | "review";
+
+/**
+ * Undo a refunded invoice's credit. A full refund excludes the conversion and
+ * reverses its commission, a paid one too (it nets against the partner's next
+ * payout). A partial refund holds the conversion for review (reason
+ * `refunded`) and reverses a pending or approved commission; a paid one is
+ * left for the human, as with Etsy. Either clears a human's earlier decision.
+ * The same refund delivered again changes nothing, and a conversion a human
+ * excluded stays excluded
+ */
+export const recordInvoiceRefunded = (
+  db: ChannelDb,
+  organizationId: string,
+  input: InvoiceRefundedInput,
+): Promise<{ outcome: RefundOutcome; events: CommissionEvent[] }> =>
+  withPartnersLock(db, organizationId, async (tx) => {
+    const [conversion] = await tx
+      .select()
+      .from(conversionTable)
+      .where(
+        and(
+          eq(conversionTable.organizationId, organizationId),
+          eq(conversionTable.channel, CHANNEL),
+          eq(conversionTable.externalOrderId, input.invoiceId),
+        ),
+      );
+
+    if (!conversion) return { outcome: "not_credited", events: [] };
+
+    const refundedCents = minorToCents(input.amountRefunded, input.currency);
+    const previousCents = Math.round((conversion.facts.refunded ?? 0) * 100);
+    const facts: ConversionFacts = {
+      ...conversion.facts,
+      refunded: refundedCents / 100,
+      charged: minorToCents(input.amountCharged, input.currency) / 100,
+    };
+    const newRefund = input.fullyRefunded
+      ? conversion.state !== "excluded"
+      : refundedCents > previousCents && conversion.state !== "excluded";
+
+    if (!newRefund) {
+      if (refundedCents > previousCents)
+        await tx
+          .update(conversionTable)
+          .set({ facts, updatedAt: now() })
+          .where(eq(conversionTable.id, conversion.id));
+      return { outcome: "unchanged", events: [] };
+    }
+
+    const state = input.fullyRefunded ? "excluded" : "review";
+    await tx
+      .update(conversionTable)
+      .set({
+        state,
+        reviewReason: "refunded",
+        facts,
+        decidedBy: null,
+        decidedAt: null,
+        updatedAt: now(),
+      })
+      .where(eq(conversionTable.id, conversion.id));
+
+    const reversed = await reverseCommission(
+      tx,
+      conversion.id,
+      "refund",
+      input.fullyRefunded
+        ? ["pending", "approved", "paid"]
+        : ["pending", "approved"],
+    );
+    const context = await loadProgramContext(
+      tx,
+      organizationId,
+      conversion.programId,
+    );
+
+    return {
+      outcome: state,
+      events: [
+        ...reversed,
+        ...(await reratePartner(tx, context, conversion.partnerId)),
+      ],
+    };
+  });

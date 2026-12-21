@@ -1,0 +1,450 @@
+import { beforeEach, describe, expect, test } from "bun:test";
+import { createHmac } from "node:crypto";
+
+import { createOmniPartnersWebhook } from "lib/partners/omniPartnersWebhook";
+import { hashEmail } from "lib/partners/recurring";
+import { setupTestContext } from "test/setup/testContext";
+
+/**
+ * Omni's own partner program: customers who sign up through a partner's link
+ * (gatekeeper.user.referred) earn the partner a commission on each paid
+ * invoice (aether.invoice.paid) inside the program's recurring window, and
+ * refunds (aether.invoice.refunded) undo it
+ */
+
+const SECRET = "test-omni-partners-secret";
+const ORG = "org-omni-partners";
+const OTHER_ORG = "org-omni-partners-other";
+const USER = "gatekeeper-user-referred";
+
+const sign = (body: string) =>
+  createHmac("sha256", SECRET).update(body).digest("hex");
+
+// The CloudEvents envelope Vortex delivers (payloadMode "envelope")
+const event = (type: string, source: string, data: Record<string, unknown>) => ({
+  specversion: "1.0",
+  type,
+  source,
+  id: crypto.randomUUID(),
+  time: "2026-12-21T12:00:00.000Z",
+  data,
+});
+
+const referred = (data: Record<string, unknown> = {}) =>
+  event("gatekeeper.user.referred", "omni.gatekeeper", {
+    userId: USER,
+    code: "jane",
+    emailSha256: hashEmail("customer@example.com"),
+    referredAt: "2026-02-01T09:00:00.000Z",
+    ...data,
+  });
+
+const paid = (data: Record<string, unknown> = {}) =>
+  event("aether.invoice.paid", "omni.aether", {
+    invoiceId: "in_1",
+    billingAccountId: "ba_1",
+    entityType: "organization",
+    entityId: "org-customer",
+    ownerUserId: USER,
+    appIds: ["fractal"],
+    commissionableAmount: 2900,
+    currency: "USD",
+    paidAt: "2026-02-03T15:00:00.000Z",
+    ...data,
+  });
+
+const refunded = (data: Record<string, unknown> = {}) =>
+  event("aether.invoice.refunded", "omni.aether", {
+    invoiceId: "in_1",
+    chargeId: "ch_1",
+    amountRefunded: 3190,
+    amountCharged: 3190,
+    currency: "USD",
+    fullyRefunded: true,
+    refundedAt: "2026-02-10T10:00:00.000Z",
+    ...data,
+  });
+
+describe("POST /webhooks/omni-partners", () => {
+  const ctx = setupTestContext();
+  let programId: string;
+  let partnerId: string;
+  let codeId: string;
+
+  const one = async (text: string, values: unknown[]) =>
+    (await ctx.pool.query<{ id: string }>(text, values)).rows[0]!.id;
+
+  const seedProgram = async (org: string, recurringMonths: number | null) => {
+    const program = await one(
+      "insert into partner_program (organization_id, name, recurring_months, link_site) values ($1, 'Omni creators', $2, 'https://omni.dev') returning id",
+      [org, recurringMonths],
+    );
+    const person = await one(
+      "insert into person (organization_id, first_name, emails) values ($1, 'Jane', $2) returning id",
+      [org, ["Jane@Example.com", "jane.alt@example.com"]],
+    );
+    const partner = await one(
+      "insert into partner (organization_id, program_id, person_id, started_on) values ($1, $2, $3, '2026-01-01') returning id",
+      [org, program, person],
+    );
+    const code = await one(
+      "insert into referral_code (organization_id, partner_id, code) values ($1, $2, 'JANE') returning id",
+      [org, partner],
+    );
+    await ctx.pool.query(
+      "insert into commission_rule (organization_id, program_id, rate, effective_on) values ($1, $2, 0.2, '2026-01-01')",
+      [org, program],
+    );
+    return { program, partner, code };
+  };
+
+  beforeEach(async () => {
+    const seeded = await seedProgram(ORG, 12);
+    programId = seeded.program;
+    partnerId = seeded.partner;
+    codeId = seeded.code;
+  });
+
+  const post = (
+    body: unknown,
+    {
+      signature,
+      secret = SECRET,
+      organizationId = ORG,
+    }: {
+      signature?: string | null;
+      secret?: string;
+      organizationId?: string;
+    } = {},
+  ) => {
+    const raw = JSON.stringify(body);
+    return createOmniPartnersWebhook({
+      // biome-ignore lint/suspicious/noExplicitAny: test database client stands in for the pool
+      db: ctx.db as any,
+      webhookSecret: secret,
+      organizationId,
+    }).handle(
+      new Request("http://localhost/webhooks/omni-partners", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          ...(signature === null
+            ? {}
+            : { "x-vortex-signature": signature ?? sign(raw) }),
+        },
+        body: raw,
+      }),
+    );
+  };
+
+  const referrals = async () =>
+    (
+      await ctx.pool.query(
+        `select organization_id, user_id, partner_id, referral_code_id, code,
+                email_sha256, referred_at, first_paid_at, uncredited_reason
+           from referral order by created_at`,
+      )
+    ).rows;
+
+  const conversions = async () =>
+    (
+      await ctx.pool.query(
+        `select v.organization_id, v.program_id, v.partner_id, v.referral_code_id,
+                v.code, v.channel, v.source, v.attribution, v.external_order_id,
+                v.occurred_on::text, v.base_amount::text, v.currency, v.state,
+                v.review_reason
+           from conversion v order by v.occurred_on, v.external_order_id`,
+      )
+    ).rows;
+
+  const commissions = async () =>
+    (
+      await ctx.pool.query(
+        `select c.amount::text, c.rate::text, c.status, c.hold_until::text,
+                c.reversal_reason, v.external_order_id
+           from commission c join conversion v on v.id = c.conversion_id
+          order by v.external_order_id, c.created_at`,
+      )
+    ).rows;
+
+  test("fails closed without a secret or a workspace, and refuses a bad signature", async () => {
+    expect((await post(referred(), { secret: "" })).status).toBe(503);
+    expect((await post(referred(), { organizationId: "" })).status).toBe(503);
+    expect((await post(referred(), { signature: null })).status).toBe(401);
+    expect((await post(referred(), { signature: "00ff" })).status).toBe(401);
+    expect(await referrals()).toEqual([]);
+  });
+
+  describe("gatekeeper.user.referred", () => {
+    test("records the referral against the partner whose code it is, once", async () => {
+      expect((await post(referred())).status).toBe(200);
+      // Redelivered, and a later code for the same user: the first stands
+      expect((await post(referred())).status).toBe(200);
+      expect((await post(referred({ code: "other" }))).status).toBe(200);
+
+      const rows = await referrals();
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({
+        organization_id: ORG,
+        user_id: USER,
+        partner_id: partnerId,
+        referral_code_id: codeId,
+        code: "jane",
+        email_sha256: hashEmail("customer@example.com"),
+        first_paid_at: null,
+        uncredited_reason: null,
+      });
+      expect(new Date(rows[0].referred_at).toISOString()).toBe(
+        "2026-02-01T09:00:00.000Z",
+      );
+    });
+
+    test("a code no partner holds is skipped, and nothing is kept", async () => {
+      expect((await post(referred({ code: "nobody" }))).status).toBe(200);
+      // Malformed codes and ids are acked without effect
+      expect((await post(referred({ code: "UP CASE!" }))).status).toBe(200);
+      expect((await post(referred({ userId: "" }))).status).toBe(200);
+      expect(await referrals()).toEqual([]);
+    });
+
+    test("a code in another workspace is not this program's", async () => {
+      await seedProgram(OTHER_ORG, 12);
+      await ctx.pool.query("delete from referral_code where id = $1", [codeId]);
+      expect((await post(referred())).status).toBe(200);
+      expect(await referrals()).toEqual([]);
+    });
+
+    test("the partner referring their own email earns nothing", async () => {
+      await post(referred({ emailSha256: hashEmail("jane.alt@example.com") }));
+      expect((await referrals())[0]).toMatchObject({
+        partner_id: partnerId,
+        uncredited_reason: "self_referral",
+      });
+
+      await post(paid());
+      expect(await conversions()).toEqual([]);
+    });
+
+    test("a paused partner, a switched-off code, or a sign-up outside the partner's dates earns nothing", async () => {
+      await ctx.pool.query(
+        "update partner set status = 'paused', paused_on = '2026-01-20', pause_reason = 'Missing disclosure' where id = $1",
+        [partnerId],
+      );
+      await post(referred());
+      await ctx.pool.query("delete from referral");
+
+      await ctx.pool.query(
+        "update partner set status = 'approved', paused_on = null, pause_reason = null where id = $1",
+        [partnerId],
+      );
+      await ctx.pool.query(
+        "update referral_code set active = false where id = $1",
+        [codeId],
+      );
+      await post(referred({ userId: "user-2" }));
+
+      await ctx.pool.query("update referral_code set active = true where id = $1", [
+        codeId,
+      ]);
+      await ctx.pool.query(
+        "update partner set ended_on = '2026-01-31' where id = $1",
+        [partnerId],
+      );
+      await post(referred({ userId: "user-3" }));
+
+      expect(
+        (await referrals()).map((r) => [r.user_id, r.uncredited_reason]),
+      ).toEqual([
+        ["user-2", "code_inactive"],
+        ["user-3", "partner_inactive"],
+      ]);
+    });
+  });
+
+  describe("aether.invoice.paid", () => {
+    beforeEach(async () => {
+      await post(referred());
+    });
+
+    test("credits the partner at the program's rate, held for its hold period", async () => {
+      expect((await post(paid())).status).toBe(200);
+
+      expect(await conversions()).toEqual([
+        {
+          organization_id: ORG,
+          program_id: programId,
+          partner_id: partnerId,
+          referral_code_id: codeId,
+          code: "jane",
+          channel: "omni",
+          source: "event",
+          attribution: "link",
+          external_order_id: "in_1",
+          occurred_on: "2026-02-03",
+          base_amount: "29.00",
+          currency: "USD",
+          state: "counted",
+          review_reason: null,
+        },
+      ]);
+      expect(await commissions()).toEqual([
+        {
+          amount: "5.80",
+          rate: "0.2000",
+          status: "pending",
+          hold_until: "2026-03-05",
+          reversal_reason: null,
+          external_order_id: "in_1",
+        },
+      ]);
+      expect(
+        new Date((await referrals())[0].first_paid_at).toISOString(),
+      ).toBe("2026-02-03T15:00:00.000Z");
+    });
+
+    test("a redelivered invoice changes nothing", async () => {
+      await post(paid());
+      await post(paid());
+      expect(await conversions()).toHaveLength(1);
+      expect(await commissions()).toHaveLength(1);
+    });
+
+    test("invoices earn for the program's recurring months from the first paid one", async () => {
+      // A $0 invoice (a trial) earns nothing and does not start the window
+      await post(
+        paid({
+          invoiceId: "in_0",
+          commissionableAmount: 0,
+          paidAt: "2026-02-02T00:00:00.000Z",
+        }),
+      );
+      expect((await referrals())[0].first_paid_at).toBeNull();
+
+      await post(paid());
+      await post(
+        paid({ invoiceId: "in_12", paidAt: "2027-01-03T15:00:00.000Z" }),
+      );
+      await post(
+        paid({ invoiceId: "in_13", paidAt: "2027-02-03T16:00:00.000Z" }),
+      );
+
+      expect((await conversions()).map((c) => c.external_order_id)).toEqual([
+        "in_1",
+        "in_12",
+      ]);
+      expect(
+        new Date((await referrals())[0].first_paid_at).toISOString(),
+      ).toBe("2026-02-03T15:00:00.000Z");
+    });
+
+    test("a one-time program credits only the first paid invoice", async () => {
+      await ctx.pool.query(
+        "update partner_program set recurring_months = null where id = $1",
+        [programId],
+      );
+      await post(paid());
+      await post(paid({ invoiceId: "in_2", paidAt: "2026-03-03T15:00:00.000Z" }));
+      expect((await conversions()).map((c) => c.external_order_id)).toEqual([
+        "in_1",
+      ]);
+    });
+
+    test("an invoice of a customer nobody referred is ignored", async () => {
+      await post(paid({ ownerUserId: "someone-else" }));
+      expect(await conversions()).toEqual([]);
+    });
+
+    test("another currency waits for review, converted from its minor units", async () => {
+      await post(paid({ commissionableAmount: 500, currency: "JPY" }));
+      expect(await conversions()).toMatchObject([
+        { base_amount: "500.00", currency: "JPY", state: "review", review_reason: "currency" },
+      ]);
+      expect(await commissions()).toEqual([]);
+    });
+
+    test("an invoice while the partner is paused waits for review; after they end it is not credited", async () => {
+      await ctx.pool.query(
+        "update partner set status = 'paused', paused_on = '2026-02-03', pause_reason = 'Missing disclosure' where id = $1",
+        [partnerId],
+      );
+      await post(paid());
+      expect(await conversions()).toMatchObject([
+        { state: "review", review_reason: "partner_paused" },
+      ]);
+
+      await ctx.pool.query(
+        "update partner set status = 'removed', paused_on = null, pause_reason = null, ended_on = '2026-02-28' where id = $1",
+        [partnerId],
+      );
+      await post(paid({ invoiceId: "in_2", paidAt: "2026-03-03T15:00:00.000Z" }));
+      expect(await conversions()).toHaveLength(1);
+    });
+  });
+
+  describe("aether.invoice.refunded", () => {
+    beforeEach(async () => {
+      await post(referred());
+      await post(paid());
+    });
+
+    test("a full refund excludes the conversion and reverses its commission", async () => {
+      expect((await post(refunded())).status).toBe(200);
+      expect(await conversions()).toMatchObject([
+        { state: "excluded", review_reason: "refunded" },
+      ]);
+      expect(await commissions()).toMatchObject([
+        { status: "reversed", reversal_reason: "refund" },
+      ]);
+
+      // Redelivered: nothing more
+      await post(refunded());
+      expect(await commissions()).toHaveLength(1);
+    });
+
+    test("a full refund after payout claws the paid commission back", async () => {
+      const payout = await one(
+        "insert into payout (organization_id, partner_id, amount, currency, paid_on) values ($1, $2, 5.80, 'USD', '2026-03-10') returning id",
+        [ORG, partnerId],
+      );
+      await ctx.pool.query(
+        "update commission set status = 'paid', approved_at = now(), paid_at = now(), payout_id = $1",
+        [payout],
+      );
+
+      await post(refunded());
+      expect(await commissions()).toMatchObject([
+        { status: "reversed", reversal_reason: "refund" },
+      ]);
+    });
+
+    test("a partial refund holds the conversion for review", async () => {
+      await post(refunded({ amountRefunded: 1000, fullyRefunded: false }));
+      expect(await conversions()).toMatchObject([
+        { state: "review", review_reason: "refunded" },
+      ]);
+      expect(await commissions()).toMatchObject([
+        { status: "reversed", reversal_reason: "refund" },
+      ]);
+
+      // A human counts it again; the same refund redelivered changes nothing
+      await ctx.pool.query(
+        "update conversion set state = 'counted', decided_at = now()",
+      );
+      await post(refunded({ amountRefunded: 1000, fullyRefunded: false }));
+      expect(await conversions()).toMatchObject([{ state: "counted" }]);
+
+      // A further refund sends it back to review
+      await post(refunded({ amountRefunded: 1500, fullyRefunded: false }));
+      expect(await conversions()).toMatchObject([
+        { state: "review", review_reason: "refunded" },
+      ]);
+    });
+
+    test("a refund of an invoice that earned nothing is ignored", async () => {
+      expect((await post(refunded({ invoiceId: "in_unknown" }))).status).toBe(
+        200,
+      );
+      expect(await conversions()).toMatchObject([{ state: "counted" }]);
+    });
+  });
+});

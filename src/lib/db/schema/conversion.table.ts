@@ -20,6 +20,12 @@ import { referralCodeTable } from "./referralCode.table";
 import type { InferInsertModel, InferSelectModel } from "drizzle-orm";
 
 export const CONVERSION_STATES = ["counted", "review", "excluded"] as const;
+/** Where a sale happened: an Etsy order, or a paid Omni subscription invoice */
+export const CONVERSION_CHANNELS = ["etsy", "omni"] as const;
+/** How it reached Mantle: an uploaded export, or an event from another product */
+export const CONVERSION_SOURCES = ["csv", "event"] as const;
+/** What credited the partner: a coupon code, or a referral link */
+export const CONVERSION_ATTRIBUTIONS = ["code", "link"] as const;
 export const CONVERSION_REVIEW_REASONS = [
   "adjusted",
   "cancelled",
@@ -39,11 +45,18 @@ export type ConversionFacts = {
   shipping?: number | null;
   shippingDiscount?: number | null;
   salesTax?: number | null;
+  /**
+   * Omni invoices only: what was refunded and charged so far on the charge
+   * that paid the invoice (cumulative, as Stripe reports them)
+   */
+  refunded?: number | null;
+  charged?: number | null;
 };
 
 /**
  * One sale attributed to a partner (Partners module), e.g. an Etsy order that
- * used their coupon code. Written only by the partner ledger
+ * used their coupon code, or a paid Omni invoice of a customer who signed up
+ * through their link (lib/partners/omniReferrals). Written only by the partner ledger
  * (lib/partners/store): read-only over the generated CRUD. Only `counted`
  * conversions earn commission and count toward levels; `review` ones wait for
  * a human, who counts or excludes them; `excluded` ones were excluded by a
@@ -68,10 +81,19 @@ export const conversionTable = pgTable(
     ),
     /** The code as the buyer used it, kept if the referral code goes */
     code: text().notNull(),
-    channel: text().$type<"etsy">().notNull().default("etsy"),
-    source: text().$type<"csv">().notNull().default("csv"),
-    attribution: text().$type<"code">().notNull().default("code"),
-    /** The channel's order id (Etsy receipt id) */
+    channel: text()
+      .$type<(typeof CONVERSION_CHANNELS)[number]>()
+      .notNull()
+      .default("etsy"),
+    source: text()
+      .$type<(typeof CONVERSION_SOURCES)[number]>()
+      .notNull()
+      .default("csv"),
+    attribution: text()
+      .$type<(typeof CONVERSION_ATTRIBUTIONS)[number]>()
+      .notNull()
+      .default("code"),
+    /** The channel's order id (Etsy receipt id, Omni invoice id) */
     externalOrderId: text("external_order_id").notNull(),
     occurredOn: date("occurred_on", { mode: "string" }).notNull(),
     /** Item total after the coupon, no shipping or tax; a human may correct it */
@@ -108,11 +130,11 @@ export const conversionTable = pgTable(
     index("conversion_referral_code_id_idx").on(table.referralCodeId),
     index("conversion_occurred_on_idx").on(table.occurredOn),
     index("conversion_state_idx").on(table.state),
-    check("conversion_channel_check", sql`${table.channel} in ('etsy')`),
-    check("conversion_source_check", sql`${table.source} in ('csv')`),
+    check("conversion_channel_check", sql`${table.channel} in ('etsy','omni')`),
+    check("conversion_source_check", sql`${table.source} in ('csv','event')`),
     check(
       "conversion_attribution_check",
-      sql`${table.attribution} in ('code')`,
+      sql`${table.attribution} in ('code','link')`,
     ),
     check(
       "conversion_state_check",

@@ -322,6 +322,40 @@ type Partner implements Node {
     orderBy: [PartnerProductPickOrderBy!] = [PRIMARY_KEY_ASC]
   ): PartnerProductPickConnection!
 
+  """Reads and enables pagination through a set of `Referral`."""
+  referrals(
+    """Only read the first `n` values of the set."""
+    first: Int
+
+    """Only read the last `n` values of the set."""
+    last: Int
+
+    """
+    Skip the first `n` values from our `after` cursor, an alternative to cursor
+    based pagination. May not be used with `last`.
+    """
+    offset: Int
+
+    """Read all values in the set before (above) this cursor."""
+    before: Cursor
+
+    """Read all values in the set after (below) this cursor."""
+    after: Cursor
+
+    """
+    A condition to be used in determining which values should be returned by the collection.
+    """
+    condition: ReferralCondition
+
+    """
+    A filter to be used in determining which values should be returned by the collection.
+    """
+    filter: ReferralFilter
+
+    """The method to use when ordering `Referral`."""
+    orderBy: [ReferralOrderBy!] = [PRIMARY_KEY_ASC]
+  ): ReferralConnection!
+
   """
   The program's agreement as this partner would get it now. Null when
   the program has no agreement.
@@ -1680,6 +1714,12 @@ input PartnerFilter {
   """Some related `partnerProductPicks` exist."""
   partnerProductPicksExist: Boolean
 
+  """Filter by the object’s `referrals` relation."""
+  referrals: PartnerToManyReferralFilter
+
+  """Some related `referrals` exist."""
+  referralsExist: Boolean
+
   """Filter by the object’s `company` relation."""
   company: CompanyFilter
 
@@ -1795,6 +1835,12 @@ input ReferralCodeFilter {
 
   """Some related `conversions` exist."""
   conversionsExist: Boolean
+
+  """Filter by the object’s `referrals` relation."""
+  referrals: ReferralCodeToManyReferralFilter
+
+  """Some related `referrals` exist."""
+  referralsExist: Boolean
 
   """Filter by the object’s `partner` relation."""
   partner: PartnerFilter
@@ -2189,6 +2235,67 @@ input PartnerApplicationFilter {
 }
 
 """
+A filter to be used against many `Referral` object types. All fields are combined with a logical ‘and.’
+"""
+input ReferralCodeToManyReferralFilter {
+  """
+  Every related `Referral` matches the filter criteria. All fields are combined with a logical ‘and.’
+  """
+  every: ReferralFilter
+
+  """
+  Some related `Referral` matches the filter criteria. All fields are combined with a logical ‘and.’
+  """
+  some: ReferralFilter
+
+  """
+  No related `Referral` matches the filter criteria. All fields are combined with a logical ‘and.’
+  """
+  none: ReferralFilter
+}
+
+"""
+A filter to be used against `Referral` object types. All fields are combined with a logical ‘and.’
+"""
+input ReferralFilter {
+  """Filter by the object’s `rowId` field."""
+  rowId: UUIDFilter
+
+  """Filter by the object’s `organizationId` field."""
+  organizationId: StringFilter
+
+  """Filter by the object’s `userId` field."""
+  userId: StringFilter
+
+  """Filter by the object’s `partnerId` field."""
+  partnerId: UUIDFilter
+
+  """Filter by the object’s `referralCodeId` field."""
+  referralCodeId: UUIDFilter
+
+  """Filter by the object’s `partner` relation."""
+  partner: PartnerFilter
+
+  """A related `partner` exists."""
+  partnerExists: Boolean
+
+  """Filter by the object’s `referralCode` relation."""
+  referralCode: ReferralCodeFilter
+
+  """A related `referralCode` exists."""
+  referralCodeExists: Boolean
+
+  """Checks for all expressions in this list."""
+  and: [ReferralFilter!]
+
+  """Checks for any expressions in this list."""
+  or: [ReferralFilter!]
+
+  """Negates the expression."""
+  not: ReferralFilter
+}
+
+"""
 A filter to be used against many `Conversion` object types. All fields are combined with a logical ‘and.’
 """
 input PartnerToManyConversionFilter {
@@ -2286,6 +2393,26 @@ input PartnerToManyPartnerProductPickFilter {
   No related `PartnerProductPick` matches the filter criteria. All fields are combined with a logical ‘and.’
   """
   none: PartnerProductPickFilter
+}
+
+"""
+A filter to be used against many `Referral` object types. All fields are combined with a logical ‘and.’
+"""
+input PartnerToManyReferralFilter {
+  """
+  Every related `Referral` matches the filter criteria. All fields are combined with a logical ‘and.’
+  """
+  every: ReferralFilter
+
+  """
+  Some related `Referral` matches the filter criteria. All fields are combined with a logical ‘and.’
+  """
+  some: ReferralFilter
+
+  """
+  No related `Referral` matches the filter criteria. All fields are combined with a logical ‘and.’
+  """
+  none: ReferralFilter
 }
 
 """
@@ -5062,6 +5189,8 @@ type PartnerProgram implements Node {
   welcomeMessage: String
   termsVersion: Int!
   termsVersionDate: Date!
+  recurringMonths: Int
+  linkSite: String
 
   """Reads and enables pagination through a set of `Partner`."""
   partnersByProgramId(
@@ -5307,6 +5436,40 @@ type ReferralCode implements Node {
     """The method to use when ordering `Conversion`."""
     orderBy: [ConversionOrderBy!] = [PRIMARY_KEY_ASC]
   ): ConversionConnection!
+
+  """Reads and enables pagination through a set of `Referral`."""
+  referrals(
+    """Only read the first `n` values of the set."""
+    first: Int
+
+    """Only read the last `n` values of the set."""
+    last: Int
+
+    """
+    Skip the first `n` values from our `after` cursor, an alternative to cursor
+    based pagination. May not be used with `last`.
+    """
+    offset: Int
+
+    """Read all values in the set before (above) this cursor."""
+    before: Cursor
+
+    """Read all values in the set after (below) this cursor."""
+    after: Cursor
+
+    """
+    A condition to be used in determining which values should be returned by the collection.
+    """
+    condition: ReferralCondition
+
+    """
+    A filter to be used in determining which values should be returned by the collection.
+    """
+    filter: ReferralFilter
+
+    """The method to use when ordering `Referral`."""
+    orderBy: [ReferralOrderBy!] = [PRIMARY_KEY_ASC]
+  ): ReferralConnection!
 }
 
 """
@@ -5365,6 +5528,94 @@ enum ConversionOrderBy {
   OCCURRED_ON_DESC
   STATE_ASC
   STATE_DESC
+}
+
+"""A connection to a list of `Referral` values."""
+type ReferralConnection {
+  """A list of `Referral` objects."""
+  nodes: [Referral]!
+
+  """
+  A list of edges which contains the `Referral` and cursor to aid in pagination.
+  """
+  edges: [ReferralEdge]!
+
+  """Information to aid in pagination."""
+  pageInfo: PageInfo!
+
+  """The count of *all* `Referral` you could get from the connection."""
+  totalCount: Int!
+}
+
+type Referral implements Node {
+  """
+  A globally unique identifier. Can be used in various places throughout the system to identify this single value.
+  """
+  id: ID!
+  rowId: UUID!
+  organizationId: String!
+  userId: String!
+  partnerId: UUID
+  referralCodeId: UUID
+  code: String!
+  referredAt: Datetime!
+  firstPaidAt: Datetime
+  uncreditedReason: String
+  createdAt: Datetime
+  updatedAt: Datetime
+
+  """Reads a single `Partner` that is related to this `Referral`."""
+  partner: Partner
+
+  """Reads a single `ReferralCode` that is related to this `Referral`."""
+  referralCode: ReferralCode
+}
+
+"""A `Referral` edge in the connection."""
+type ReferralEdge {
+  """A cursor for use in pagination."""
+  cursor: Cursor
+
+  """The `Referral` at the end of the edge."""
+  node: Referral
+}
+
+"""
+A condition to be used against `Referral` object types. All fields are tested
+for equality and combined with a logical ‘and.’
+"""
+input ReferralCondition {
+  """Checks for equality with the object’s `rowId` field."""
+  rowId: UUID
+
+  """Checks for equality with the object’s `organizationId` field."""
+  organizationId: String
+
+  """Checks for equality with the object’s `userId` field."""
+  userId: String
+
+  """Checks for equality with the object’s `partnerId` field."""
+  partnerId: UUID
+
+  """Checks for equality with the object’s `referralCodeId` field."""
+  referralCodeId: UUID
+}
+
+"""Methods to use when ordering `Referral`."""
+enum ReferralOrderBy {
+  NATURAL
+  PRIMARY_KEY_ASC
+  PRIMARY_KEY_DESC
+  ROW_ID_ASC
+  ROW_ID_DESC
+  ORGANIZATION_ID_ASC
+  ORGANIZATION_ID_DESC
+  USER_ID_ASC
+  USER_ID_DESC
+  PARTNER_ID_ASC
+  PARTNER_ID_DESC
+  REFERRAL_CODE_ID_ASC
+  REFERRAL_CODE_ID_DESC
 }
 
 """A connection to a list of `Commission` values."""
@@ -7431,6 +7682,8 @@ input PartnerProgramInput {
   welcomeMessage: String
   termsVersion: Int
   termsVersionDate: Date
+  recurringMonths: Int
+  linkSite: String
 }
 
 """The output of our create `Payment` mutation."""
@@ -8740,6 +8993,8 @@ input PartnerProgramPatch {
   welcomeMessage: String
   termsVersion: Int
   termsVersionDate: Date
+  recurringMonths: Int
+  linkSite: String
 }
 
 """The output of our update `Payment` mutation."""
@@ -11184,6 +11439,9 @@ type Query implements Node {
   """Get a single `QuoteLineItem`."""
   quoteLineItem(rowId: UUID!): QuoteLineItem
 
+  """Get a single `Referral`."""
+  referral(rowId: UUID!): Referral
+
   """Get a single `ReferralCode`."""
   referralCode(rowId: UUID!): ReferralCode
 
@@ -11443,6 +11701,12 @@ type Query implements Node {
     """
     id: ID!
   ): QuoteLineItem
+
+  """Reads a single `Referral` using its globally unique `ID`."""
+  referralById(
+    """The globally unique `ID` to be used in selecting a single `Referral`."""
+    id: ID!
+  ): Referral
 
   """Reads a single `ReferralCode` using its globally unique `ID`."""
   referralCodeById(
@@ -12587,6 +12851,40 @@ type Query implements Node {
     """The method to use when ordering `QuoteLineItem`."""
     orderBy: [QuoteLineItemOrderBy!] = [PRIMARY_KEY_ASC]
   ): QuoteLineItemConnection
+
+  """Reads and enables pagination through a set of `Referral`."""
+  referrals(
+    """Only read the first `n` values of the set."""
+    first: Int
+
+    """Only read the last `n` values of the set."""
+    last: Int
+
+    """
+    Skip the first `n` values from our `after` cursor, an alternative to cursor
+    based pagination. May not be used with `last`.
+    """
+    offset: Int
+
+    """Read all values in the set before (above) this cursor."""
+    before: Cursor
+
+    """Read all values in the set after (below) this cursor."""
+    after: Cursor
+
+    """
+    A condition to be used in determining which values should be returned by the collection.
+    """
+    condition: ReferralCondition
+
+    """
+    A filter to be used in determining which values should be returned by the collection.
+    """
+    filter: ReferralFilter
+
+    """The method to use when ordering `Referral`."""
+    orderBy: [ReferralOrderBy!] = [PRIMARY_KEY_ASC]
+  ): ReferralConnection
 
   """Reads and enables pagination through a set of `ReferralCode`."""
   referralCodes(

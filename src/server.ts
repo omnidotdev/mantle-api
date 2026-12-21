@@ -26,6 +26,7 @@ import createGraphqlContext from "lib/graphql/createGraphqlContext";
 import { armorPlugin, authenticationPlugin } from "lib/graphql/plugins";
 import idpWebhook from "lib/idp/idpWebhook";
 import { maintenanceMiddleware } from "lib/middleware/maintenance";
+import omniPartnersWebhook from "lib/partners/omniPartnersWebhook";
 import { startPartnerScheduler } from "lib/partners/scheduler";
 import signetWebhook from "lib/partners/signetWebhook";
 import heraldOptOutWebhook from "lib/people/heraldOptOutWebhook";
@@ -93,6 +94,9 @@ const app = new Elysia()
   .use(keystoneEventsWebhook)
   // Signet onboarding requests a partner signed (or that were voided)
   .use(signetWebhook)
+  // Omni's own partner program: referred sign-ups and their paid and
+  // refunded invoices (only in the workspace OMNI_PARTNERS_ORGANIZATION_ID names)
+  .use(omniPartnersWebhook)
   // A workspace's people for machine readers holding a workspace API key
   .use(peopleApi)
   // Variant print files for workspace members (TEMPORARY until Foundry)

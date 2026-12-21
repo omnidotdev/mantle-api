@@ -76,6 +76,14 @@ export const {
   // Shared secret Vortex signs Signet document events with, for
   // POST /webhooks/signet
   SIGNET_EVENTS_WEBHOOK_SECRET,
+  // The workspace that runs Omni's own partner program: customers referred
+  // through its partners' links, and their paid Omni invoices, credit its
+  // partners. Unset turns subscription referrals off
+  OMNI_PARTNERS_ORGANIZATION_ID,
+  // Shared secret Vortex signs referral and invoice events with
+  // (gatekeeper.user.referred, aether.invoice.paid|refunded), for
+  // POST /webhooks/omni-partners
+  OMNI_PARTNERS_WEBHOOK_SECRET,
 } = process.env;
 
 /**
@@ -167,6 +175,14 @@ if (!SIGNET_APP_URL)
 if (!SIGNET_EVENTS_WEBHOOK_SECRET)
   console.warn(
     "SIGNET_EVENTS_WEBHOOK_SECRET not set, signed partner onboarding is not recorded",
+  );
+if (!OMNI_PARTNERS_ORGANIZATION_ID)
+  console.warn(
+    "OMNI_PARTNERS_ORGANIZATION_ID not set, Omni subscription referrals disabled",
+  );
+else if (!OMNI_PARTNERS_WEBHOOK_SECRET)
+  console.warn(
+    "OMNI_PARTNERS_WEBHOOK_SECRET not set, Omni subscription referrals are not recorded",
   );
 if (!API_KEY_PEPPER)
   console.warn("API_KEY_PEPPER not set, Mantle API keys disabled");
