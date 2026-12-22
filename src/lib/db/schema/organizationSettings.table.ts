@@ -97,6 +97,27 @@ export const organizationSettingsTable = pgTable(
       mode: "string",
       withTimezone: true,
     }),
+    /**
+     * Add the people who confirm a sign-up through an email signup block on
+     * the workspace's Blink pages to its contacts (tagged `blink`, with email
+     * consent). Off by default
+     */
+    peopleFromBlinkSignups: boolean("people_from_blink_signups")
+      .default(false)
+      .notNull(),
+    /**
+     * Blink sign-ups not added because a new contact would pass the
+     * workspace's plan limit, and when that last happened (read-only), so the
+     * setting can say so
+     */
+    peopleFromBlinkSkipped: integer("people_from_blink_skipped")
+      .default(0)
+      .notNull(),
+    peopleFromBlinkSkippedAt: timestamp("people_from_blink_skipped_at", {
+      precision: 6,
+      mode: "string",
+      withTimezone: true,
+    }),
     createdAt: generateDefaultDate(),
     updatedAt: generateDefaultDate(),
   },

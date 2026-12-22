@@ -6175,6 +6175,9 @@ type OrganizationSetting implements Node {
   entityType: String
   privacyUrl: String
   timezone: String
+  peopleFromBlinkSignups: Boolean!
+  peopleFromBlinkSkipped: Int!
+  peopleFromBlinkSkippedAt: Datetime
 }
 
 type SavedView implements Node {
@@ -7524,6 +7527,7 @@ input OrganizationSettingInput {
   entityType: String
   privacyUrl: String
   timezone: String
+  peopleFromBlinkSignups: Boolean
 }
 
 """The output of our create `Partner` mutation."""
@@ -8874,6 +8878,7 @@ input OrganizationSettingPatch {
   entityType: String
   privacyUrl: String
   timezone: String
+  peopleFromBlinkSignups: Boolean
 }
 
 """The output of our update `Partner` mutation."""

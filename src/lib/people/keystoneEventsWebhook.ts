@@ -3,7 +3,7 @@ import { Elysia, t } from "elysia";
 import { KEYSTONE_EVENTS_WEBHOOK_SECRET } from "lib/config/env.config";
 import { dbPool } from "lib/db/db";
 import { readFormSubmission } from "lib/keystone/formSubmissions";
-import { addKeystonePerson } from "lib/people/keystonePeople";
+import { addProductPerson } from "lib/people/productPeople";
 import { eventTime, readVortexEvent } from "lib/vortex/signedEvent";
 
 import type { resolveLimits } from "lib/entitlements";
@@ -44,7 +44,7 @@ interface KeystoneEventsWebhookDeps {
  * workspace turned on adding form senders to its contacts, the sender's
  * details are read from the site's inbox in Keystone and the sender (by email)
  * is added or merged, tagged `website`, with a reference to the submission and
- * no email consent (see addKeystonePerson). Otherwise nothing is read. A
+ * no email consent (see addProductPerson). Otherwise nothing is read. A
  * submission deleted before it is read, one without an email address, and
  * every other event are acked without effect.
  *
@@ -87,10 +87,10 @@ export const createKeystoneEventsWebhook = ({
       }
 
       try {
-        const outcome = await addKeystonePerson(
+        const outcome = await addProductPerson(
           {
             organizationId,
-            kind: "form",
+            source: "keystone.form",
             eventKey: `keystone.form:${submissionId}`,
             sourceId: submissionId,
             siteId: text(data.siteId, MAX_ID),

@@ -202,7 +202,47 @@ const removed = (
     time,
   );
 
-describe("Keystone people", () => {
+/** A sign-up through an email signup block on the workspace's Blink pages */
+const blinkEvent = (
+  type: string,
+  data: Record<string, unknown> = {},
+  time = "2026-12-16T13:00:00.000Z",
+) =>
+  heraldEvent(
+    type,
+    {
+      audienceId: "aud-blink",
+      contactId: "blink-contact-1",
+      address: "fan@example.com",
+      signupIntegration: "blink",
+      ...data,
+    },
+    time,
+  );
+
+/** A confirmed Blink sign-up */
+const blinkCreated = (data: Record<string, unknown> = {}) =>
+  blinkEvent("herald.contact.created", {
+    consentMethod: "double_opt_in",
+    confirmedAt: "2026-12-16T12:30:00.000Z",
+    ...data,
+  });
+
+const blinkUnsubscribed = (time = "2026-12-16T13:00:00.000Z") =>
+  blinkEvent("herald.contact.unsubscribed", {}, time);
+
+/** The workspace took the subscriber off its Blink sign-ups */
+const blinkRemoved = (
+  time = "2026-12-16T13:00:00.000Z",
+  data: Record<string, unknown> = {},
+) =>
+  blinkEvent(
+    "herald.contact.removed",
+    { externalId: null, removedAt: time, ...data },
+    time,
+  );
+
+describe("people from Keystone and Blink", () => {
   const ctx = setupTestContext();
 
   afterEach(() => {
@@ -260,21 +300,19 @@ describe("Keystone people", () => {
 
   const turnOn = async (
     organizationId: string,
-    { forms = false, newsletter = false } = {},
+    { forms = false, newsletter = false, blink = false } = {},
   ) => {
+    const switches = {
+      peopleFromKeystoneForms: forms,
+      peopleFromKeystoneNewsletter: newsletter,
+      peopleFromBlinkSignups: blink,
+    };
     await ctx.db
       .insert(organizationSettingsTable)
-      .values({
-        organizationId,
-        peopleFromKeystoneForms: forms,
-        peopleFromKeystoneNewsletter: newsletter,
-      })
+      .values({ organizationId, ...switches })
       .onConflictDoUpdate({
         target: organizationSettingsTable.organizationId,
-        set: {
-          peopleFromKeystoneForms: forms,
-          peopleFromKeystoneNewsletter: newsletter,
-        },
+        set: switches,
       });
   };
 
@@ -902,7 +940,7 @@ describe("Keystone people", () => {
       expect((await peopleIn(ORG))[0]?.emailConsent).toBe(false);
     });
 
-    test("a removal from a list Keystone does not fill changes nothing", async () => {
+    test("a removal from a list no mirrored product fills changes nothing", async () => {
       await ctx.db.insert(personTable).values({
         organizationId: ORG,
         firstName: "Reader",
@@ -910,7 +948,7 @@ describe("Keystone people", () => {
         emailConsent: true,
       });
 
-      for (const signupIntegration of ["blink", null]) {
+      for (const signupIntegration of ["subprocessor-notices", null]) {
         const res = await send(
           "/webhooks/herald-events",
           removed(undefined, { signupIntegration }),
@@ -949,6 +987,274 @@ describe("Keystone people", () => {
     });
   });
 
+  describe("confirmed Blink sign-ups", () => {
+    test("are off by default, even with the Keystone newsletter on", async () => {
+      expect((await send("/webhooks/herald-events", blinkCreated())).status).toBe(
+        200,
+      );
+      await turnOn(ORG, { forms: true, newsletter: true });
+      await send(
+        "/webhooks/herald-events",
+        blinkCreated({ contactId: "blink-contact-2" }),
+      );
+
+      expect(await peopleIn(ORG)).toHaveLength(0);
+      expect(await activitiesIn(ORG)).toHaveLength(0);
+    });
+
+    test("turning them on never adds Keystone newsletter subscribers", async () => {
+      await turnOn(ORG, { blink: true });
+
+      await send("/webhooks/herald-events", created());
+
+      expect(await peopleIn(ORG)).toHaveLength(0);
+    });
+
+    test("are added tagged blink, with email consent as of their confirmation", async () => {
+      await turnOn(ORG, { blink: true });
+
+      expect((await send("/webhooks/herald-events", blinkCreated())).status).toBe(
+        200,
+      );
+
+      const [person] = await peopleIn(ORG);
+      expect(person).toMatchObject({
+        firstName: "fan",
+        emails: ["fan@example.com"],
+        tags: ["blink"],
+        emailConsent: true,
+      });
+      expect(new Date(person?.emailConsentChangedAt ?? "").toISOString()).toBe(
+        "2026-12-16T12:30:00.000Z",
+      );
+      const activities = await activitiesIn(ORG);
+      expect(activities).toHaveLength(1);
+      expect(activities[0]).toMatchObject({
+        source: "blink.signup",
+        sourceId: "blink-contact-1",
+      });
+    });
+
+    test("merge into the contact with that email, keeping what they have", async () => {
+      await turnOn(ORG, { newsletter: true, blink: true });
+      const [existing] = await ctx.db
+        .insert(personTable)
+        .values({
+          organizationId: ORG,
+          firstName: "Fran",
+          lastName: "Known",
+          emails: ["Fan@Example.com"],
+          tags: ["vip"],
+        })
+        .returning();
+
+      await send(
+        "/webhooks/herald-events",
+        created({ address: "fan@example.com" }),
+      );
+      await send(
+        "/webhooks/herald-events",
+        blinkCreated({ confirmedAt: "2026-12-16T12:45:00.000Z" }),
+      );
+
+      const people = await peopleIn(ORG);
+      expect(people).toHaveLength(1);
+      expect(people[0]).toMatchObject({
+        id: existing?.id,
+        firstName: "Fran",
+        lastName: "Known",
+        tags: ["vip", "newsletter", "blink"],
+        emailConsent: true,
+      });
+      expect(
+        new Date(people[0]?.emailConsentChangedAt ?? "").toISOString(),
+      ).toBe("2026-12-16T12:45:00.000Z");
+      expect(
+        (await activitiesIn(ORG)).map((activity) => activity.source).sort(),
+      ).toEqual(["blink.signup", "keystone.newsletter"]);
+    });
+
+    test("are never added from a sign-up nobody confirmed by email", async () => {
+      await turnOn(ORG, { blink: true });
+
+      await send(
+        "/webhooks/herald-events",
+        blinkCreated({ consentMethod: "single_opt_in", confirmedAt: null }),
+      );
+      await send(
+        "/webhooks/herald-events",
+        blinkCreated({
+          contactId: "blink-contact-2",
+          consentMethod: "double_opt_in",
+          confirmedAt: null,
+        }),
+      );
+      await send(
+        "/webhooks/herald-events",
+        blinkCreated({ contactId: "blink-contact-3", confirmedAt: "not a date" }),
+      );
+
+      expect(await peopleIn(ORG)).toHaveLength(0);
+    });
+
+    test("a redelivered sign-up changes nothing, and never brings back a deleted contact", async () => {
+      await turnOn(ORG, { blink: true });
+      const signup = blinkCreated();
+
+      await send("/webhooks/herald-events", signup);
+      await send("/webhooks/herald-events", signup);
+      const people = await peopleIn(ORG);
+      expect(people).toHaveLength(1);
+      expect(people[0]?.tags).toEqual(["blink"]);
+      expect(await activitiesIn(ORG)).toHaveLength(1);
+
+      await ctx.db
+        .delete(personTable)
+        .where(eq(personTable.id, people[0]?.id ?? ""));
+      await send("/webhooks/herald-events", signup);
+      expect(await peopleIn(ORG)).toHaveLength(0);
+    });
+
+    test("add no new contact past the plan's limit, counted apart from Keystone", async () => {
+      await turnOn(ORG, { blink: true });
+      await ctx.db
+        .insert(personTable)
+        .values({ organizationId: ORG, firstName: "Only", emails: ["only@example.com"] });
+      const full = limitedTo(1);
+      const signup = blinkCreated();
+
+      await send("/webhooks/herald-events", signup, { limitsFor: full });
+      await send("/webhooks/herald-events", signup, { limitsFor: full });
+      expect(await peopleIn(ORG)).toHaveLength(1);
+      const settings = await settingsOf(ORG);
+      expect(settings?.peopleFromBlinkSkipped).toBe(1);
+      expect(settings?.peopleFromBlinkSkippedAt).not.toBeNull();
+      expect(settings?.peopleFromKeystoneSkipped).toBe(0);
+      expect(settings?.peopleFromKeystoneSkippedAt).toBeNull();
+
+      // someone already here is still updated
+      await send(
+        "/webhooks/herald-events",
+        blinkCreated({ contactId: "blink-contact-2", address: "only@example.com" }),
+        { limitsFor: full },
+      );
+      const [only] = await peopleIn(ORG);
+      expect(only?.tags).toEqual(["blink"]);
+      expect(only?.emailConsent).toBe(true);
+    });
+
+    test("unsubscribing withdraws consent only inside the workspace, even while off", async () => {
+      await ctx.db.insert(personTable).values([
+        {
+          organizationId: ORG,
+          firstName: "Fan",
+          emails: ["Fan@example.com"],
+          emailConsent: true,
+        },
+        {
+          organizationId: OTHER_ORG,
+          firstName: "Fan",
+          emails: ["fan@example.com"],
+          emailConsent: true,
+        },
+      ]);
+
+      expect((await send("/webhooks/herald-events", blinkUnsubscribed())).status).toBe(
+        200,
+      );
+
+      const [mine] = await peopleIn(ORG);
+      expect(mine?.emailConsent).toBe(false);
+      expect(new Date(mine?.emailConsentChangedAt ?? "").toISOString()).toBe(
+        "2026-12-16T13:00:00.000Z",
+      );
+      expect((await peopleIn(OTHER_ORG))[0]?.emailConsent).toBe(true);
+    });
+
+    test("a redelivered sign-up does not give back consent after an unsubscribe", async () => {
+      await turnOn(ORG, { blink: true });
+      const signup = blinkCreated();
+
+      await send("/webhooks/herald-events", signup);
+      await send("/webhooks/herald-events", blinkUnsubscribed());
+      expect((await peopleIn(ORG))[0]?.emailConsent).toBe(false);
+
+      await send("/webhooks/herald-events", signup);
+      expect((await peopleIn(ORG))[0]?.emailConsent).toBe(false);
+    });
+
+    test("a removal withdraws consent, and a newer confirmed sign-up grants it again", async () => {
+      await turnOn(ORG, { blink: true });
+      await send("/webhooks/herald-events", blinkCreated());
+      expect((await peopleIn(ORG))[0]?.emailConsent).toBe(true);
+
+      await send(
+        "/webhooks/herald-events",
+        blinkRemoved("2026-12-16T13:00:00.000Z", { status: "subscribed" }),
+      );
+      const [removed] = await peopleIn(ORG);
+      expect(removed?.emailConsent).toBe(false);
+      expect(new Date(removed?.emailConsentChangedAt ?? "").toISOString()).toBe(
+        "2026-12-16T13:00:00.000Z",
+      );
+
+      await send(
+        "/webhooks/herald-events",
+        blinkCreated({
+          contactId: "blink-contact-2",
+          confirmedAt: "2026-12-16T14:00:00.000Z",
+        }),
+      );
+      const people = await peopleIn(ORG);
+      expect(people).toHaveLength(1);
+      expect(people[0]?.emailConsent).toBe(true);
+    });
+
+    test("a late removal never takes back a newer consent", async () => {
+      await turnOn(ORG, { blink: true });
+      await send(
+        "/webhooks/herald-events",
+        blinkCreated({ confirmedAt: "2026-12-16T14:00:00.000Z" }),
+      );
+
+      await send(
+        "/webhooks/herald-events",
+        blinkRemoved("2026-12-16T15:00:00.000Z", {
+          contactId: "blink-contact-0",
+          removedAt: "2026-12-16T13:00:00.000Z",
+          status: "subscribed",
+        }),
+      );
+      expect((await peopleIn(ORG))[0]?.emailConsent).toBe(true);
+    });
+
+    test("a subscriber removed before confirming changes nothing", async () => {
+      await ctx.db.insert(personTable).values({
+        organizationId: ORG,
+        firstName: "Fan",
+        emails: ["fan@example.com"],
+        emailConsent: true,
+      });
+
+      await send(
+        "/webhooks/herald-events",
+        blinkRemoved(undefined, { status: "pending" }),
+      );
+      const [person] = await peopleIn(ORG);
+      expect(person?.emailConsent).toBe(true);
+      expect(person?.emailConsentChangedAt).toBeNull();
+    });
+
+    test("a sign-up delivered after an unsubscribe adds nobody when no contact existed", async () => {
+      await turnOn(ORG, { blink: true });
+
+      await send("/webhooks/herald-events", blinkUnsubscribed());
+      await send("/webhooks/herald-events", blinkCreated());
+
+      expect(await peopleIn(ORG)).toHaveLength(0);
+    });
+  });
+
   describe("settings", () => {
     test("only workspace owners and admins turn it on", async () => {
       const [settings] = await ctx.db
@@ -974,6 +1280,36 @@ describe("Keystone people", () => {
       expect(await settingsOf(ORG)).toMatchObject({
         peopleFromKeystoneForms: true,
         peopleFromKeystoneNewsletter: false,
+        peopleFromBlinkSignups: false,
+      });
+    });
+
+    test("only workspace owners and admins turn on Blink sign-ups", async () => {
+      const [settings] = await ctx.db
+        .insert(organizationSettingsTable)
+        .values({ organizationId: ORG })
+        .returning();
+      expect(settings?.peopleFromBlinkSignups).toBe(false);
+      const mutation = `mutation ($input: UpdateOrganizationSettingInput!) { updateOrganizationSetting(input: $input) { organizationSetting { peopleFromBlinkSignups } } }`;
+      const input = {
+        rowId: settings?.id,
+        patch: { peopleFromBlinkSignups: true },
+      };
+
+      const member = await ctx
+        .graphqlAs({ id: "user-m", name: "M" }, [ORG], ["member"])
+        .execute(mutation, { input });
+      expect(member.errors?.[0]?.message).toContain("owners and admins");
+
+      const admin = await ctx
+        .graphqlAs({ id: "user-a", name: "A" }, [ORG], ["admin"])
+        .execute(mutation, { input });
+      expect(admin.errors).toBeUndefined();
+
+      expect(await settingsOf(ORG)).toMatchObject({
+        peopleFromKeystoneForms: false,
+        peopleFromKeystoneNewsletter: false,
+        peopleFromBlinkSignups: true,
       });
     });
 
@@ -995,6 +1331,32 @@ describe("Keystone people", () => {
       }>(`{ organizationSettings { nodes { peopleFromKeystoneSkipped } } }`);
       expect(read.data?.organizationSettings.nodes).toEqual([
         { peopleFromKeystoneSkipped: 3 },
+      ]);
+    });
+
+    test("the Blink skipped count is read-only", async () => {
+      const [settings] = await ctx.db
+        .insert(organizationSettingsTable)
+        .values({ organizationId: ORG, peopleFromBlinkSkipped: 2 })
+        .returning();
+      const as = ctx.graphqlAs({ id: "user-a", name: "A" }, [ORG], ["admin"]);
+
+      for (const patch of [
+        { peopleFromBlinkSkipped: 0 },
+        { peopleFromBlinkSkippedAt: null },
+      ]) {
+        const write = await as.execute(
+          `mutation ($input: UpdateOrganizationSettingInput!) { updateOrganizationSetting(input: $input) { clientMutationId } }`,
+          { input: { rowId: settings?.id, patch } },
+        );
+        expect(write.errors).toBeDefined();
+      }
+
+      const read = await as.execute<{
+        organizationSettings: { nodes: { peopleFromBlinkSkipped: number }[] };
+      }>(`{ organizationSettings { nodes { peopleFromBlinkSkipped } } }`);
+      expect(read.data?.organizationSettings.nodes).toEqual([
+        { peopleFromBlinkSkipped: 2 },
       ]);
     });
   });

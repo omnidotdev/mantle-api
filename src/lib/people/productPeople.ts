@@ -11,23 +11,75 @@ import {
 } from "lib/db/schema";
 import { hasRoomFor, resolveLimits } from "lib/entitlements";
 
+import type { AnyPgColumn } from "drizzle-orm/pg-core";
+
 /**
- * How someone reached the workspace through Keystone: a message sent through
- * a form on one of its sites, or a confirmed subscription to its newsletter
+ * How someone reached the workspace through another Omni product, named as the
+ * person activity it records: a message sent through a form on one of its
+ * Keystone sites, a confirmed subscription to its Keystone newsletter, or a
+ * confirmed sign-up through an email signup block on its Blink pages
  */
-type KeystonePersonKind = "form" | "newsletter";
+export type PersonSource =
+  | "keystone.form"
+  | "keystone.newsletter"
+  | "blink.signup";
+
+/** Count one more person a plan limit kept out, per product */
+const SKIPPED = {
+  keystone: () => ({
+    peopleFromKeystoneSkipped: sql`${organizationSettingsTable.peopleFromKeystoneSkipped} + 1`,
+    peopleFromKeystoneSkippedAt: sql`now()`,
+  }),
+  blink: () => ({
+    peopleFromBlinkSkipped: sql`${organizationSettingsTable.peopleFromBlinkSkipped} + 1`,
+    peopleFromBlinkSkippedAt: sql`now()`,
+  }),
+} as const;
+
+interface SourceRule {
+  /** The workspace switch that turns the source on */
+  setting: AnyPgColumn;
+  /** The tag it puts on a contact */
+  tag: string;
+  /** A subscription, which grants email consent once confirmed by email */
+  subscription: boolean;
+  /** The product whose count a plan-limit skip adds to */
+  skipped: keyof typeof SKIPPED;
+}
+
+const SOURCES: Record<PersonSource, SourceRule> = {
+  "keystone.form": {
+    setting: organizationSettingsTable.peopleFromKeystoneForms,
+    tag: "website",
+    // a form message is not consent to marketing
+    subscription: false,
+    skipped: "keystone",
+  },
+  "keystone.newsletter": {
+    setting: organizationSettingsTable.peopleFromKeystoneNewsletter,
+    tag: "newsletter",
+    subscription: true,
+    skipped: "keystone",
+  },
+  "blink.signup": {
+    setting: organizationSettingsTable.peopleFromBlinkSignups,
+    tag: "blink",
+    subscription: true,
+    skipped: "blink",
+  },
+};
 
 /** Who arrived, read only once the workspace turned this on */
-interface KeystoneSender {
+interface ProductSender {
   email?: string;
   name?: string;
   phone?: string;
   company?: string;
 }
 
-export interface KeystoneArrival {
+export interface ProductArrival {
   organizationId: string;
-  kind: KeystonePersonKind;
+  source: PersonSource;
   /**
    * Names the event it came from (e.g. `keystone.form:<submission id>`), kept
    * as a receipt so a redelivered or replayed event changes nothing, even
@@ -42,16 +94,17 @@ export interface KeystoneArrival {
   /** ISO time it happened */
   occurredAt: string;
   /**
-   * For a newsletter subscriber: when they confirmed by email (a double
-   * opt-in). Without it nobody is added, and consent is granted only when it
-   * is newer than the contact's last consent change
+   * For a subscriber (a Keystone newsletter or Blink sign-up): when they
+   * confirmed by email (a double opt-in). Without it nobody is added, and
+   * consent is granted only when it is newer than the contact's last consent
+   * change
    */
   confirmedAt?: string;
   /**
    * Read who arrived (a form's sender comes from the site's inbox in
    * Keystone); null when the record is gone
    */
-  sender: () => Promise<KeystoneSender | null>;
+  sender: () => Promise<ProductSender | null>;
 }
 
 /**
@@ -60,9 +113,9 @@ export interface KeystoneArrival {
  * has not turned this on), `limit` (a new contact would pass the plan's limit,
  * so none was added and the skip was counted), `gone` (the record was deleted
  * before it was read), `no_email` (nothing to match a contact on), or
- * `unconfirmed` (a newsletter sign-up nobody confirmed by email)
+ * `unconfirmed` (a sign-up nobody confirmed by email)
  */
-export type KeystonePersonOutcome =
+export type ProductPersonOutcome =
   | "added"
   | "merged"
   | "duplicate"
@@ -71,17 +124,6 @@ export type KeystonePersonOutcome =
   | "gone"
   | "no_email"
   | "unconfirmed";
-
-/** The tag each kind of arrival puts on a contact */
-const KEYSTONE_TAGS: Record<KeystonePersonKind, string> = {
-  form: "website",
-  newsletter: "newsletter",
-};
-
-const ACTIVITY_SOURCE: Record<KeystonePersonKind, string> = {
-  form: "keystone.form",
-  newsletter: "keystone.newsletter",
-};
 
 /** A plausible address; the sending product checked it already */
 const EMAIL = /^[^\s@]{1,64}@[^\s@.]+(?:\.[^\s@.]+)+$/;
@@ -110,23 +152,25 @@ interface Deps {
 }
 
 /**
- * Add someone who reached the workspace through Keystone to its contacts,
- * when the workspace turned that on in Workspace settings (each kind has its
- * own switch, both off by default). Mantle owns people; the record they came
- * from stays in the product that owns it, so only a reference is kept.
+ * Add someone who reached the workspace through Keystone or Blink to its
+ * contacts, when the workspace turned that on in Workspace settings (each
+ * source has its own switch, all off by default). Mantle owns people; the
+ * record they came from stays in the product that owns it, so only a
+ * reference is kept.
  *
  * Only ever inside `organizationId`: the contact with that email (matched
  * case-insensitively) is reused, so no duplicate is made, and a new one is
- * created only while the plan has room (a skip is counted on the workspace's
- * settings, so the app can say so). Either way the contact gets the kind's tag
- * (`website` or `newsletter`), an empty phone is filled, and the arrival is
- * recorded as a person activity referencing the record (the Keystone
- * submission, whose message the app reads live from Keystone). A company named
+ * created only while the plan has room (a skip is counted per product on the
+ * workspace's settings, so the app can say so). Either way the contact gets
+ * the source's tag (`website`, `newsletter` or `blink`), an empty phone is
+ * filled, and the arrival is recorded as a person activity referencing the
+ * record (the Keystone submission, whose message the app reads live from
+ * Keystone, or the Herald contact). A company named
  * in a form is linked when the workspace already has exactly one company by
  * that name; none is created from a visitor's input.
  *
- * Email consent mirrors Herald, which owns it: only a newsletter subscription
- * confirmed by email grants it, and only when the confirmation is newer than
+ * Email consent mirrors Herald, which owns it: only a subscription (a Keystone
+ * newsletter or Blink sign-up) confirmed by email grants it, and only when the confirmation is newer than
  * the contact's last consent change, so a late or replayed sign-up never
  * overrides a later unsubscribe. A form message is not consent to marketing,
  * so it never sets it, and never clears a consent the contact already gave.
@@ -136,24 +180,22 @@ interface Deps {
  * takes, so a redelivered event, a replay, or a race never adds or changes
  * anything twice, and never brings back a deleted contact
  */
-export const addKeystonePerson = async (
-  arrival: KeystoneArrival,
+export const addProductPerson = async (
+  arrival: ProductArrival,
   db: typeof dbPool = dbPool,
   { limitsFor = resolveLimits }: Deps = {},
-): Promise<KeystonePersonOutcome> => {
-  const { organizationId, kind } = arrival;
+): Promise<ProductPersonOutcome> => {
+  const { organizationId } = arrival;
+  const source = SOURCES[arrival.source];
 
   const [settings] = await db
-    .select({
-      forms: organizationSettingsTable.peopleFromKeystoneForms,
-      newsletter: organizationSettingsTable.peopleFromKeystoneNewsletter,
-    })
+    .select({ on: source.setting })
     .from(organizationSettingsTable)
     .where(eq(organizationSettingsTable.organizationId, organizationId))
     .limit(1);
 
-  if (!settings?.[kind === "form" ? "forms" : "newsletter"]) return "off";
-  if (kind === "newsletter" && !arrival.confirmedAt) return "unconfirmed";
+  if (!settings?.on) return "off";
+  if (source.subscription && !arrival.confirmedAt) return "unconfirmed";
 
   const seen = async (tx: typeof db | Tx) => {
     const [row] = await tx
@@ -184,8 +226,8 @@ export const addKeystonePerson = async (
 
   // network calls, so made before the transaction holds the lock
   const { limits } = await limitsFor(organizationId);
-  const tag = KEYSTONE_TAGS[kind];
-  const confirmedAt = kind === "newsletter" ? arrival.confirmedAt : undefined;
+  const { tag } = source;
+  const confirmedAt = source.subscription ? arrival.confirmedAt : undefined;
 
   return db.transaction(async (tx) => {
     // the lock PlanLimits takes for every contact creation in the workspace
@@ -214,7 +256,7 @@ export const addKeystonePerson = async (
       .limit(1);
 
     let personId: string;
-    let outcome: KeystonePersonOutcome;
+    let outcome: ProductPersonOutcome;
 
     if (existing) {
       // a confirmation older than the last consent change (an unsubscribe
@@ -259,10 +301,7 @@ export const addKeystonePerson = async (
         // the receipt stays, so a redelivery is not counted twice
         await tx
           .update(organizationSettingsTable)
-          .set({
-            peopleFromKeystoneSkipped: sql`${organizationSettingsTable.peopleFromKeystoneSkipped} + 1`,
-            peopleFromKeystoneSkippedAt: sql`now()`,
-          })
+          .set(SKIPPED[source.skipped]())
           .where(eq(organizationSettingsTable.organizationId, organizationId));
 
         return "limit";
@@ -292,7 +331,7 @@ export const addKeystonePerson = async (
     await tx.insert(personActivityTable).values({
       organizationId,
       personId,
-      source: ACTIVITY_SOURCE[kind],
+      source: arrival.source,
       sourceId: arrival.sourceId,
       siteId: arrival.siteId ?? null,
       formName: arrival.formName ?? null,
@@ -349,8 +388,8 @@ const linkCompany = async (
 
 /**
  * Withdraw the email consent of the workspace's contacts with an address,
- * after they unsubscribed from its Keystone newsletter or the workspace removed
- * them from it (Herald, the source of truth for subscriptions, no longer mails
+ * after they unsubscribed from its Keystone newsletter or Blink sign-ups, or
+ * the workspace removed them from that list (Herald, the source of truth for subscriptions, no longer mails
  * them). Records the event's time as the last consent change, so a sign-up
  * confirmed before it can never grant consent again. Only ever inside
  * `organizationId`. Returns how many contacts were stamped.

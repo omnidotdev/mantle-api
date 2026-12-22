@@ -25,6 +25,8 @@ import type { InferInsertModel, InferSelectModel } from "drizzle-orm";
  *   `form_name` the form). The message is read live from Keystone, never kept
  * - `keystone.newsletter`: they confirmed a subscription to the workspace's
  *   Keystone newsletter (`source_id` is the Herald contact)
+ * - `blink.signup`: they confirmed a sign-up through an email signup block on
+ *   one of the workspace's Blink pages (`source_id` is the Herald contact)
  */
 export const personActivityTable = pgTable(
   "person_activity",
@@ -57,7 +59,7 @@ export const personActivityTable = pgTable(
     index("person_activity_organization_id_idx").on(table.organizationId),
     check(
       "person_activity_source_check",
-      sql`${table.source} in ('keystone.form', 'keystone.newsletter')`,
+      sql`${table.source} in ('keystone.form', 'keystone.newsletter', 'blink.signup')`,
     ),
   ],
 );
