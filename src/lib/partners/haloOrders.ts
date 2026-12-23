@@ -107,7 +107,7 @@ export interface HaloOrderInput {
  * the code leaves out earn nothing; otherwise the whole item subtotal after
  * the discount. Never shipping or tax
  */
-export const haloCommissionBase = (
+const haloCommissionBase = (
   input: Pick<HaloOrderInput, "subtotal" | "discountTotal" | "lines">,
 ): { base: number; notCovered: number | null } => {
   if (!input.lines)
