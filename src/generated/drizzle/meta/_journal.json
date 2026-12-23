@@ -467,8 +467,22 @@
     {
       "idx": 66,
       "version": "7",
-      "when": 1797907039538,
-      "tag": "0066_spotty_jamie_braddock",
+      "when": 1797907474102,
+      "tag": "0066_wonderful_hex",
+      "breakpoints": true
+    },
+    {
+      "idx": 67,
+      "version": "7",
+      "when": 1797909201911,
+      "tag": "0067_jittery_scarlet_spider",
+      "breakpoints": true
+    },
+    {
+      "idx": 68,
+      "version": "7",
+      "when": 1797997055457,
+      "tag": "0068_red_vampiro",
       "breakpoints": true
     }
   ]

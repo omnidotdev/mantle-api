@@ -1,5 +1,5 @@
 {
-  "id": "dc5c52fe-1a6e-4853-ab6d-3ea10126d4de",
+  "id": "430d95e9-9056-4cc4-b40d-a63b464159e2",
   "prevId": "62b04222-dd78-46e2-91f8-0bb33b966e92",
   "version": "7",
   "dialect": "postgresql",
@@ -466,7 +466,7 @@
       "checkConstraints": {
         "conversion_channel_check": {
           "name": "conversion_channel_check",
-          "value": "\"conversion\".\"channel\" in ('etsy','omni')"
+          "value": "\"conversion\".\"channel\" in ('etsy','omni','halo')"
         },
         "conversion_source_check": {
           "name": "conversion_source_check",
@@ -1151,6 +1151,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "halo_store_id": {
+          "name": "halo_store_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
         "buyer_discount_percent": {
           "name": "buyer_discount_percent",
           "type": "integer",
@@ -1268,6 +1274,27 @@
             }
           ],
           "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "partner_program_organization_halo_store_idx": {
+          "name": "partner_program_organization_halo_store_idx",
+          "columns": [
+            {
+              "expression": "organization_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "halo_store_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -4862,26 +4889,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "people_from_blink_signups": {
-          "name": "people_from_blink_signups",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "people_from_blink_skipped": {
-          "name": "people_from_blink_skipped",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "people_from_blink_skipped_at": {
-          "name": "people_from_blink_skipped_at",
-          "type": "timestamp(6) with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp(6) with time zone",
@@ -5808,7 +5815,7 @@
       "checkConstraints": {
         "person_activity_source_check": {
           "name": "person_activity_source_check",
-          "value": "\"person_activity\".\"source\" in ('keystone.form', 'keystone.newsletter', 'blink.signup')"
+          "value": "\"person_activity\".\"source\" in ('keystone.form', 'keystone.newsletter')"
         }
       },
       "isRLSEnabled": false
@@ -6956,7 +6963,7 @@
         },
         "referral_code_channel_check": {
           "name": "referral_code_channel_check",
-          "value": "\"referral_code\".\"channel\" in ('etsy')"
+          "value": "\"referral_code\".\"channel\" in ('etsy','halo')"
         },
         "referral_code_late_uses_check": {
           "name": "referral_code_late_uses_check",

@@ -231,9 +231,13 @@ export const approveCommissions = async (
     input.programId,
     asOf,
   );
-  const orderStates = orderIds.length
-    ? await checkOrders(db, input.organizationId, orderIds)
-    : new Map<string, OrderState>();
+  const orderStates = new Map<string, OrderState>(
+    orderIds.etsy.length
+      ? await checkOrders(db, input.organizationId, orderIds.etsy)
+      : [],
+  );
+  // Their channel already reported any refund or cancel as an event
+  for (const id of orderIds.reported) orderStates.set(id, "ok");
 
   return withPartnersLock(db, input.organizationId, async (tx) => {
     const context = await loadProgramContext(

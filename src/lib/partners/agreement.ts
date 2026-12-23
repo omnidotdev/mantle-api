@@ -13,6 +13,7 @@ import { sql } from "drizzle-orm";
 import { personLegalNameSql } from "lib/people/legalName";
 import { workspaceDay } from "lib/time/workspaceTimeZone";
 import { brandName } from "./emails";
+import { haloStoreLink } from "./haloLink";
 import { linkSiteHost, partnerLink } from "./links";
 import { toCents } from "./store";
 
@@ -174,6 +175,8 @@ export interface AgreementFacts {
   linkSite?: string | null;
   /** Months a referred customer earns commission from their first payment */
   recurringMonths?: number | null;
+  /** The Halo storefront partner links open without an Etsy shop */
+  haloStoreUrl?: string | null;
   /** The partner's own rule, else the program's, in force for their next sale */
   rule?: Rule;
   holdDays?: number | null;
@@ -219,7 +222,9 @@ export const agreementValues = (
   const discount =
     facts.discountPercent == null ? null : String(facts.discountPercent);
   const method = trimmed(facts.paymentMethod);
-  const link = partnerLink({ etsyShop: shop, linkSite: facts.linkSite }, code);
+  const link =
+    partnerLink({ etsyShop: shop, linkSite: facts.linkSite }, code) ??
+    haloStoreLink(facts.haloStoreUrl, code);
 
   return {
     "[BRAND]": brand,
@@ -308,6 +313,7 @@ export const loadAgreementSource = async (
                    nullif(trim(coalesce(pe.emails[1], co.email, '')), '')) AS name,
                  prog.name AS program_name, prog.terms, prog.etsy_shop,
                  prog.link_site, prog.recurring_months,
+                 prog.halo_store_url,
                  prog.buyer_discount_percent, prog.hold_days, prog.minimum_payout,
                  prog.currency, prog.terms_version,
                  prog.terms_version_date::text AS terms_version_date,
@@ -346,6 +352,7 @@ export const loadAgreementSource = async (
       etsyShop: text(row.etsy_shop),
       linkSite: text(row.link_site),
       recurringMonths: number(row.recurring_months),
+      haloStoreUrl: text(row.halo_store_url),
       rule: ((row.partner_rule ?? row.program_rule) as Rule) ?? null,
       holdDays: number(row.hold_days),
       paymentMethod: text(row.payout_method),

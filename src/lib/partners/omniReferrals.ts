@@ -304,21 +304,39 @@ export interface InvoiceRefundedInput {
   fullyRefunded: boolean;
 }
 
-type RefundOutcome = "not_credited" | "unchanged" | "excluded" | "review";
+export type RefundOutcome =
+  | "not_credited"
+  | "unchanged"
+  | "excluded"
+  | "review";
+
+/** A refund on one channel's order, as the channel reports it */
+export interface ChannelRefundInput {
+  channel: "omni" | "halo";
+  /** The conversion's external order id (Omni invoice id, Halo order id) */
+  externalOrderId: string;
+  /** Cumulative refunded amount, in minor units */
+  amountRefunded: number;
+  /** What was charged, in minor units, when the channel reports it */
+  amountCharged?: number;
+  currency: string;
+  fullyRefunded: boolean;
+}
 
 /**
- * Undo a refunded invoice's credit. A full refund excludes the conversion and
- * reverses its commission, a paid one too (it nets against the partner's next
- * payout). A partial refund holds the conversion for review (reason
+ * Undo a refunded order's credit on a channel that reports refunds as events
+ * (Omni invoices, Halo orders). A full refund excludes the conversion and
+ * reverses its commission, a paid one too (it nets against the partner's
+ * next payout). A partial refund holds the conversion for review (reason
  * `refunded`) and reverses a pending or approved commission; a paid one is
  * left for the human, as with Etsy. Either clears a human's earlier decision.
  * The same refund delivered again changes nothing, and a conversion a human
  * excluded stays excluded
  */
-export const recordInvoiceRefunded = (
+export const recordChannelRefund = (
   db: ChannelDb,
   organizationId: string,
-  input: InvoiceRefundedInput,
+  input: ChannelRefundInput,
 ): Promise<{ outcome: RefundOutcome; events: CommissionEvent[] }> =>
   withPartnersLock(db, organizationId, async (tx) => {
     const [conversion] = await tx
@@ -327,8 +345,8 @@ export const recordInvoiceRefunded = (
       .where(
         and(
           eq(conversionTable.organizationId, organizationId),
-          eq(conversionTable.channel, CHANNEL),
-          eq(conversionTable.externalOrderId, input.invoiceId),
+          eq(conversionTable.channel, input.channel),
+          eq(conversionTable.externalOrderId, input.externalOrderId),
         ),
       );
 
@@ -339,7 +357,11 @@ export const recordInvoiceRefunded = (
     const facts: ConversionFacts = {
       ...conversion.facts,
       refunded: refundedCents / 100,
-      charged: minorToCents(input.amountCharged, input.currency) / 100,
+      ...(input.amountCharged === undefined
+        ? {}
+        : {
+            charged: minorToCents(input.amountCharged, input.currency) / 100,
+          }),
     };
     const newRefund = input.fullyRefunded
       ? conversion.state !== "excluded"
@@ -388,4 +410,21 @@ export const recordInvoiceRefunded = (
         ...(await reratePartner(tx, context, conversion.partnerId)),
       ],
     };
+  });
+
+/**
+ * Undo a refunded invoice's credit (see recordChannelRefund): a full refund
+ * excludes the conversion and reverses its commission, a partial one holds
+ * it for review
+ */
+export const recordInvoiceRefunded = (
+  db: ChannelDb,
+  organizationId: string,
+  { invoiceId, amountCharged, ...input }: InvoiceRefundedInput,
+): Promise<{ outcome: RefundOutcome; events: CommissionEvent[] }> =>
+  recordChannelRefund(db, organizationId, {
+    ...input,
+    channel: CHANNEL,
+    externalOrderId: invoiceId,
+    amountCharged,
   });

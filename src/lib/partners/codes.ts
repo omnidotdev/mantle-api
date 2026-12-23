@@ -86,10 +86,17 @@ type TurnOffReason =
   | "partner_removed"
   | "partner_ended";
 
-/** An Etsy coupon whose code stopped earning, not yet confirmed off */
+/** Where a code is created and turned off by hand */
+type CodeChannel = "etsy" | "halo";
+
+/**
+ * An Etsy coupon (or Halo discount code) whose code stopped earning, not yet
+ * confirmed off
+ */
 interface CouponToTurnOff {
   referralCodeId: string;
   code: string;
+  channel: CodeChannel;
   partnerId: string;
   partnerName: string;
   reason: TurnOffReason;
@@ -99,6 +106,7 @@ interface CouponToTurnOff {
 interface CodeUsedAfterEnd {
   referralCodeId: string;
   code: string;
+  channel: CodeChannel;
   partnerId: string;
   partnerName: string;
   orders: number;
@@ -106,10 +114,14 @@ interface CodeUsedAfterEnd {
   latestOn: string;
 }
 
-/** An Etsy coupon Mantle made a code for, not yet confirmed live in Etsy */
+/**
+ * A code Mantle made for an Etsy (or Halo) program, not yet confirmed live
+ * there
+ */
 interface CouponToCreate {
   referralCodeId: string;
   code: string;
+  channel: CodeChannel;
   partnerId: string;
   partnerName: string;
 }
@@ -143,13 +155,13 @@ export const codeAlerts = async (
   const today = day ?? localDay(timeZone);
 
   const toCreate = await query(
-    `SELECT rc.id, rc.code, p.id AS partner_id, ${PARTNER_NAME} AS partner_name
+    `SELECT rc.id, rc.code, rc.channel, p.id AS partner_id, ${PARTNER_NAME} AS partner_name
        FROM referral_code rc
        JOIN partner p ON p.id = rc.partner_id
        LEFT JOIN person pe ON pe.id = p.person_id
        LEFT JOIN company co ON co.id = p.company_id
       WHERE rc.organization_id = $1
-        AND rc.channel = 'etsy'
+        AND rc.channel IN ('etsy', 'halo')
         AND rc.etsy_coupon_pending
         AND rc.active
         AND p.status NOT IN ('paused', 'removed')
@@ -158,7 +170,7 @@ export const codeAlerts = async (
   );
 
   const turnOff = await query(
-    `SELECT rc.id, rc.code, p.id AS partner_id, ${PARTNER_NAME} AS partner_name,
+    `SELECT rc.id, rc.code, rc.channel, p.id AS partner_id, ${PARTNER_NAME} AS partner_name,
             CASE
               WHEN NOT rc.active THEN 'code_off'
               WHEN p.status = 'removed' THEN 'partner_removed'
@@ -170,7 +182,7 @@ export const codeAlerts = async (
        LEFT JOIN person pe ON pe.id = p.person_id
        LEFT JOIN company co ON co.id = p.company_id
       WHERE rc.organization_id = $1
-        AND rc.channel = 'etsy'
+        AND rc.channel IN ('etsy', 'halo')
         AND rc.etsy_coupon_off_at IS NULL
         AND (NOT rc.active
           OR p.status IN ('paused', 'removed')
@@ -182,7 +194,7 @@ export const codeAlerts = async (
   // Listed until the coupon is confirmed off, and again if orders used it
   // after that
   const late = await query(
-    `SELECT rc.id, rc.code, p.id AS partner_id, ${PARTNER_NAME} AS partner_name,
+    `SELECT rc.id, rc.code, rc.channel, p.id AS partner_id, ${PARTNER_NAME} AS partner_name,
             uses.orders, uses.latest_on
        FROM referral_code rc
        JOIN partner p ON p.id = rc.partner_id
@@ -204,12 +216,14 @@ export const codeAlerts = async (
     couponsToCreate: toCreate.map((row) => ({
       referralCodeId: String(row.id),
       code: String(row.code),
+      channel: row.channel as CodeChannel,
       partnerId: String(row.partner_id),
       partnerName: String(row.partner_name),
     })),
     couponsToTurnOff: turnOff.map((row) => ({
       referralCodeId: String(row.id),
       code: String(row.code),
+      channel: row.channel as CodeChannel,
       partnerId: String(row.partner_id),
       partnerName: String(row.partner_name),
       reason: row.reason as TurnOffReason,
@@ -217,6 +231,7 @@ export const codeAlerts = async (
     codesUsedAfterEnd: late.map((row) => ({
       referralCodeId: String(row.id),
       code: String(row.code),
+      channel: row.channel as CodeChannel,
       partnerId: String(row.partner_id),
       partnerName: String(row.partner_name),
       orders: Number(row.orders),

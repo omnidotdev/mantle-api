@@ -30,17 +30,19 @@ export type CheckOrders = (
 ) => Promise<Map<string, OrderState>>;
 
 /**
- * Etsy order ids of a program's counted conversions whose pending commission
- * is past its hold as of `asOf`
+ * Order ids of a program's counted conversions whose pending commission is
+ * past its hold as of `asOf`: Etsy orders, which are checked before
+ * approval, and orders on channels that report their own refunds and
+ * cancels as events (Omni invoices, Halo orders), which need no check
  */
 export const dueOrderIds = async (
   db: ChannelDb,
   organizationId: string,
   programId: string,
   asOf: string,
-): Promise<string[]> => {
+): Promise<{ etsy: string[]; reported: string[] }> => {
   const result = await db.execute(
-    sql`SELECT DISTINCT v.external_order_id
+    sql`SELECT DISTINCT v.external_order_id, v.channel
           FROM conversion v
           JOIN commission c ON c.conversion_id = v.id AND c.status = 'pending'
           JOIN partner_program prog ON prog.id = v.program_id
@@ -50,7 +52,12 @@ export const dueOrderIds = async (
            AND v.occurred_on + prog.hold_days <= ${asOf}::date`,
   );
 
-  return result.rows.map((row) => String(row.external_order_id));
+  const ids = (etsy: boolean) =>
+    result.rows
+      .filter((row) => (row.channel === "etsy") === etsy)
+      .map((row) => String(row.external_order_id));
+
+  return { etsy: ids(true), reported: ids(false) };
 };
 
 /** An order's state from the copy synced from Etsy; fine when there is none */

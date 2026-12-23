@@ -16,17 +16,20 @@ import { partnerTable } from "./partner.table";
 
 import type { InferInsertModel, InferSelectModel } from "drizzle-orm";
 
-export const REFERRAL_CODE_CHANNELS = ["etsy"] as const;
+export const REFERRAL_CODE_CHANNELS = ["etsy", "halo"] as const;
 
 /**
- * A partner's referral code on a sales channel (an Etsy coupon code today).
- * Codes are uppercase and unique per workspace, and a code orders used stays
+ * A partner's referral code on a sales channel (an Etsy coupon code, or a
+ * Halo discount code). Codes are uppercase and unique per workspace, and a code orders used stays
  * with its partner for good (lib/partners/codes). Etsy has no coupon API, so
  * once a code stops earning (switched off, or its partner paused, removed or
  * ended) its Etsy coupon is listed to turn off until the owner confirms it is
  * off (`etsy_coupon_off_at`). A code Mantle made (approving a partner
  * application) waits as a coupon to create in Etsy until the owner confirms
- * it is live (`etsy_coupon_pending`), so no partner is sent a dead code
+ * it is live (`etsy_coupon_pending`), so no partner is sent a dead code.
+ * A Halo code is handled the same way through the same columns: Mantle
+ * creates no Halo discount yet, so the owner creates it in Halo, and turns
+ * it off there, by hand
  */
 export const referralCodeTable = pgTable(
   "referral_code",
@@ -73,7 +76,10 @@ export const referralCodeTable = pgTable(
       table.code,
     ),
     check("referral_code_code_check", sql`${table.code} ~ '^[A-Z0-9]{1,20}$'`),
-    check("referral_code_channel_check", sql`${table.channel} in ('etsy')`),
+    check(
+      "referral_code_channel_check",
+      sql`${table.channel} in ('etsy','halo')`,
+    ),
     check(
       "referral_code_late_uses_check",
       sql`jsonb_typeof(${table.lateUses}) = 'object'`,
