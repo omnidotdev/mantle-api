@@ -4,9 +4,9 @@ import { Elysia, t } from "elysia";
 import { HERALD_EVENTS_WEBHOOK_SECRET } from "lib/config/env.config";
 import { dbPool } from "lib/db/db";
 import {
-  addKeystonePerson,
+  addProductPerson,
   withdrawConsentByEmail,
-} from "lib/people/keystonePeople";
+} from "lib/people/productPeople";
 import {
   eventTime,
   nonEmptyString,
@@ -14,6 +14,7 @@ import {
 } from "lib/vortex/signedEvent";
 
 import type { resolveLimits } from "lib/entitlements";
+import type { PersonSource } from "lib/people/productPeople";
 
 /**
  * Withdraw the email consent of the person a Mantle-backed Herald audience
@@ -48,8 +49,24 @@ const withdrawEmailConsent = async (
   return result.rows.some((row) => row.had_consent === true);
 };
 
-/** The Herald sign-up integration of a workspace's Keystone newsletter */
-const KEYSTONE_INTEGRATION = "keystone";
+/**
+ * The Herald sign-up integrations Mantle mirrors subscribers from, each the
+ * person source it records and how logs name it. A whitelist: a sign-up
+ * through any other integration (or a contact added in Herald) is ignored
+ */
+const SIGNUP_SOURCES: Record<string, { source: PersonSource; label: string }> =
+  {
+    // newsletter sign-up forms on the workspace's Keystone sites
+    keystone: { source: "keystone.newsletter", label: "Keystone newsletter" },
+    // email signup blocks on the workspace's Blink pages
+    blink: { source: "blink.signup", label: "Blink sign-up" },
+  };
+
+/** The mirrored sign-up integration an event's contact came through, if any */
+const signupSourceOf = (integration: unknown) =>
+  typeof integration === "string" && Object.hasOwn(SIGNUP_SOURCES, integration)
+    ? SIGNUP_SOURCES[integration]
+    : undefined;
 
 interface HeraldOptOutWebhookDeps {
   /** Database client, defaults to the production pool */
@@ -74,31 +91,32 @@ interface HeraldOptOutWebhookDeps {
  *   (`organizationId`) stops consenting to email, so every Mantle-backed
  *   audience leaves them out from then on
  * - `herald.contact.unsubscribed` from the workspace's Keystone newsletter
- *   (`signupIntegration: "keystone"`): the workspace's contacts with that
+ *   (`signupIntegration: "keystone"`) or Blink sign-ups
+ *   (`signupIntegration: "blink"`): the workspace's contacts with that
  *   address stop consenting to email, as Herald now suppresses it for the
  *   whole workspace
- * - `herald.contact.removed` from the workspace's Keystone newsletter (the
- *   workspace took the subscriber off the list in Keystone or Herald, or
- *   deleted the list): the workspace's contacts with that address stop
- *   consenting to email, since Herald (the source of truth for subscriptions)
- *   no longer mails that contact. Timed by `removedAt`, and only for a contact
+ * - `herald.contact.removed` from the workspace's Keystone newsletter or Blink
+ *   sign-ups (the workspace took the subscriber off the list in Keystone,
+ *   Blink or Herald, or deleted the list): the workspace's contacts with that
+ *   address stop consenting to email, since Herald (the source of truth for
+ *   subscriptions) no longer mails that contact. Timed by `removedAt`, and only for a contact
  *   whose consent last changed before it: unlike an unsubscribe, a removal is
  *   one contact off one list, so a removal delivered after the person signed
  *   up again and confirmed never takes that newer consent back. A subscriber
  *   removed while still `pending` never had consent, so nothing changes
- * - `herald.contact.created` for a Keystone newsletter subscriber
- *   (`signupIntegration: "keystone"`) who confirmed by email
- *   (`consentMethod: "double_opt_in"` with `confirmedAt`): added to the
- *   workspace's contacts with email consent, when the workspace turned that on
- *   and no later consent change was recorded (see addKeystonePerson). Herald
+ * - `herald.contact.created` for a Keystone newsletter or Blink sign-up
+ *   subscriber who confirmed by email (`consentMethod: "double_opt_in"` with
+ *   `confirmedAt`): added to the workspace's contacts with email consent
+ *   (tagged `newsletter` or `blink`), when the workspace turned that source on
+ *   and no later consent change was recorded (see addProductPerson). Herald
  *   owns subscriptions and consent; Mantle mirrors them
  *
  * Every opt-out and applied removal records its time as the contact's last
  * consent change, so a delayed or replayed sign-up never grants consent back. A
- * Keystone newsletter opt-out or removal also records that subscriber's
- * sign-up as handled, so a sign-up delivered after it never adds a new contact
- * with consent either. Opt-outs and removals apply whether or not the
- * workspace turned on newsletter subscribers: they only ever withdraw.
+ * Keystone newsletter or Blink sign-up opt-out or removal also records that
+ * subscriber's sign-up as handled, so a sign-up delivered after it never adds
+ * a new contact with consent either. Opt-outs and removals apply whether or
+ * not the workspace turned that source on: they only ever withdraw.
  *
  * Every other event, and opt-outs from Herald's own audiences, are acked
  * without effect. Nothing is announced back to Herald, so an opt-out cannot
@@ -132,7 +150,7 @@ export const createHeraldOptOutWebhook = ({
       const { organizationId } = data;
       if (!nonEmptyString(organizationId)) return { received: true };
 
-      const fromKeystone = data.signupIntegration === KEYSTONE_INTEGRATION;
+      const signup = signupSourceOf(data.signupIntegration);
 
       try {
         if (
@@ -153,7 +171,7 @@ export const createHeraldOptOutWebhook = ({
         } else if (
           (event.type === "herald.contact.unsubscribed" ||
             event.type === "herald.contact.removed") &&
-          fromKeystone &&
+          signup &&
           nonEmptyString(data.address)
         ) {
           const removal = event.type === "herald.contact.removed";
@@ -189,19 +207,19 @@ export const createHeraldOptOutWebhook = ({
                 );
           // biome-ignore lint/suspicious/noConsole: webhook observability
           console.log(
-            `[Herald events] Keystone newsletter ${removal ? "removal" : "unsubscribe"} in ${organizationId}: ${withdrawn} contact(s) changed`,
+            `[Herald events] ${signup.label} ${removal ? "removal" : "unsubscribe"} in ${organizationId}: ${withdrawn} contact(s) changed`,
           );
         } else if (
           event.type === "herald.contact.created" &&
-          fromKeystone &&
+          signup &&
           nonEmptyString(data.address) &&
           nonEmptyString(data.contactId)
         ) {
           const { address } = data;
-          const outcome = await addKeystonePerson(
+          const outcome = await addProductPerson(
             {
               organizationId,
-              kind: "newsletter",
+              source: signup.source,
               eventKey: `herald.contact:${data.contactId}`,
               sourceId: data.contactId,
               occurredAt: eventTime(data.confirmedAt ?? event.time),
@@ -219,7 +237,7 @@ export const createHeraldOptOutWebhook = ({
           );
           // biome-ignore lint/suspicious/noConsole: webhook observability
           console.log(
-            `[Herald events] Keystone newsletter subscriber in ${organizationId}: ${outcome}`,
+            `[Herald events] ${signup.label} subscriber in ${organizationId}: ${outcome}`,
           );
         }
       } catch (err) {

@@ -63,8 +63,9 @@ import { jsonPgSmartTags } from "postgraphile/utils";
  * only writer, and they go with their contact. The receipts those webhooks
  * recognize a redelivered event by (`event_receipt`) are hidden (`-*`). When a
  * person's email consent last changed (`email_consent_changed_at`) and the
- * count of people from Keystone a plan limit kept out
- * (`people_from_keystone_skipped*`) are read-only: the server stamps them
+ * counts of people from Keystone and Blink a plan limit kept out
+ * (`people_from_keystone_skipped*`, `people_from_blink_skipped*`) are
+ * read-only: the server stamps them
  *
  * Channel orders and their lines are read-only (`-insert -update -delete`):
  * the order sync (lib/channels/orders) and markOrderShipped are the only
@@ -193,6 +194,12 @@ const HideInternalDataPlugin = jsonPgSmartTags(
           tags: SERVER_ONLY,
         },
         "organization_settings.people_from_keystone_skipped_at": {
+          tags: SERVER_ONLY,
+        },
+        "organization_settings.people_from_blink_skipped": {
+          tags: SERVER_ONLY,
+        },
+        "organization_settings.people_from_blink_skipped_at": {
           tags: SERVER_ONLY,
         },
         "custom_field.entity": { tags: CREATE_ONLY },
