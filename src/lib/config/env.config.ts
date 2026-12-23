@@ -84,6 +84,10 @@ export const {
   // (gatekeeper.user.referred, aether.invoice.paid|refunded), for
   // POST /webhooks/omni-partners
   OMNI_PARTNERS_WEBHOOK_SECRET,
+  // Shared secret Vortex signs Halo order events with (halo.order.confirmed,
+  // halo.order.cancelled, halo.payment.refunded), for
+  // POST /webhooks/halo-partners. Unset turns Halo partner orders off
+  HALO_PARTNERS_WEBHOOK_SECRET,
 } = process.env;
 
 /**
@@ -183,6 +187,10 @@ if (!OMNI_PARTNERS_ORGANIZATION_ID)
 else if (!OMNI_PARTNERS_WEBHOOK_SECRET)
   console.warn(
     "OMNI_PARTNERS_WEBHOOK_SECRET not set, Omni subscription referrals are not recorded",
+  );
+if (!HALO_PARTNERS_WEBHOOK_SECRET)
+  console.warn(
+    "HALO_PARTNERS_WEBHOOK_SECRET not set, partner codes used on Halo orders are not credited",
   );
 if (!API_KEY_PEPPER)
   console.warn("API_KEY_PEPPER not set, Mantle API keys disabled");

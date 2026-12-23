@@ -3,9 +3,9 @@
  * channel. Etsy has no coupon API, so an Etsy code waits as a coupon to
  * create (`referral_code.etsy_coupon_pending`) until the owner confirms it
  * exists in Etsy, and nothing that carries the code goes out before then.
- * A channel with a coupon API (Shopify, Halo) plugs in at
- * {@link CHANNEL_CODE_CREATORS}: it creates the code there and the code is
- * live at once
+ * A Halo code waits the same way until Mantle creates Halo discounts itself.
+ * A channel with a coupon API plugs in at {@link CHANNEL_CODE_CREATORS}: it
+ * creates the code there and the code is live at once
  */
 
 import { sql } from "drizzle-orm";
@@ -83,27 +83,36 @@ const bindPositional = (text: string, values: readonly unknown[]) => {
 };
 
 /** The sales channel a program's codes live on, as far as Mantle knows */
-export type CodeChannel = "etsy" | "none";
+export type CodeChannel = "etsy" | "halo" | "none";
 
-/** A program's channel: Etsy when it names an Etsy shop */
+/**
+ * A program's channel: Etsy when it names an Etsy shop, else Halo when it
+ * names a Halo store
+ */
 export const programChannel = (program: {
   etsy_shop?: unknown;
-}): CodeChannel =>
-  typeof program.etsy_shop === "string" && program.etsy_shop.trim()
-    ? "etsy"
-    : "none";
+  halo_store_id?: unknown;
+}): CodeChannel => {
+  if (typeof program.etsy_shop === "string" && program.etsy_shop.trim())
+    return "etsy";
+  if (typeof program.halo_store_id === "string" && program.halo_store_id)
+    return "halo";
+
+  return "none";
+};
 
 /**
  * How a code becomes live on a channel: `manual` when the owner creates it
- * there by hand and confirms (Etsy, no coupon API), `live` when there is
- * nothing to create. A channel with a coupon API adds a creator that makes
- * the code there and answers `live`
+ * there by hand and confirms (Etsy, no coupon API; Halo, until Mantle creates
+ * its discounts), `live` when there is nothing to create. A channel with a
+ * coupon API adds a creator that makes the code there and answers `live`
  */
 const CHANNEL_CODE_CREATORS: Record<
   CodeChannel,
   (code: string) => Promise<"manual" | "live">
 > = {
   etsy: async () => "manual",
+  halo: async () => "manual",
   none: async () => "live",
 };
 
@@ -179,9 +188,11 @@ export const ensurePartnerCode = async (
 
   const pending =
     (await CHANNEL_CODE_CREATORS[input.channel](code)) === "manual";
+  // A program on no channel keeps the column's default
+  const channel = input.channel === "halo" ? "halo" : "etsy";
   await tx.execute(
-    sql`INSERT INTO referral_code (organization_id, partner_id, code, etsy_coupon_pending)
-        VALUES (${input.organizationId}, ${input.partnerId}, ${code}, ${pending})`,
+    sql`INSERT INTO referral_code (organization_id, partner_id, code, channel, etsy_coupon_pending)
+        VALUES (${input.organizationId}, ${input.partnerId}, ${code}, ${channel}, ${pending})`,
   );
 
   return { code, pending, created: true };

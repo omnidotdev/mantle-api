@@ -330,9 +330,9 @@ const emitPartnerCreatedEvent = (row: PartnerRow) => {
 /**
  * Approve an application: find their contact by email (or add one, tagged
  * partner) and add them to the program as an approved partner on its default
- * terms, with a code named after them (or the one given). On an Etsy program
- * the new code is listed to create in Etsy until the owner confirms it is
- * live. Someone already in the program is kept as they are. Sends nothing.
+ * terms, with a code named after them (or the one given). On an Etsy or a
+ * Halo program the new code is listed to create there until the owner
+ * confirms it is live. Someone already in the program is kept as they are. Sends nothing.
  * The caller has checked the reviewer is an owner or admin with Partners on
  */
 export const approvePartnerApplication = async (
@@ -362,7 +362,7 @@ export const approvePartnerApplication = async (
     const [application] = await rowsOf(
       tx,
       sql`SELECT a.id, a.name, a.email, a.status, a.partner_id, a.program_id,
-                 prog.etsy_shop
+                 prog.etsy_shop, prog.halo_store_id::text AS halo_store_id
             FROM partner_application a
             LEFT JOIN partner_program prog ON prog.id = a.program_id
            WHERE a.id = ${applicationId} AND a.organization_id = ${organizationId}

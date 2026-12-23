@@ -626,6 +626,8 @@ const PartnersPlugin = makeExtendSchemaPlugin((build) => {
 			type PartnerCouponToCreate {
 				referralCodeId: UUID!
 				code: String!
+				"""Where to create it: etsy or halo"""
+				channel: String!
 				partnerId: UUID!
 				partnerName: String!
 			}
@@ -633,6 +635,8 @@ const PartnersPlugin = makeExtendSchemaPlugin((build) => {
 			type PartnerCouponToTurnOff {
 				referralCodeId: UUID!
 				code: String!
+				"""Where to turn it off: etsy or halo"""
+				channel: String!
 				partnerId: UUID!
 				partnerName: String!
 				"""code_off, partner_paused, partner_removed or partner_ended"""
@@ -642,6 +646,8 @@ const PartnersPlugin = makeExtendSchemaPlugin((build) => {
 			type PartnerCodeLateUse {
 				referralCodeId: UUID!
 				code: String!
+				"""Where to turn it off: etsy or halo"""
+				channel: String!
 				partnerId: UUID!
 				partnerName: String!
 				orders: Int!
@@ -651,15 +657,17 @@ const PartnersPlugin = makeExtendSchemaPlugin((build) => {
 
 			type PartnerCodeAlerts {
 				"""
-				Codes Mantle made for an Etsy program (approving an application)
-				whose Etsy coupon is not confirmed live yet. Create the coupon in
-				Etsy, then clear the code's etsyCouponPending
+				Codes Mantle made for an Etsy or Halo program (approving an
+				application) not confirmed live there yet. Create the coupon in
+				Etsy (or the discount code in Halo), then clear the code's
+				etsyCouponPending
 				"""
 				couponsToCreate: [PartnerCouponToCreate!]!
 				"""
-				Etsy coupons whose code stopped earning (switched off, or its partner
-				paused, removed or past their end date), until the owner confirms the
-				coupon off by setting the code's etsyCouponOffAt
+				Etsy coupons and Halo discount codes whose code stopped earning
+				(switched off, or its partner paused, removed or past their end
+				date), until the owner confirms it off by setting the code's
+				etsyCouponOffAt
 				"""
 				couponsToTurnOff: [PartnerCouponToTurnOff!]!
 				"""

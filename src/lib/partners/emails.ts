@@ -117,8 +117,20 @@ export interface DigestFacts {
   reviewCount: number;
   unimportedCouponOrders: number;
   lastImportedOrderOn: string | null;
-  couponsToTurnOff: { code: string; partnerName: string; reason: string }[];
-  codesUsedAfterEnd: { code: string; orders: number; latestOn: string }[];
+  couponsToTurnOff: {
+    code: string;
+    partnerName: string;
+    reason: string;
+    /** Where the code is turned off; Etsy when absent */
+    channel?: "etsy" | "halo";
+  }[];
+  codesUsedAfterEnd: {
+    code: string;
+    orders: number;
+    latestOn: string;
+    /** Where the code is turned off; Etsy when absent */
+    channel?: "etsy" | "halo";
+  }[];
   /**
    * Payments whose statement was not sent to the partner (it failed, or they
    * had no email then)
@@ -224,15 +236,24 @@ export const ownerDigest = (
       note: "Commissions are approved once their hold ends. A fresh export lets Mantle see refunds and cancellations first, so those orders earn nothing.",
     });
 
-  if (facts.couponsToTurnOff.length)
-    sections.push({
-      title: "Etsy coupons to turn off",
-      lines: facts.couponsToTurnOff.map(
-        (c) =>
-          `${c.code} (${c.partnerName}, ${TURN_OFF_REASONS[c.reason] ?? c.reason})`,
-      ),
-      note: "Turn these off in Etsy, then mark each one off in Mantle.",
-    });
+  // One section per channel, since each is turned off in its own admin
+  for (const [channel, label, noun] of [
+    ["etsy", "Etsy", "coupons"],
+    ["halo", "Halo", "discount codes"],
+  ] as const) {
+    const coupons = facts.couponsToTurnOff.filter(
+      (c) => (c.channel ?? "etsy") === channel,
+    );
+    if (coupons.length)
+      sections.push({
+        title: `${label} ${noun} to turn off`,
+        lines: coupons.map(
+          (c) =>
+            `${c.code} (${c.partnerName}, ${TURN_OFF_REASONS[c.reason] ?? c.reason})`,
+        ),
+        note: `Turn these off in ${label}, then mark each one off in Mantle.`,
+      });
+  }
 
   if (facts.codesUsedAfterEnd.length)
     sections.push({
@@ -241,7 +262,9 @@ export const ownerDigest = (
         (c) =>
           `${c.code}: ${plural(c.orders, "order", "orders")}, latest ${formatDay(c.latestOn)}`,
       ),
-      note: "These orders earn nothing. Turn the coupon off in Etsy if it is still on.",
+      note: facts.codesUsedAfterEnd.every((c) => c.channel === "halo")
+        ? "These orders earn nothing. Turn the discount code off in Halo if it is still on."
+        : "These orders earn nothing. Turn the coupon off in Etsy if it is still on.",
     });
 
   if (facts.taxForms?.partners.length)

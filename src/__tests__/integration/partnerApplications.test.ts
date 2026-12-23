@@ -13,6 +13,7 @@ import {
   validateApplication,
 } from "lib/partners/applications";
 import { codeCandidates } from "lib/partners/channelCodes";
+import { codeAlerts } from "lib/partners/codes";
 import { setupTestContext } from "test/setup/testContext";
 
 import type { ExecutionResult } from "graphql";
@@ -107,11 +108,14 @@ describe("partner applications", () => {
       })
     ).secret;
 
-  const seed = async ({ etsy = true } = {}) => {
+  const seed = async ({
+    etsy = true,
+    haloStoreId = null,
+  }: { etsy?: boolean; haloStoreId?: string | null } = {}) => {
     await setModule(ctx.db, ORG, "partners", true);
     const programId = await one(
-      "insert into partner_program (organization_id, name, etsy_shop) values ($1, 'Creators', $2) returning id",
-      [ORG, etsy ? "matterforgeco" : null],
+      "insert into partner_program (organization_id, name, etsy_shop, halo_store_id) values ($1, 'Creators', $2, $3) returning id",
+      [ORG, etsy ? "matterforgeco" : null, haloStoreId],
     );
     await ctx.pool.query(
       "insert into commission_rule (organization_id, program_id, rate) values ($1, $2, 0.10)",
@@ -346,6 +350,37 @@ describe("partner applications", () => {
       )
     ).rows[0];
     expect(counts).toEqual({ partners: 1, codes: 1 });
+  });
+
+  test("a Halo program's code waits to be created in Halo", async () => {
+    await seed({
+      etsy: false,
+      haloStoreId: "8bed502c-0000-4000-8000-000000000001",
+    });
+    const id = await submitPartnerApplication(ctx.db, ORG, apply());
+    await approvePartnerApplication(ctx.db, {
+      organizationId: ORG,
+      applicationId: id,
+      reviewer: owner.id,
+    });
+
+    const [code] = (
+      await ctx.pool.query(
+        "select code, channel, etsy_coupon_pending from referral_code",
+      )
+    ).rows;
+    expect(code).toEqual({
+      code: "AUDREY",
+      channel: "halo",
+      etsy_coupon_pending: true,
+    });
+
+    const query = async (text: string, values: unknown[]) =>
+      (await ctx.pool.query(text, values)).rows;
+    const alerts = await codeAlerts(query, ORG);
+    expect(alerts.couponsToCreate).toMatchObject([
+      { code: "AUDREY", channel: "halo" },
+    ]);
   });
 
   test("a non-Etsy program's code is not listed to create", async () => {
