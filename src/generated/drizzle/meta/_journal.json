@@ -463,6 +463,20 @@
       "when": 1797891534787,
       "tag": "0065_pale_cerise",
       "breakpoints": true
+    },
+    {
+      "idx": 66,
+      "version": "7",
+      "when": 1797907474102,
+      "tag": "0066_wonderful_hex",
+      "breakpoints": true
+    },
+    {
+      "idx": 67,
+      "version": "7",
+      "when": 1797909201911,
+      "tag": "0067_jittery_scarlet_spider",
+      "breakpoints": true
     }
   ]
 }

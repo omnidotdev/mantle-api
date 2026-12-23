@@ -74,6 +74,27 @@ describe("ownerDigest", () => {
     expect(email.html).toContain("<h3>Ready to pay</h3>");
   });
 
+  test("lists Halo discount codes to turn off apart from Etsy coupons", () => {
+    const email = ownerDigest(
+      {
+        ...quiet,
+        couponsToTurnOff: [
+          { code: "ANN", partnerName: "Ann", reason: "code_off", channel: "halo" },
+          { code: "BEA", partnerName: "Bea", reason: "partner_ended", channel: "etsy" },
+        ],
+        codesUsedAfterEnd: [
+          { code: "ANN", orders: 1, latestOn: "2026-11-28", channel: "halo" },
+        ],
+      },
+      "Aerial",
+    )!;
+
+    expect(email.text).toContain("Etsy coupons to turn off\n- BEA");
+    expect(email.text).toContain("Halo discount codes to turn off\n- ANN");
+    expect(email.text).toContain("Turn these off in Halo, then mark each one off in Mantle.");
+    expect(email.text).toContain("Turn the discount code off in Halo if it is still on.");
+  });
+
   test("lists 1099-NEC partners in January at that year's threshold and escapes names in html", () => {
     const email = ownerDigest(
       {

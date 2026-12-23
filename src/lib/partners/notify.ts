@@ -114,7 +114,7 @@ const digestFacts = async (
 ): Promise<DigestFacts> => {
   const programs = await rowsOf(
     db,
-    sql`SELECT id, currency, hold_days FROM partner_program WHERE organization_id = ${organizationId} ORDER BY created_at`,
+    sql`SELECT id, currency, hold_days, halo_store_id FROM partner_program WHERE organization_id = ${organizationId} ORDER BY created_at`,
   );
   const partners = await rowsOf(
     db,
@@ -139,7 +139,8 @@ const digestFacts = async (
       day,
     )) {
       reviewCount += s.reviewCount;
-      if (s.pendingCount > 0)
+      // Halo reports its own refunds, so its program needs no Etsy export
+      if (s.pendingCount > 0 && !program.halo_store_id)
         longestPendingHold = Math.max(
           longestPendingHold ?? 0,
           Number(program.hold_days),

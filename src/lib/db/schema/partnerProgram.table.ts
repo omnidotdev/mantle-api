@@ -9,6 +9,7 @@ import {
   text,
   timestamp,
   uniqueIndex,
+  uuid,
 } from "drizzle-orm/pg-core";
 
 import { generateDefaultDate, generateDefaultId } from "lib/db/util";
@@ -40,6 +41,16 @@ export const partnerProgramTable = pgTable(
       .default("25.00"),
     /** Etsy shop name, for the partner's coupon link */
     etsyShop: text("etsy_shop"),
+    /**
+     * The Halo store whose orders credit partners' codes (halo.order.*
+     * events), in this program's workspace; at most one program per store
+     */
+    haloStoreId: uuid("halo_store_id"),
+    /**
+     * The Halo store's storefront, e.g. https://aerialbiotechnics.com;
+     * partners' links open it with `?code=<code>` so the code is applied
+     */
+    haloStoreUrl: text("halo_store_url"),
     /** Percent off the buyer gets with a partner's code */
     buyerDiscountPercent: integer("buyer_discount_percent")
       .notNull()
@@ -100,6 +111,10 @@ export const partnerProgramTable = pgTable(
   (table) => [
     uniqueIndex().on(table.id),
     index("partner_program_organization_id_idx").on(table.organizationId),
+    uniqueIndex("partner_program_organization_halo_store_idx").on(
+      table.organizationId,
+      table.haloStoreId,
+    ),
     check(
       "partner_program_status_check",
       sql`${table.status} in ('active','paused')`,
@@ -116,6 +131,10 @@ export const partnerProgramTable = pgTable(
     check(
       "partner_program_link_site_check",
       sql`${table.linkSite} is null or ${table.linkSite} ~ '^https://[a-z0-9.-]+[a-z0-9]$'`,
+    ),
+    check(
+      "partner_program_halo_store_url_check",
+      sql`${table.haloStoreUrl} is null or ${table.haloStoreUrl} ~ '^https://[a-z0-9.-]+[a-z0-9]$'`,
     ),
     check(
       "partner_program_terms_version_check",

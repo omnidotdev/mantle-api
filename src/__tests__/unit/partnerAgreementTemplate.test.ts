@@ -183,6 +183,19 @@ describe("agreement values", () => {
     expect(values["[COMPANY NAME]"]).toBeNull();
   });
 
+  test("a Halo program links to its storefront with the code", () => {
+    const values = agreementValues({
+      ...facts,
+      etsyShop: null,
+      haloStoreUrl: "https://aerialbiotechnics.com",
+    });
+
+    expect(values["[SHOP]"]).toBe("the Northwind Goods shop");
+    expect(values["[LINK]"]).toBe(
+      `\`https://aerialbiotechnics.com/?code=${String(facts.code).toLowerCase()}\``,
+    );
+  });
+
   test("a partner's levels read from their first rate", () => {
     expect(
       agreementValues({

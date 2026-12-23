@@ -20,8 +20,11 @@ import { referralCodeTable } from "./referralCode.table";
 import type { InferInsertModel, InferSelectModel } from "drizzle-orm";
 
 export const CONVERSION_STATES = ["counted", "review", "excluded"] as const;
-/** Where a sale happened: an Etsy order, or a paid Omni subscription invoice */
-export const CONVERSION_CHANNELS = ["etsy", "omni"] as const;
+/**
+ * Where a sale happened: an Etsy order, a paid Omni subscription invoice, or
+ * a Halo store order
+ */
+export const CONVERSION_CHANNELS = ["etsy", "omni", "halo"] as const;
 /** How it reached Mantle: an uploaded export, or an event from another product */
 export const CONVERSION_SOURCES = ["csv", "event"] as const;
 /** What credited the partner: a coupon code, or a referral link */
@@ -51,6 +54,12 @@ export type ConversionFacts = {
    */
   refunded?: number | null;
   charged?: number | null;
+  /**
+   * Halo orders only: what the items the code does not cover sold for, which
+   * earns no commission. Absent when the order did not say which items the
+   * code covers
+   */
+  notCovered?: number | null;
 };
 
 /**
@@ -93,10 +102,13 @@ export const conversionTable = pgTable(
       .$type<(typeof CONVERSION_ATTRIBUTIONS)[number]>()
       .notNull()
       .default("code"),
-    /** The channel's order id (Etsy receipt id, Omni invoice id) */
+    /** The channel's order id (Etsy receipt id, Omni invoice id, Halo order id) */
     externalOrderId: text("external_order_id").notNull(),
     occurredOn: date("occurred_on", { mode: "string" }).notNull(),
-    /** Item total after the coupon, no shipping or tax; a human may correct it */
+    /**
+     * Item total after the coupon (on a Halo order, of the items the code
+     * covers), no shipping or tax; a human may correct it
+     */
     baseAmount: numeric("base_amount", { precision: 12, scale: 2 }).notNull(),
     currency: text().notNull(),
     state: text().$type<(typeof CONVERSION_STATES)[number]>().notNull(),
@@ -130,7 +142,10 @@ export const conversionTable = pgTable(
     index("conversion_referral_code_id_idx").on(table.referralCodeId),
     index("conversion_occurred_on_idx").on(table.occurredOn),
     index("conversion_state_idx").on(table.state),
-    check("conversion_channel_check", sql`${table.channel} in ('etsy','omni')`),
+    check(
+      "conversion_channel_check",
+      sql`${table.channel} in ('etsy','omni','halo')`,
+    ),
     check("conversion_source_check", sql`${table.source} in ('csv','event')`),
     check(
       "conversion_attribution_check",

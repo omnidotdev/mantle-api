@@ -348,6 +348,25 @@ describe("dispatchPartner", () => {
     expect(signet).toHaveLength(0);
   });
 
+  test("a Halo program's welcome links to its storefront with the code", async () => {
+    const sent = mockHerald();
+    mockSignet();
+    await ctx.pool.query(
+      "insert into referral_code (organization_id, partner_id, code) values ($1, $2, 'AUD10')",
+      [ORG, partnerId],
+    );
+    await ctx.pool.query(
+      "update partner_program set etsy_shop = null, halo_store_id = gen_random_uuid(), halo_store_url = 'https://aerialbiotechnics.com', welcome_message = 'Your link: [LINK]' where id = $1",
+      [programId],
+    );
+
+    const result = await dispatch();
+    expect(result.errors).toBeUndefined();
+    expect(sent[0]!.text).toBe(
+      "Your link: https://aerialbiotechnics.com/?code=aud10\n",
+    );
+  });
+
   test("no verified sender: refused before anything is sent", async () => {
     const sent = mockHerald(["other.test"]);
     const signet = mockSignet();
