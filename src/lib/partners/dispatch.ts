@@ -26,6 +26,7 @@ import {
   missingWelcomeBlanks,
   welcomeEmail,
 } from "./emails";
+import { partnerLink } from "./links";
 import { fromOf, workspaceSender } from "./notify";
 import { sendPartnerOnboarding } from "./onboarding";
 import { PartnerLedgerError, toCents } from "./store";
@@ -93,6 +94,7 @@ const loadPartner = async (
                  pe.first_name, pe.middle_name, pe.last_name, co.name AS company,
                  nullif(trim(coalesce(pe.emails[1], co.email, '')), '') AS email,
                  prog.id AS program_id, prog.name AS program_name, prog.etsy_shop,
+                 prog.link_site, prog.recurring_months,
                  prog.buyer_discount_percent, prog.minimum_payout, prog.hold_days,
                  prog.currency, prog.partner_sender_email,
                  prog.welcome_subject, prog.welcome_message,
@@ -188,9 +190,14 @@ export const dispatchPartner = async (
     "[NAME]": firstName,
     "[FULL NAME]": fullName,
     "[CODE]": code.code,
-    "[LINK]": etsyShop
-      ? `https://${etsyShop.toLowerCase()}.etsy.com?coupon=${code.code}`
-      : null,
+    "[LINK]": partnerLink(
+      {
+        etsyShop,
+        linkSite:
+          typeof partner.link_site === "string" ? partner.link_site : null,
+      },
+      code.code,
+    ),
     "[DISCOUNT]":
       partner.buyer_discount_percent == null
         ? null
@@ -198,6 +205,10 @@ export const dispatchPartner = async (
     "[RATE]": rateText(
       (partner.partner_rule as Rule) ?? (partner.program_rule as Rule),
     ),
+    "[MONTHS]":
+      partner.recurring_months == null
+        ? null
+        : String(Number(partner.recurring_months)),
     "[MINIMUM]": formatWholeMoney(
       toCents(String(partner.minimum_payout ?? "0")),
       currency,

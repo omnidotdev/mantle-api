@@ -337,6 +337,7 @@ export const WELCOME_BLANKS = [
   "[LINK]",
   "[DISCOUNT]",
   "[RATE]",
+  "[MONTHS]",
   "[MINIMUM]",
   "[HOLD DAYS]",
   "[BRAND]",

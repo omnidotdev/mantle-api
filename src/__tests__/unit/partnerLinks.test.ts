@@ -1,0 +1,44 @@
+import { describe, expect, test } from "bun:test";
+
+import {
+  etsyCouponLink,
+  linkSiteHost,
+  partnerLink,
+  siteReferralLink,
+} from "lib/partners/links";
+
+describe("partner links", () => {
+  test("an Etsy link keeps the code as created", () => {
+    expect(etsyCouponLink("MatterForgeCo", "AUDREY")).toBe(
+      "https://matterforgeco.etsy.com?coupon=AUDREY",
+    );
+  });
+
+  test("a site link points home with the code lowercased as ref", () => {
+    expect(siteReferralLink("https://omni.dev", "JANE")).toBe(
+      "https://omni.dev/?ref=jane",
+    );
+  });
+
+  test("no link without a site, shop or code", () => {
+    expect(siteReferralLink(null, "JANE")).toBeNull();
+    expect(siteReferralLink("https://omni.dev", " ")).toBeNull();
+    expect(etsyCouponLink("", "JANE")).toBeNull();
+    expect(partnerLink({}, "JANE")).toBeNull();
+  });
+
+  test("the Etsy shop wins when a program has both", () => {
+    expect(
+      partnerLink({ etsyShop: "shop", linkSite: "https://omni.dev" }, "JANE"),
+    ).toBe("https://shop.etsy.com?coupon=JANE");
+    expect(partnerLink({ linkSite: "https://omni.dev" }, "JANE")).toBe(
+      "https://omni.dev/?ref=jane",
+    );
+  });
+
+  test("the site's host reads without the scheme", () => {
+    expect(linkSiteHost("https://omni.dev")).toBe("omni.dev");
+    expect(linkSiteHost("not a url")).toBeNull();
+    expect(linkSiteHost(null)).toBeNull();
+  });
+});

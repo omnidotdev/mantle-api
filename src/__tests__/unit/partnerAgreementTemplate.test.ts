@@ -150,6 +150,32 @@ describe("agreement values", () => {
     expect(values["[LINK]"]).toBeNull();
   });
 
+  test("a link program states its site, the referral link and the months", () => {
+    const values = agreementValues({
+      ...facts,
+      etsyShop: null,
+      linkSite: "https://omni.dev",
+      recurringMonths: 12,
+    });
+
+    expect(values["[SHOP]"]).toBe("omni.dev");
+    expect(values["[LINK]"]).toBe("`https://omni.dev/?ref=jane`");
+    expect(values["[MONTHS]"]).toBe("12");
+  });
+
+  test("an Etsy shop wins over a link site", () => {
+    const values = agreementValues({
+      ...facts,
+      linkSite: "https://omni.dev",
+    });
+
+    expect(values["[LINK]"]).toBe("`https://northwindco.etsy.com?coupon=JANE`");
+  });
+
+  test("without recurring months, the months blank stays to be named", () => {
+    expect(agreementValues(facts)["[MONTHS]"]).toBeNull();
+  });
+
   test("without a legal name, the brand is the program's name", () => {
     const values = agreementValues({ ...facts, companyName: null });
 
