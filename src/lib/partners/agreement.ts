@@ -13,6 +13,7 @@ import { sql } from "drizzle-orm";
 import { personLegalNameSql } from "lib/people/legalName";
 import { workspaceDay } from "lib/time/workspaceTimeZone";
 import { brandName } from "./emails";
+import { linkSiteHost, partnerLink } from "./links";
 import { toCents } from "./store";
 
 import type { dbPool } from "lib/db/db";
@@ -36,6 +37,7 @@ export const AGREEMENT_PLACEHOLDERS = [
   "[SHOP]",
   "[LINK]",
   "[RATE]",
+  "[MONTHS]",
   "[HOLD DAYS]",
   "[PAYMENT METHOD]",
   "[MINIMUM]",
@@ -168,6 +170,10 @@ export interface AgreementFacts {
   discountPercent?: number | null;
   /** Etsy shop name, for the shop and the coupon link */
   etsyShop?: string | null;
+  /** The site partner links point to without an Etsy shop, e.g. https://omni.dev */
+  linkSite?: string | null;
+  /** Months a referred customer earns commission from their first payment */
+  recurringMonths?: number | null;
   /** The partner's own rule, else the program's, in force for their next sale */
   rule?: Rule;
   holdDays?: number | null;
@@ -208,10 +214,12 @@ export const agreementValues = (
   const brand =
     (company && brandName(company)) || trimmed(facts.programName) || null;
   const shop = trimmed(facts.etsyShop)?.toLowerCase() ?? null;
+  const site = shop ? null : linkSiteHost(facts.linkSite);
   const code = trimmed(facts.code);
   const discount =
     facts.discountPercent == null ? null : String(facts.discountPercent);
   const method = trimmed(facts.paymentMethod);
+  const link = partnerLink({ etsyShop: shop, linkSite: facts.linkSite }, code);
 
   return {
     "[BRAND]": brand,
@@ -224,10 +232,11 @@ export const agreementValues = (
       : null,
     "[CODE]": code,
     "[DISCOUNT]": discount && `${discount}%`,
-    "[SHOP]": brand && `the ${brand}${shop ? " Etsy" : ""} shop`,
-    "[LINK]":
-      shop && code ? `\`https://${shop}.etsy.com?coupon=${code}\`` : null,
+    "[SHOP]": site ?? (brand && `the ${brand}${shop ? " Etsy" : ""} shop`),
+    "[LINK]": link && `\`${link}\``,
     "[RATE]": rateText(facts.rule ?? null),
+    "[MONTHS]":
+      facts.recurringMonths == null ? null : String(facts.recurringMonths),
     "[HOLD DAYS]": facts.holdDays == null ? null : String(facts.holdDays),
     "[PAYMENT METHOD]": method && paymentMethodMidSentence(method),
     "[MINIMUM]":
@@ -298,6 +307,7 @@ export const loadAgreementSource = async (
                  coalesce(nullif(trim(coalesce(${personLegalNameSql}, co.name, '')), ''),
                    nullif(trim(coalesce(pe.emails[1], co.email, '')), '')) AS name,
                  prog.name AS program_name, prog.terms, prog.etsy_shop,
+                 prog.link_site, prog.recurring_months,
                  prog.buyer_discount_percent, prog.hold_days, prog.minimum_payout,
                  prog.currency, prog.terms_version,
                  prog.terms_version_date::text AS terms_version_date,
@@ -334,6 +344,8 @@ export const loadAgreementSource = async (
       code: text(row.code),
       discountPercent: number(row.buyer_discount_percent),
       etsyShop: text(row.etsy_shop),
+      linkSite: text(row.link_site),
+      recurringMonths: number(row.recurring_months),
       rule: ((row.partner_rule ?? row.program_rule) as Rule) ?? null,
       holdDays: number(row.hold_days),
       paymentMethod: text(row.payout_method),
