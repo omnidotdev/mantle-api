@@ -26,6 +26,7 @@ import createGraphqlContext from "lib/graphql/createGraphqlContext";
 import { armorPlugin, authenticationPlugin } from "lib/graphql/plugins";
 import idpWebhook from "lib/idp/idpWebhook";
 import { maintenanceMiddleware } from "lib/middleware/maintenance";
+import haloPartnersWebhook from "lib/partners/haloPartnersWebhook";
 import omniPartnersWebhook from "lib/partners/omniPartnersWebhook";
 import { startPartnerScheduler } from "lib/partners/scheduler";
 import signetWebhook from "lib/partners/signetWebhook";
@@ -97,6 +98,9 @@ const app = new Elysia()
   // Omni's own partner program: referred sign-ups and their paid and
   // refunded invoices (only in the workspace OMNI_PARTNERS_ORGANIZATION_ID names)
   .use(omniPartnersWebhook)
+  // Halo store orders that used a partner's code, and their cancels and
+  // refunds (in the program naming the order's store)
+  .use(haloPartnersWebhook)
   // A workspace's people for machine readers holding a workspace API key
   .use(peopleApi)
   // Variant print files for workspace members (TEMPORARY until Foundry)

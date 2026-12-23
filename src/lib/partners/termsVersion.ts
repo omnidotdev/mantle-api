@@ -17,6 +17,7 @@ const AGREEMENT_FIELDS = [
   ["etsyShop", "etsy_shop", "text"],
   ["linkSite", "link_site", "text"],
   ["recurringMonths", "recurring_months", "number"],
+  ["haloStoreUrl", "halo_store_url", "text"],
 ] as const;
 
 const same = (before: unknown, after: unknown, kind: "text" | "number") => {
@@ -39,7 +40,8 @@ export const termsVersionRefusal = async (
 ): Promise<string | null> => {
   const [program] = await query(
     `SELECT terms, hold_days, minimum_payout, buyer_discount_percent, etsy_shop,
-            link_site, recurring_months, terms_version,
+            link_site, recurring_months, halo_store_url,
+            terms_version,
             (SELECT count(*)::int FROM partner
               WHERE program_id = $1 AND agreement_text IS NOT NULL
                 AND agreement_terms_version = prog.terms_version) AS on_current,

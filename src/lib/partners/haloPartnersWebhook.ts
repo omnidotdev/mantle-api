@@ -1,0 +1,244 @@
+import { Elysia, t } from "elysia";
+
+import { HALO_PARTNERS_WEBHOOK_SECRET } from "lib/config/env.config";
+import { dbPool } from "lib/db/db";
+import { eventTime, readVortexEvent } from "lib/vortex/signedEvent";
+import {
+  findHaloProgram,
+  recordHaloOrder,
+  recordHaloOrderCancelled,
+  recordHaloRefund,
+} from "./haloOrders";
+import { emitCommissionEvents } from "./ledger";
+
+import type { HaloOrderLine } from "./haloOrders";
+
+/** Longest id kept from an event */
+const MAX_ID = 128;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const CURRENCY = /^[A-Za-z]{3}$/;
+/** Longest code kept; partner codes are at most 20 */
+const MAX_CODE = 64;
+
+const id = (value: unknown): string | undefined =>
+  typeof value === "string" && value.trim() && value.length <= MAX_ID
+    ? value.trim()
+    : undefined;
+
+const uuid = (value: unknown): string | undefined =>
+  typeof value === "string" && UUID.test(value)
+    ? value.toLowerCase()
+    : undefined;
+
+/** A whole, non-negative amount in minor units */
+const minorAmount = (value: unknown): number | undefined =>
+  typeof value === "number" && Number.isSafeInteger(value) && value >= 0
+    ? value
+    : undefined;
+
+/** An optional amount: absent or null reads as zero */
+const optionalMinor = (value: unknown): number | undefined =>
+  value === undefined || value === null ? 0 : minorAmount(value);
+
+const currencyOf = (value: unknown): string | undefined =>
+  typeof value === "string" && CURRENCY.test(value)
+    ? value.toUpperCase()
+    : undefined;
+
+const codeOf = (value: unknown): string | undefined =>
+  typeof value === "string" && value.trim() && value.length <= MAX_CODE
+    ? value.trim()
+    : undefined;
+
+/** Most lines read from one order */
+const MAX_LINES = 500;
+
+/**
+ * The order's lines with the code's coverage, or null when the order does not
+ * say which lines the code covers: no lines, an older payload without
+ * coverage, a line Halo recorded none for, or one that does not add up. The
+ * order then earns on its whole item subtotal after the discount, as before
+ * Halo said
+ */
+const coveredLinesOf = (value: unknown): HaloOrderLine[] | null => {
+  if (!Array.isArray(value) || value.length === 0 || value.length > MAX_LINES)
+    return null;
+
+  const lines: HaloOrderLine[] = [];
+  for (const raw of value) {
+    if (!raw || typeof raw !== "object") return null;
+    const line = raw as Record<string, unknown>;
+    const total = minorAmount(line.total);
+    const discountAmount = minorAmount(line.discountAmount);
+    if (
+      typeof line.discountApplied !== "boolean" ||
+      total === undefined ||
+      discountAmount === undefined ||
+      discountAmount > total
+    )
+      return null;
+    lines.push({
+      discountApplied: line.discountApplied,
+      total,
+      discountAmount,
+    });
+  }
+
+  return lines;
+};
+
+interface HaloPartnersWebhookDeps {
+  /** Database client, defaults to the production pool */
+  db?: typeof dbPool;
+  /**
+   * Shared secret Vortex signs these events with, defaults to
+   * HALO_PARTNERS_WEBHOOK_SECRET. When unset every request is refused (fail
+   * closed)
+   */
+  webhookSecret?: string;
+}
+
+/**
+ * `POST /webhooks/halo-partners`: Halo store orders for partner programs
+ * that sell on Halo, delivered by Vortex as HMAC-signed CloudEvents
+ * (envelope mode, `x-vortex-signature`, hex HMAC-SHA256 of the raw body).
+ * Each event lands in the program naming its Halo store in the store's own
+ * workspace (lib/partners/haloOrders); an event for a store no program names
+ * is acked without effect.
+ *
+ * `halo.order.confirmed` credits an order that used a partner's code, on
+ * the items the code covers when the order says which (its lines'
+ * `discountApplied` and `discountAmount`), else on its item subtotal,
+ * `halo.order.cancelled` and a full `halo.payment.refunded` undo it, and a
+ * partial refund holds it for review. Every other event, and one missing
+ * what it needs, is acked without effect.
+ *
+ * No secret is a 503, a missing or bad signature a 401, an unreadable body a
+ * 400, and a failed write a 500 so Vortex retries it (every write is
+ * idempotent). Never logs buyer details
+ */
+export const createHaloPartnersWebhook = ({
+  db = dbPool,
+  webhookSecret = HALO_PARTNERS_WEBHOOK_SECRET,
+}: HaloPartnersWebhookDeps = {}) =>
+  new Elysia({ name: "halo-partners-webhook" }).post(
+    "/webhooks/halo-partners",
+    async ({ request, headers, set }) => {
+      const read = readVortexEvent(
+        await request.text(),
+        headers["x-vortex-signature"],
+        webhookSecret,
+        "HALO_PARTNERS_WEBHOOK_SECRET",
+      );
+      if (!read.ok) {
+        set.status = read.status;
+        return { error: read.error };
+      }
+
+      const { event } = read;
+      const data = event.data ?? {};
+      const type = String(event.type);
+      if (
+        type !== "halo.order.confirmed" &&
+        type !== "halo.order.cancelled" &&
+        type !== "halo.payment.refunded"
+      )
+        return { received: true };
+
+      const orderId = uuid(data.orderId);
+      const storeId = uuid(data.storeId);
+      const organizationId = id(data.organizationId);
+      if (!orderId || !storeId || !organizationId) return { received: true };
+
+      try {
+        const program = await findHaloProgram(db, organizationId, storeId);
+        if (!program) return { received: true };
+
+        if (type === "halo.order.confirmed") {
+          const code = codeOf(data.discountCode);
+          const currency = currencyOf(data.currency);
+          const subtotal = minorAmount(data.subtotal);
+          const total = minorAmount(data.total);
+          const discountTotal = optionalMinor(data.discountTotal);
+          const shippingTotal = optionalMinor(data.shippingTotal);
+          const taxTotal = optionalMinor(data.taxTotal);
+          if (
+            !code ||
+            !currency ||
+            subtotal === undefined ||
+            total === undefined ||
+            discountTotal === undefined ||
+            shippingTotal === undefined ||
+            taxTotal === undefined
+          )
+            return { received: true };
+
+          const { outcome, events } = await recordHaloOrder(
+            db,
+            organizationId,
+            program.id,
+            {
+              orderId,
+              code,
+              currency,
+              subtotal,
+              discountTotal,
+              shippingTotal,
+              taxTotal,
+              total,
+              lines: coveredLinesOf(data.lines),
+              confirmedAt: eventTime(event.time),
+            },
+          );
+          emitCommissionEvents(events);
+          // biome-ignore lint/suspicious/noConsole: webhook observability
+          console.log(`[Halo partners] order ${orderId} confirmed: ${outcome}`);
+        } else if (type === "halo.order.cancelled") {
+          const { outcome, events } = await recordHaloOrderCancelled(
+            db,
+            organizationId,
+            orderId,
+          );
+          emitCommissionEvents(events);
+          // biome-ignore lint/suspicious/noConsole: webhook observability
+          console.log(`[Halo partners] order ${orderId} cancelled: ${outcome}`);
+        } else {
+          const refundedAmount = minorAmount(data.refundedAmount);
+          const currency = currencyOf(data.currency);
+          if (
+            refundedAmount === undefined ||
+            !currency ||
+            typeof data.full !== "boolean"
+          )
+            return { received: true };
+
+          const { outcome, events } = await recordHaloRefund(
+            db,
+            organizationId,
+            { orderId, refundedAmount, currency, full: data.full },
+          );
+          emitCommissionEvents(events);
+          // biome-ignore lint/suspicious/noConsole: webhook observability
+          console.log(`[Halo partners] order ${orderId} refunded: ${outcome}`);
+        }
+      } catch (err) {
+        console.error(
+          `[Halo partners] failed to record ${type}:`,
+          err instanceof Error ? err.message : "unknown error",
+        );
+        set.status = 500;
+        return { error: "Internal Server Error" };
+      }
+
+      return { received: true };
+    },
+    {
+      headers: t.Object({
+        "x-vortex-signature": t.Optional(t.String()),
+      }),
+    },
+  );
+
+const haloPartnersWebhook = createHaloPartnersWebhook();
+
+export default haloPartnersWebhook;
