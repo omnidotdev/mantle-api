@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { createHmac } from "node:crypto";
 
+import { resolveConversion } from "lib/partners/ledger";
 import { createOmniPartnersWebhook } from "lib/partners/omniPartnersWebhook";
 import { partnerStatements } from "lib/partners/payouts";
 import { hashEmail } from "lib/partners/recurring";
@@ -65,6 +66,29 @@ const refunded = (data: Record<string, unknown> = {}) =>
     refundedAt: "2026-02-10T10:00:00.000Z",
     ...data,
   });
+
+// Stripe reports a dispute as it opens, changes and closes; `time` orders the reports
+const disputed = (
+  status: string,
+  time: string,
+  data: Record<string, unknown> = {},
+) => ({
+  ...event("aether.invoice.disputed", "omni.aether", {
+    invoiceId: "in_1",
+    chargeId: "ch_1",
+    disputeId: "dp_1",
+    status,
+    amountDisputed: 3190,
+    currency: "USD",
+    disputedAt: "2026-02-20T10:00:00.000Z",
+    ...data,
+  }),
+  time,
+});
+
+const T1 = "2026-02-20T10:00:00.000Z";
+const T2 = "2026-02-25T10:00:00.000Z";
+const T3 = "2026-03-20T10:00:00.000Z";
 
 describe("POST /webhooks/omni-partners", () => {
   const ctx = setupTestContext();
@@ -599,6 +623,156 @@ describe("POST /webhooks/omni-partners", () => {
       expect((await post(refunded({ invoiceId: "in_unknown" }))).status).toBe(
         200,
       );
+      expect(await conversions()).toMatchObject([{ state: "counted" }]);
+    });
+  });
+
+  describe("aether.invoice.disputed", () => {
+    beforeEach(async () => {
+      await post(referred());
+      await post(paid());
+    });
+
+    const statement = async () =>
+      (await partnerStatements(ctx.db, ORG, programId, "2026-04-01"))[0]!;
+
+    const payAll = async () => {
+      const payout = await one(
+        "insert into payout (organization_id, partner_id, amount, currency, paid_on) values ($1, $2, 5.80, 'USD', '2026-03-10') returning id",
+        [ORG, partnerId],
+      );
+      await ctx.pool.query(
+        "update commission set status = 'paid', approved_at = now(), paid_at = now(), payout_id = $1",
+        [payout],
+      );
+    };
+
+    test("an open dispute holds the invoice for review until it is won", async () => {
+      expect((await post(disputed("needs_response", T1))).status).toBe(200);
+      expect(await conversions()).toMatchObject([
+        { state: "review", review_reason: "disputed" },
+      ]);
+      expect(await commissions()).toMatchObject([
+        { status: "reversed", reversal_reason: "chargeback" },
+      ]);
+
+      // Redelivered, and a later open status: still held, nothing more
+      await post(disputed("needs_response", T1));
+      await post(disputed("under_review", T2));
+      expect(await commissions()).toHaveLength(1);
+
+      // Won: counted again, its commission pending once more
+      await post(disputed("won", T3));
+      expect(await conversions()).toMatchObject([
+        { state: "counted", review_reason: null },
+      ]);
+      expect(await commissions()).toMatchObject([
+        { status: "pending", amount: "5.80", reversal_reason: null },
+      ]);
+    });
+
+    test("an inquiry closed or prevented releases the hold too", async () => {
+      await post(disputed("warning_needs_response", T1));
+      expect(await conversions()).toMatchObject([
+        { state: "review", review_reason: "disputed" },
+      ]);
+      await post(disputed("warning_closed", T2));
+      expect(await conversions()).toMatchObject([{ state: "counted" }]);
+
+      await post(disputed("needs_response", T1, { disputeId: "dp_2" }));
+      expect(await conversions()).toMatchObject([{ state: "review" }]);
+      await post(disputed("prevented", T2, { disputeId: "dp_2" }));
+      expect(await conversions()).toMatchObject([{ state: "counted" }]);
+    });
+
+    test("reports out of order never reopen a closed dispute", async () => {
+      // The closing report arrives first, then the older ones
+      await post(disputed("won", T3));
+      await post(disputed("needs_response", T1));
+      await post(disputed("under_review", T2));
+      expect(await conversions()).toMatchObject([
+        { state: "counted", review_reason: null },
+      ]);
+      expect(await commissions()).toMatchObject([{ status: "pending" }]);
+
+      // A lost dispute stays lost whatever arrives after it
+      await post(disputed("lost", T3, { disputeId: "dp_2" }));
+      await post(disputed("needs_response", T1, { disputeId: "dp_2" }));
+      await post(disputed("under_review", T3, { disputeId: "dp_2" }));
+      expect(await conversions()).toMatchObject([
+        { state: "excluded", review_reason: "disputed" },
+      ]);
+    });
+
+    test("a lost dispute after payout excludes the invoice and claws the commission back", async () => {
+      await payAll();
+      await post(disputed("needs_response", T1));
+      // Held while open: the paid commission stays paid but is not owed
+      expect(await commissions()).toMatchObject([{ status: "paid" }]);
+      expect(await statement()).toMatchObject({ earned: "0.00", owed: "-5.80" });
+
+      await post(disputed("lost", T2));
+      expect(await conversions()).toMatchObject([
+        { state: "excluded", review_reason: "disputed" },
+      ]);
+      expect(await commissions()).toMatchObject([
+        { status: "reversed", reversal_reason: "chargeback" },
+      ]);
+      expect(await statement()).toMatchObject({
+        owed: "-5.80",
+        clawedBack: "5.80",
+      });
+
+      // Redelivered: nothing more
+      await post(disputed("lost", T2));
+      expect(await commissions()).toHaveLength(1);
+    });
+
+    test("a paid invoice held and then won is owed again", async () => {
+      await payAll();
+      await post(disputed("needs_response", T1));
+      await post(disputed("won", T2));
+      expect(await commissions()).toMatchObject([{ status: "paid" }]);
+      expect(await statement()).toMatchObject({ earned: "5.80", owed: "0.00" });
+    });
+
+    test("a held invoice cannot be counted by hand while the dispute is open", async () => {
+      await post(disputed("needs_response", T1));
+      const [{ id }] = (
+        await ctx.pool.query<{ id: string }>("select id from conversion")
+      ).rows as [{ id: string }];
+      const count = () =>
+        resolveConversion(ctx.db, ORG, {
+          conversionId: id,
+          decision: "COUNT",
+          decidedBy: "user-owner",
+        });
+
+      await expect(count()).rejects.toMatchObject({ code: "DISPUTED" });
+
+      await post(disputed("lost", T2));
+      await expect(count()).rejects.toMatchObject({ code: "DISPUTED" });
+    });
+
+    test("an invoice in review for another reason keeps it through a won dispute", async () => {
+      await ctx.pool.query(
+        "update conversion set state = 'review', review_reason = 'currency'",
+      );
+      await post(disputed("needs_response", T1));
+      expect(await conversions()).toMatchObject([
+        { state: "review", review_reason: "currency" },
+      ]);
+      await post(disputed("won", T2));
+      expect(await conversions()).toMatchObject([
+        { state: "review", review_reason: "currency" },
+      ]);
+    });
+
+    test("a dispute on an invoice that earned nothing, or missing its status, is ignored", async () => {
+      expect(
+        (await post(disputed("lost", T1, { invoiceId: "in_unknown" }))).status,
+      ).toBe(200);
+      expect((await post(disputed("", T1))).status).toBe(200);
       expect(await conversions()).toMatchObject([{ state: "counted" }]);
     });
   });

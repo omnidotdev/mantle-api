@@ -484,6 +484,13 @@
       "when": 1797997055457,
       "tag": "0068_red_vampiro",
       "breakpoints": true
+    },
+    {
+      "idx": 69,
+      "version": "7",
+      "when": 1798139695533,
+      "tag": "0069_fast_umar",
+      "breakpoints": true
     }
   ]
 }

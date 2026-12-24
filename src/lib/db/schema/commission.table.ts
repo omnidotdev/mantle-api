@@ -29,6 +29,7 @@ export const COMMISSION_REVERSAL_REASONS = [
   "adjusted",
   "fraud",
   "self_referral",
+  "chargeback",
   "other",
 ] as const;
 
@@ -99,7 +100,7 @@ export const commissionTable = pgTable(
     ),
     check(
       "commission_reversal_reason_check",
-      sql`${table.reversalReason} is null or ${table.reversalReason} in ('refund','adjusted','fraud','self_referral','other')`,
+      sql`${table.reversalReason} is null or ${table.reversalReason} in ('refund','adjusted','fraud','self_referral','chargeback','other')`,
     ),
     check(
       "commission_reversed_has_reason_check",
