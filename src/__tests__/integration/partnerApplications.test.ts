@@ -383,6 +383,38 @@ describe("partner applications", () => {
     ]);
   });
 
+  test("a link program never gives out a code its referral link cannot carry", async () => {
+    const { programId } = await seed({ etsy: false });
+    await ctx.pool.query(
+      "update partner_program set link_site = 'https://omni.dev' where id = $1",
+      [programId],
+    );
+
+    // A code asked for that is too short is refused, saying why
+    const first = await submitPartnerApplication(ctx.db, ORG, apply());
+    await expect(
+      approvePartnerApplication(ctx.db, {
+        organizationId: ORG,
+        applicationId: first,
+        reviewer: owner.id,
+        code: "a",
+      }),
+    ).rejects.toMatchObject({ code: "INVALID_CODE" });
+
+    // A one-letter name gets a longer code than the name alone
+    const short = await submitPartnerApplication(
+      ctx.db,
+      ORG,
+      apply({ name: "Q", email: "q@example.com" }),
+    );
+    const approved = await approvePartnerApplication(ctx.db, {
+      organizationId: ORG,
+      applicationId: short,
+      reviewer: owner.id,
+    });
+    expect(approved.code).toBe("Q2");
+  });
+
   test("a non-Etsy program's code is not listed to create", async () => {
     await seed({ etsy: false });
     const id = await submitPartnerApplication(ctx.db, ORG, apply());

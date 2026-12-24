@@ -362,7 +362,8 @@ export const approvePartnerApplication = async (
     const [application] = await rowsOf(
       tx,
       sql`SELECT a.id, a.name, a.email, a.status, a.partner_id, a.program_id,
-                 prog.etsy_shop, prog.halo_store_id::text AS halo_store_id
+                 prog.etsy_shop, prog.link_site,
+                 prog.halo_store_id::text AS halo_store_id
             FROM partner_application a
             LEFT JOIN partner_program prog ON prog.id = a.program_id
            WHERE a.id = ${applicationId} AND a.organization_id = ${organizationId}
@@ -470,6 +471,16 @@ export const approvePartnerApplication = async (
       name,
       email,
       channel: programChannel(application),
+      program: {
+        etsyShop:
+          typeof application.etsy_shop === "string"
+            ? application.etsy_shop
+            : null,
+        linkSite:
+          typeof application.link_site === "string"
+            ? application.link_site
+            : null,
+      },
       code: requestedCode,
     });
 

@@ -10,6 +10,7 @@ import {
   codeUndeletableReason,
 } from "lib/partners/codes";
 import { applyPartnerLifecycle } from "lib/partners/lifecycle";
+import { linkCodeRefusal, sharesReferralLink } from "lib/partners/links";
 import { termsVersionRefusal } from "lib/partners/termsVersion";
 
 import type { CodeQuery } from "lib/partners/codes";
@@ -45,7 +46,12 @@ const writesIn = (organizationIds: unknown, organizationId: unknown) =>
   typeof organizationId === "string" &&
   (organizationIds.includes("*") || organizationIds.includes(organizationId));
 
-/** Before a code is created: refuse one that is taken or reserved, saying why */
+const text = (value: unknown) => (typeof value === "string" ? value : null);
+
+/**
+ * Before a code is created: refuse one that is taken or reserved, or one the
+ * program's referral link cannot carry, saying why
+ */
 const checkNewCode = async (
   db: Db,
   caller: Caller,
@@ -55,14 +61,77 @@ const checkNewCode = async (
   if (!writesIn(caller.organizationIds, organizationId)) return;
   if (typeof code !== "string" || typeof partnerId !== "string") return;
 
+  const query = queryOf(db);
+  const [program] = await query(
+    `SELECT prog.etsy_shop, prog.link_site
+       FROM partner p JOIN partner_program prog ON prog.id = p.program_id
+      WHERE p.id = $1`,
+    [partnerId],
+  );
+  const tooShort = program
+    ? linkCodeRefusal(
+        {
+          etsyShop: text(program.etsy_shop),
+          linkSite: text(program.link_site),
+        },
+        code,
+      )
+    : null;
+  if (tooShort)
+    throw new GraphQLError(tooShort, { extensions: { code: "INVALID_CODE" } });
+
   const reason = await codeUnavailableReason(
-    queryOf(db),
+    query,
     organizationId as string,
     code,
     partnerId,
   );
   if (reason)
     throw new GraphQLError(reason, { extensions: { code: "CODE_TAKEN" } });
+};
+
+/**
+ * Before a program is edited: refuse giving it a referral link (a link site
+ * and no Etsy shop) while a partner's active code is one the link cannot
+ * carry, naming the code
+ */
+const checkLinkCodes = async (
+  db: Db,
+  caller: Caller,
+  input: Record<string, unknown> | null,
+): Promise<void> => {
+  const patch = input?.patch as Record<string, unknown> | null | undefined;
+  if (!patch || typeof input?.rowId !== "string") return;
+  if (!("linkSite" in patch) && !("etsyShop" in patch)) return;
+
+  const query = queryOf(db);
+  const [row] = await query(
+    "SELECT organization_id, etsy_shop, link_site FROM partner_program WHERE id = $1",
+    [input.rowId],
+  );
+  if (!row || !writesIn(caller.organizationIds, row.organization_id)) return;
+
+  const program = {
+    etsyShop: "etsyShop" in patch ? text(patch.etsyShop) : text(row.etsy_shop),
+    linkSite: "linkSite" in patch ? text(patch.linkSite) : text(row.link_site),
+  };
+  if (!sharesReferralLink(program)) return;
+
+  const codes = await query(
+    `SELECT rc.code FROM referral_code rc
+       JOIN partner p ON p.id = rc.partner_id
+      WHERE p.program_id = $1 AND rc.active
+      ORDER BY rc.code`,
+    [input.rowId],
+  );
+  const refused = codes
+    .map((c) => String(c.code))
+    .find((code) => linkCodeRefusal(program, code));
+  if (refused)
+    throw new GraphQLError(
+      `${refused} is too short to work in a referral link. Give that partner a code of at least 2 letters or digits, or switch it off, before adding a link site`,
+      { extensions: { code: "INVALID_CODE" } },
+    );
 };
 
 /** Before a code is deleted: refuse one orders used, saying why */
@@ -177,6 +246,16 @@ const checkTermsVersion = async (
     });
 };
 
+/** Before a program is edited: the terms version and referral link checks */
+const checkProgramWrite = async (
+  db: Db,
+  caller: Caller,
+  input: Record<string, unknown> | null,
+): Promise<void> => {
+  await checkTermsVersion(db, caller, input);
+  await checkLinkCodes(db, caller, input);
+};
+
 /** Before a partner is created or edited: the agreement writer and pause checks */
 const checkPartnerWrite = async (
   db: Db,
@@ -276,7 +355,9 @@ const afterPartnerWrite: PlanWrapperFn = EXPORTABLE(
  *
  * Referral codes are reserved for good once orders used them
  * (lib/partners/codes): a taken or reserved code is refused with the reason,
- * and a used code cannot be deleted, only switched off
+ * and a used code cannot be deleted, only switched off. In a program whose
+ * partners share a referral link, a code the link cannot carry (a single
+ * character) is refused, and so is adding a link site while one is active
  */
 const PartnerLifecyclePlugin = wrapPlans({
   Mutation: {
@@ -286,7 +367,7 @@ const PartnerLifecyclePlugin = wrapPlans({
       afterPartnerWrite,
     ),
     updatePartner: checkBefore(checkPartnerWrite, ["input"], afterPartnerWrite),
-    updatePartnerProgram: checkBefore(checkTermsVersion, ["input"]),
+    updatePartnerProgram: checkBefore(checkProgramWrite, ["input"]),
     createReferralCode: checkBefore(checkNewCode, ["input", "referralCode"]),
     deleteReferralCode: checkBefore(checkCodeDelete, ["input"]),
   },

@@ -11,6 +11,7 @@
 import { sql } from "drizzle-orm";
 
 import { codeUnavailableReason } from "./codes";
+import { linkCodeRefusal } from "./links";
 import { PartnerLedgerError } from "./store";
 
 import type { dbPool } from "lib/db/db";
@@ -128,8 +129,10 @@ export interface PartnerCode {
 /**
  * The partner's active code (the oldest), else a new one: the code asked
  * for, or the first free one named after them. A new code on a channel with
- * no coupon API is left pending for the owner to create there. Run inside
- * the caller's transaction
+ * no coupon API is left pending for the owner to create there. On a program
+ * whose partners share a referral link, a code the link cannot carry is
+ * refused, held or asked for, and never made. Run inside the caller's
+ * transaction
  */
 export const ensurePartnerCode = async (
   tx: Tx,
@@ -139,10 +142,17 @@ export const ensurePartnerCode = async (
     name: string;
     email: string;
     channel: CodeChannel;
+    /** The program's partner link facts, for codes its referral link must carry */
+    program: { etsyShop?: string | null; linkSite?: string | null };
     /** The code to give them, already normalized (see askedCode) */
     code?: string | null;
   },
 ): Promise<PartnerCode> => {
+  const refuseForLink = (code: string) => {
+    const reason = linkCodeRefusal(input.program, code);
+    if (reason) refuse(reason, "INVALID_CODE");
+  };
+
   const [held] = (
     await tx.execute(
       sql`SELECT code, etsy_coupon_pending FROM referral_code
@@ -150,6 +160,7 @@ export const ensurePartnerCode = async (
            ORDER BY created_at LIMIT 1`,
     )
   ).rows as Array<{ code: string; etsy_coupon_pending: boolean }>;
+  if (held) refuseForLink(held.code);
   if (held)
     return {
       code: held.code,
@@ -163,10 +174,14 @@ export const ensurePartnerCode = async (
       unknown
     >[];
 
+  if (input.code) refuseForLink(input.code);
+
   let code: string | null = null;
   const candidates = input.code
     ? [input.code]
-    : codeCandidates(input.name, input.email);
+    : codeCandidates(input.name, input.email).filter(
+        (candidate) => !linkCodeRefusal(input.program, candidate),
+      );
   for (const candidate of candidates) {
     const reason = await codeUnavailableReason(
       query,
