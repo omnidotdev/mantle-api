@@ -1,0 +1,2 @@
+ALTER TABLE "referral_code" DROP CONSTRAINT "referral_code_channel_check";--> statement-breakpoint
+ALTER TABLE "referral_code" ADD CONSTRAINT "referral_code_channel_check" CHECK ("referral_code"."channel" in ('etsy','halo','link'));

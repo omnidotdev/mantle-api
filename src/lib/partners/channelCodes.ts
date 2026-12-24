@@ -4,8 +4,11 @@
  * create (`referral_code.etsy_coupon_pending`) until the owner confirms it
  * exists in Etsy, and nothing that carries the code goes out before then.
  * A Halo code waits the same way until Mantle creates Halo discounts itself.
- * A channel with a coupon API plugs in at {@link CHANNEL_CODE_CREATORS}: it
- * creates the code there and the code is live at once
+ * A referral link's code (a program with a link site and no Etsy shop) lives
+ * in Mantle alone, so it is live at once and there is nothing to turn off
+ * elsewhere. A channel with a coupon API plugs in at
+ * {@link CHANNEL_CODE_CREATORS}: it creates the code there and the code is
+ * live at once
  */
 
 import { sql } from "drizzle-orm";
@@ -84,20 +87,24 @@ const bindPositional = (text: string, values: readonly unknown[]) => {
 };
 
 /** The sales channel a program's codes live on, as far as Mantle knows */
-export type CodeChannel = "etsy" | "halo" | "none";
+export type CodeChannel = "etsy" | "halo" | "link" | "none";
 
 /**
  * A program's channel: Etsy when it names an Etsy shop, else Halo when it
- * names a Halo store
+ * names a Halo store, else a referral link when it has a link site
+ * (lib/partners/codes reads stored codes the same way, see codeChannelSql)
  */
 export const programChannel = (program: {
   etsy_shop?: unknown;
   halo_store_id?: unknown;
+  link_site?: unknown;
 }): CodeChannel => {
   if (typeof program.etsy_shop === "string" && program.etsy_shop.trim())
     return "etsy";
   if (typeof program.halo_store_id === "string" && program.halo_store_id)
     return "halo";
+  if (typeof program.link_site === "string" && program.link_site.trim())
+    return "link";
 
   return "none";
 };
@@ -105,7 +112,8 @@ export const programChannel = (program: {
 /**
  * How a code becomes live on a channel: `manual` when the owner creates it
  * there by hand and confirms (Etsy, no coupon API; Halo, until Mantle creates
- * its discounts), `live` when there is nothing to create. A channel with a
+ * its discounts), `live` when there is nothing to create (a referral link's
+ * code works as soon as Mantle holds it). A channel with a
  * coupon API adds a creator that makes the code there and answers `live`
  */
 const CHANNEL_CODE_CREATORS: Record<
@@ -114,6 +122,7 @@ const CHANNEL_CODE_CREATORS: Record<
 > = {
   etsy: async () => "manual",
   halo: async () => "manual",
+  link: async () => "live",
   none: async () => "live",
 };
 
@@ -204,7 +213,7 @@ export const ensurePartnerCode = async (
   const pending =
     (await CHANNEL_CODE_CREATORS[input.channel](code)) === "manual";
   // A program on no channel keeps the column's default
-  const channel = input.channel === "halo" ? "halo" : "etsy";
+  const channel = input.channel === "none" ? "etsy" : input.channel;
   await tx.execute(
     sql`INSERT INTO referral_code (organization_id, partner_id, code, channel, etsy_coupon_pending)
         VALUES (${input.organizationId}, ${input.partnerId}, ${code}, ${channel}, ${pending})`,

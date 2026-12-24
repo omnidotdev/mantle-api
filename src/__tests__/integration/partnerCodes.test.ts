@@ -36,6 +36,7 @@ const errorCode = (result: ExecutionResult<unknown>) =>
 const ALERTS = /* GraphQL */ `
   query ($organizationId: String!) {
     partnerCodeAlerts(organizationId: $organizationId) {
+      couponsToCreate { code channel }
       couponsToTurnOff { code partnerName reason }
       codesUsedAfterEnd { code partnerName orders latestOn }
     }
@@ -44,6 +45,7 @@ const ALERTS = /* GraphQL */ `
 
 type Alerts = {
   partnerCodeAlerts: {
+    couponsToCreate: { code: string; channel: string }[];
     couponsToTurnOff: { code: string; partnerName: string; reason: string }[];
     codesUsedAfterEnd: {
       code: string;
@@ -281,6 +283,78 @@ describe("partner codes", () => {
     ]);
     expect(annCode).toBeDefined();
     expect(jane).toBeDefined();
+  });
+
+  test("only codes that live on Etsy or Halo are listed to create or turn off, each under its channel", async () => {
+    const { programId, jane, ann, codeId } = await seed();
+    const kim = await seedPartner(programId, "Kim");
+    const kimCode = await one(
+      "insert into referral_code (organization_id, partner_id, code, channel) values ($1, $2, 'KIM10', 'link') returning id",
+      [ORG, kim],
+    );
+    const annCode = await one(
+      "insert into referral_code (organization_id, partner_id, code, etsy_coupon_pending) values ($1, $2, 'ANN10', true) returning id",
+      [ORG, ann],
+    );
+    await ctx.pool.query(
+      "update referral_code set active = false where id = any($1::uuid[])",
+      [[codeId, kimCode]],
+    );
+    const listed = async () => {
+      const { couponsToCreate } = await alerts();
+      const turnOff = await asMember().execute<{
+        partnerCodeAlerts: { couponsToTurnOff: { code: string; channel: string }[] };
+      }>(
+        /* GraphQL */ `
+          query ($organizationId: String!) {
+            partnerCodeAlerts(organizationId: $organizationId) {
+              couponsToTurnOff { code channel }
+            }
+          }
+        `,
+        { organizationId: ORG },
+      );
+      return {
+        toCreate: couponsToCreate,
+        toTurnOff: turnOff.data!.partnerCodeAlerts.couponsToTurnOff,
+      };
+    };
+
+    // A program on no channel: codes stored as Etsy coupons are Etsy's; a
+    // link code is never listed
+    expect(await listed()).toEqual({
+      toCreate: [{ code: "ANN10", channel: "etsy" }],
+      toTurnOff: [{ code: "JANE10", channel: "etsy" }],
+    });
+
+    // A referral link program: codes stored as Etsy coupons before link codes
+    // had their own channel live in Mantle alone too
+    await ctx.pool.query(
+      "update partner_program set link_site = 'https://omni.dev' where id = $1",
+      [programId],
+    );
+    expect(await listed()).toEqual({ toCreate: [], toTurnOff: [] });
+
+    // With an Etsy shop as well, they are Etsy coupons again
+    await ctx.pool.query(
+      "update partner_program set etsy_shop = 'matterforgeco' where id = $1",
+      [programId],
+    );
+    expect(await listed()).toEqual({
+      toCreate: [{ code: "ANN10", channel: "etsy" }],
+      toTurnOff: [{ code: "JANE10", channel: "etsy" }],
+    });
+
+    // A Halo program's codes stored as Etsy coupons are Halo discount codes
+    await ctx.pool.query(
+      "update partner_program set etsy_shop = null, link_site = null, halo_store_id = gen_random_uuid() where id = $1",
+      [programId],
+    );
+    expect(await listed()).toEqual({
+      toCreate: [{ code: "ANN10", channel: "halo" }],
+      toTurnOff: [{ code: "JANE10", channel: "halo" }],
+    });
+    expect([jane, annCode]).toHaveLength(2);
   });
 
   test("orders using a code after it stopped earning are listed per code, not credited", async () => {

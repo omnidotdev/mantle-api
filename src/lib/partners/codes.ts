@@ -90,6 +90,24 @@ type TurnOffReason =
 type CodeChannel = "etsy" | "halo";
 
 /**
+ * Where a stored code really lives (`rc`, with its program `pg`): a code
+ * stored as an Etsy coupon on a program with no Etsy shop is a Halo code
+ * when the program names a Halo store, else a referral link's code when it
+ * has a link site (as lib/partners/channelCodes programChannel reads a
+ * program). Codes made before referral links had their own channel were
+ * stored as Etsy coupons, so their program decides. A link code lives in
+ * Mantle alone: switched off, or its partner paused, removed or ended, it
+ * stops earning there, so it is never listed to create or turn off
+ */
+const CODE_CHANNEL_SQL = `CASE
+              WHEN rc.channel <> 'etsy' THEN rc.channel
+              WHEN nullif(trim(pg.etsy_shop), '') IS NOT NULL THEN 'etsy'
+              WHEN pg.halo_store_id IS NOT NULL THEN 'halo'
+              WHEN nullif(trim(pg.link_site), '') IS NOT NULL THEN 'link'
+              ELSE 'etsy'
+            END`;
+
+/**
  * An Etsy coupon (or Halo discount code) whose code stopped earning, not yet
  * confirmed off
  */
@@ -139,12 +157,15 @@ const PARTNER_NAME = `coalesce(
 )`;
 
 /**
- * A workspace's Etsy coupons to turn off (their code switched off, or its
- * partner paused, removed or past their end date, and the owner has not
- * confirmed the coupon off), and its codes orders used after they stopped
- * earning, each by code, until the coupon is confirmed off (and again if
- * orders used it on or after that day). Days are the workspace's, in its time
- * zone; `day` is its today when omitted. Never holds buyer data
+ * A workspace's codes to create in Etsy or Halo, its Etsy coupons and Halo
+ * discount codes to turn off (their code switched off, or its partner
+ * paused, removed or past their end date, and the owner has not confirmed it
+ * off), and its codes orders used after they stopped earning, each by code,
+ * until the coupon is confirmed off (and again if orders used it on or after
+ * that day). Each is listed under the channel it really lives on (see
+ * CODE_CHANNEL_SQL), and a referral link's code never is: it stops earning
+ * in Mantle itself. Days are the workspace's, in its time zone; `day` is its
+ * today when omitted. Never holds buyer data
  */
 export const codeAlerts = async (
   query: CodeQuery,
@@ -155,22 +176,28 @@ export const codeAlerts = async (
   const today = day ?? localDay(timeZone);
 
   const toCreate = await query(
-    `SELECT rc.id, rc.code, rc.channel, p.id AS partner_id, ${PARTNER_NAME} AS partner_name
+    `SELECT * FROM (
+     SELECT rc.id, rc.code, ${CODE_CHANNEL_SQL} AS channel, rc.created_at,
+            p.id AS partner_id, ${PARTNER_NAME} AS partner_name
        FROM referral_code rc
        JOIN partner p ON p.id = rc.partner_id
+       JOIN partner_program pg ON pg.id = p.program_id
        LEFT JOIN person pe ON pe.id = p.person_id
        LEFT JOIN company co ON co.id = p.company_id
       WHERE rc.organization_id = $1
-        AND rc.channel IN ('etsy', 'halo')
         AND rc.etsy_coupon_pending
         AND rc.active
         AND p.status NOT IN ('paused', 'removed')
-      ORDER BY rc.created_at, rc.code`,
+     ) codes
+      WHERE channel IN ('etsy', 'halo')
+      ORDER BY created_at, code`,
     [organizationId],
   );
 
   const turnOff = await query(
-    `SELECT rc.id, rc.code, rc.channel, p.id AS partner_id, ${PARTNER_NAME} AS partner_name,
+    `SELECT * FROM (
+     SELECT rc.id, rc.code, ${CODE_CHANNEL_SQL} AS channel,
+            p.id AS partner_id, ${PARTNER_NAME} AS partner_name,
             CASE
               WHEN NOT rc.active THEN 'code_off'
               WHEN p.status = 'removed' THEN 'partner_removed'
@@ -179,25 +206,30 @@ export const codeAlerts = async (
             END AS reason
        FROM referral_code rc
        JOIN partner p ON p.id = rc.partner_id
+       JOIN partner_program pg ON pg.id = p.program_id
        LEFT JOIN person pe ON pe.id = p.person_id
        LEFT JOIN company co ON co.id = p.company_id
       WHERE rc.organization_id = $1
-        AND rc.channel IN ('etsy', 'halo')
         AND rc.etsy_coupon_off_at IS NULL
         AND (NOT rc.active
           OR p.status IN ('paused', 'removed')
           OR (p.ended_on IS NOT NULL AND p.ended_on < $2::date))
-      ORDER BY rc.code`,
+     ) codes
+      WHERE channel IN ('etsy', 'halo')
+      ORDER BY code`,
     [organizationId, today],
   );
 
   // Listed until the coupon is confirmed off, and again if orders used it
   // after that
   const late = await query(
-    `SELECT rc.id, rc.code, rc.channel, p.id AS partner_id, ${PARTNER_NAME} AS partner_name,
+    `SELECT * FROM (
+     SELECT rc.id, rc.code, ${CODE_CHANNEL_SQL} AS channel,
+            p.id AS partner_id, ${PARTNER_NAME} AS partner_name,
             uses.orders, uses.latest_on
        FROM referral_code rc
        JOIN partner p ON p.id = rc.partner_id
+       JOIN partner_program pg ON pg.id = p.program_id
        LEFT JOIN person pe ON pe.id = p.person_id
        LEFT JOIN company co ON co.id = p.company_id
        CROSS JOIN LATERAL (
@@ -208,7 +240,9 @@ export const codeAlerts = async (
         AND uses.orders > 0
         AND (rc.etsy_coupon_off_at IS NULL
           OR uses.latest_on >= (rc.etsy_coupon_off_at AT TIME ZONE $2::text)::date::text)
-      ORDER BY uses.latest_on DESC, rc.code`,
+     ) codes
+      WHERE channel IN ('etsy', 'halo')
+      ORDER BY latest_on DESC, code`,
     [organizationId, timeZone ?? "UTC"],
   );
 

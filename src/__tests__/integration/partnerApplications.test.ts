@@ -415,6 +415,42 @@ describe("partner applications", () => {
     expect(approved.code).toBe("Q2");
   });
 
+  test("a link program's code is a referral link code, live at once and never listed", async () => {
+    const { programId } = await seed({ etsy: false });
+    await ctx.pool.query(
+      "update partner_program set link_site = 'https://omni.dev' where id = $1",
+      [programId],
+    );
+    const id = await submitPartnerApplication(ctx.db, ORG, apply());
+    const approved = await approvePartnerApplication(ctx.db, {
+      organizationId: ORG,
+      applicationId: id,
+      reviewer: owner.id,
+    });
+
+    const [code] = (
+      await ctx.pool.query(
+        "select code, channel, etsy_coupon_pending from referral_code",
+      )
+    ).rows;
+    expect(code).toEqual({
+      code: "AUDREY",
+      channel: "link",
+      etsy_coupon_pending: false,
+    });
+
+    // Switched off, or its partner removed, it is not an Etsy coupon to turn off
+    await ctx.pool.query("update referral_code set active = false");
+    await ctx.pool.query("update partner set status = 'removed' where id = $1", [
+      approved.partnerId,
+    ]);
+    const query = async (text: string, values: unknown[]) =>
+      (await ctx.pool.query(text, values)).rows;
+    const alerts = await codeAlerts(query, ORG);
+    expect(alerts.couponsToCreate).toEqual([]);
+    expect(alerts.couponsToTurnOff).toEqual([]);
+  });
+
   test("a non-Etsy program's code is not listed to create", async () => {
     await seed({ etsy: false });
     const id = await submitPartnerApplication(ctx.db, ORG, apply());

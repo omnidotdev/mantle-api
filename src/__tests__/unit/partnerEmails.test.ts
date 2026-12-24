@@ -95,6 +95,23 @@ describe("ownerDigest", () => {
     expect(email.text).toContain("Turn the discount code off in Halo if it is still on.");
   });
 
+  test("says where to turn off codes used late when they are on both Etsy and Halo", () => {
+    const email = ownerDigest(
+      {
+        ...quiet,
+        codesUsedAfterEnd: [
+          { code: "ANN", orders: 1, latestOn: "2026-11-28", channel: "halo" },
+          { code: "BEA", orders: 2, latestOn: "2026-11-20", channel: "etsy" },
+        ],
+      },
+      "Aerial",
+    )!;
+
+    expect(email.text).toContain(
+      "Turn each code off in Etsy or Halo, wherever it is still on.",
+    );
+  });
+
   test("lists 1099-NEC partners in January at that year's threshold and escapes names in html", () => {
     const email = ownerDigest(
       {
