@@ -33,6 +33,7 @@ export const TABLE_OWNERSHIP: Record<string, Ownership> = {
   organization_settings: { kind: "org" },
   partner: { kind: "org" },
   partner_application: { kind: "org" },
+  partner_non_cash_item: { kind: "org" },
   partner_product_pick: { kind: "org" },
   partner_program: { kind: "org" },
   payout: { kind: "org" },
@@ -90,9 +91,10 @@ export const TABLE_OWNERSHIP: Record<string, Ownership> = {
 
 /**
  * Tables only a workspace owner or admin may write: workspace-wide settings,
- * custom field definitions, sales channel connections, and partner programs
- * and commission rules (what partners are paid). `channel_connection` reads are admin-only too
- * (OrganizationScopePlugin)
+ * custom field definitions, sales channel connections, partner programs and
+ * commission rules (what partners are paid), and the non-cash items partners
+ * were given (what their tax forms count). `channel_connection` reads are
+ * admin-only too (OrganizationScopePlugin)
  */
 const ADMIN_TABLES: ReadonlySet<string> = new Set([
   "api_key",
@@ -101,6 +103,7 @@ const ADMIN_TABLES: ReadonlySet<string> = new Set([
   "custom_field",
   "document_numbering_config",
   "organization_settings",
+  "partner_non_cash_item",
   "partner_program",
 ]);
 
