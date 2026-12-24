@@ -120,7 +120,7 @@ describe("ownerDigest", () => {
         taxForms: {
           year: 2026,
           thresholdCents: 200000,
-          partners: [{ name: "Tom <& Co>", paidCents: 210000 }],
+          partners: [{ name: "Tom <& Co>", paidCents: 210000, nonCashCents: 0 }],
         },
       },
       "MatterForge",
@@ -140,12 +140,37 @@ describe("ownerDigest", () => {
         taxForms: {
           year: 2025,
           thresholdCents: 60000,
-          partners: [{ name: "Tom", paidCents: 61000 }],
+          partners: [{ name: "Tom", paidCents: 61000, nonCashCents: 0 }],
         },
       },
       "MatterForge",
     )!;
     expect(earlier.text).toContain("paid $600 or more in 2025");
+  });
+
+  test("says how much of a 1099-NEC partner's pay was free products or plan access", () => {
+    const email = ownerDigest(
+      {
+        ...quiet,
+        day: "2027-01-01",
+        taxForms: {
+          year: 2026,
+          thresholdCents: 200000,
+          partners: [
+            { name: "Ann", paidCents: 210000, nonCashCents: 30000 },
+            { name: "Tom", paidCents: 250000, nonCashCents: 0 },
+          ],
+        },
+      },
+      "Aerial",
+    )!;
+
+    expect(email.text).toContain(
+      "- Ann: $2,100.00 paid, $300.00 of it in free products or plan access\n- Tom: $2,500.00 paid",
+    );
+    expect(email.text).toContain(
+      "counting the retail value of free products and plan access they were given",
+    );
   });
 
   test("flags an ended partner's final payment, unsent statements and the export to import", () => {

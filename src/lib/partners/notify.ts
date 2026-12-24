@@ -177,34 +177,53 @@ const digestFacts = async (
   const alerts = await codeAlerts(query, organizationId, day);
   const imports = await partnerImportStatus(query, organizationId);
 
-  // In January, last year's payments for 1099-NEC, at that year's threshold
+  // In January, last year's payments for 1099-NEC, at that year's threshold:
+  // cash paid plus the retail value of what partners were given instead, per
+  // person (or company) across the workspace's programs
   let taxForms: DigestFacts["taxForms"] = null;
   if (day.slice(5, 7) === "01") {
     const year = Number(day.slice(0, 4)) - 1;
     const thresholdCents = form1099ThresholdCents(year);
     const paid = await rowsOf(
       db,
-      sql`SELECT coalesce(${personLegalNameSql}, co.name, '') AS name,
-                 sum(po.amount) AS paid
-            FROM payout po
-            JOIN partner p ON p.id = po.partner_id
+      sql`WITH paid AS (
+            SELECT po.partner_id, po.amount AS cash, 0::numeric AS non_cash
+              FROM payout po
+             WHERE po.organization_id = ${organizationId}
+               AND po.voided_at IS NULL
+               AND po.paid_on >= make_date(${year}::int, 1, 1)
+               AND po.paid_on < make_date(${year}::int + 1, 1, 1)
+            UNION ALL
+            SELECT ni.partner_id, 0::numeric, ni.retail_value
+              FROM partner_non_cash_item ni
+             WHERE ni.organization_id = ${organizationId}
+               AND ni.given_on >= make_date(${year}::int, 1, 1)
+               AND ni.given_on < make_date(${year}::int + 1, 1, 1)
+          )
+          SELECT min(coalesce(${personLegalNameSql}, co.name, '')) AS name,
+                 sum(paid.cash) AS cash,
+                 sum(paid.non_cash) AS non_cash
+            FROM paid
+            JOIN partner p ON p.id = paid.partner_id
             LEFT JOIN person pe ON pe.id = p.person_id
             LEFT JOIN company co ON co.id = p.company_id
-           WHERE po.organization_id = ${organizationId}
-             AND po.voided_at IS NULL
-             AND po.paid_on >= make_date(${year}::int, 1, 1)
-             AND po.paid_on < make_date(${year}::int + 1, 1, 1)
-           GROUP BY p.id, pe.first_name, pe.middle_name, pe.last_name, co.name
-          HAVING sum(po.amount) >= ${thresholdCents / 100}
+           WHERE p.organization_id = ${organizationId}
+           GROUP BY coalesce(p.person_id, p.company_id)
+          HAVING sum(paid.cash + paid.non_cash) >= ${thresholdCents / 100}
            ORDER BY 1`,
     );
     taxForms = {
       year,
       thresholdCents,
-      partners: paid.map((row) => ({
-        name: String(row.name),
-        paidCents: toCents(String(row.paid)),
-      })),
+      partners: paid.map((row) => {
+        const cashCents = toCents(String(row.cash));
+        const nonCashCents = toCents(String(row.non_cash));
+        return {
+          name: String(row.name),
+          paidCents: cashCents + nonCashCents,
+          nonCashCents,
+        };
+      }),
     };
   }
 

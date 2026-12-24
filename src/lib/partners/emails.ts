@@ -143,13 +143,15 @@ export interface DigestFacts {
    */
   reimportFrom: string | null;
   /**
-   * In January: partners paid at least the 1099-NEC threshold for the past
-   * calendar year (see ./taxForms)
+   * In January: the people (or companies) paid at least the 1099-NEC
+   * threshold for the past calendar year across the workspace's programs
+   * (see ./taxForms). What they were paid counts the retail value of free
+   * products and plan access given that year (`nonCashCents`) with the cash
    */
   taxForms: {
     year: number;
     thresholdCents: number;
-    partners: { name: string; paidCents: number }[];
+    partners: { name: string; paidCents: number; nonCashCents: number }[];
   } | null;
 }
 
@@ -272,10 +274,12 @@ export const ownerDigest = (
   if (facts.taxForms?.partners.length)
     sections.push({
       title: `1099-NEC forms for ${facts.taxForms.year}`,
-      lines: facts.taxForms.partners.map(
-        (p) => `${p.name}: ${money(p.paidCents)} paid`,
+      lines: facts.taxForms.partners.map((p) =>
+        p.nonCashCents > 0
+          ? `${p.name}: ${money(p.paidCents)} paid, ${money(p.nonCashCents)} of it in free products or plan access`
+          : `${p.name}: ${money(p.paidCents)} paid`,
       ),
-      note: `These partners were paid ${money(facts.taxForms.thresholdCents).replace(/\.00$/, "")} or more in ${facts.taxForms.year}. File a 1099-NEC for each by January 31.`,
+      note: `These partners were paid ${money(facts.taxForms.thresholdCents).replace(/\.00$/, "")} or more in ${facts.taxForms.year}, counting the retail value of free products and plan access they were given. File a 1099-NEC for each by January 31.`,
     });
 
   if (!sections.length) return null;

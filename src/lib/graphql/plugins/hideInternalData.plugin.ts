@@ -39,8 +39,9 @@ import { jsonPgSmartTags } from "postgraphile/utils";
  * are written only by setWorkspaceModule, which checks the caller's role, the
  * plan and each module's dependencies (`-attribute:insert -attribute:update`)
  *
- * Partners: a partner's program, a referral code's partner and value, and a
- * commission rule's program and partner are set once (`-update`); a code
+ * Partners: a partner's program, a referral code's partner and value, a
+ * non-cash item's partner, and a commission rule's program and partner are
+ * set once (`-update`); a code
  * already shared with buyers is switched off and a new one added instead. A
  * partner's level sales (`partner.level_sales`, the high-water mark of
  * approved sales its level is figured from) are kept by the partner ledger
@@ -140,6 +141,7 @@ const WORKSPACE_TABLES = [
   "organization_settings",
   "partner",
   "partner_application",
+  "partner_non_cash_item",
   "partner_product_pick",
   "partner_program",
   "payout",
@@ -212,6 +214,7 @@ const HideInternalDataPlugin = jsonPgSmartTags(
         "inventory_adjustment.product_id": { tags: CREATE_ONLY },
         "inventory_adjustment.quantity_change": { tags: CREATE_ONLY },
         "partner.program_id": { tags: CREATE_ONLY },
+        "partner_non_cash_item.partner_id": { tags: CREATE_ONLY },
         "partner.level_sales": { tags: SERVER_ONLY },
         "partner.onboarding_document_id": { tags: SERVER_ONLY },
         "partner.welcome_sent_on": { tags: SERVER_ONLY },

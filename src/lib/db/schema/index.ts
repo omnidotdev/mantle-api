@@ -21,6 +21,7 @@ export * from "./listingTemplate.table";
 export * from "./organizationSettings.table";
 export * from "./partner.table";
 export * from "./partnerApplication.table";
+export * from "./partnerNonCashItem.table";
 export * from "./partnerProductPick.table";
 export * from "./partnerProgram.table";
 export * from "./payment.table";

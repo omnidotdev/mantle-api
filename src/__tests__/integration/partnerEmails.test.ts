@@ -396,6 +396,71 @@ describe("partner emails", () => {
       expect(sent[2]!.text).toContain("paid $2,000 or more in 2026");
     });
 
+    test("in January, counts one person's pay across programs and what they were given instead of cash", async () => {
+      mockHerald();
+      const { partnerId } = await seed();
+      const { sent, send } = capture();
+      const personId = (
+        await ctx.pool.query<{ person_id: string }>(
+          "select person_id from partner where id = $1",
+          [partnerId],
+        )
+      ).rows[0]!.person_id;
+
+      // Jane is a partner in a second program of the workspace too
+      const secondProgram = await one(
+        "insert into partner_program (organization_id, name) values ($1, 'Ambassadors') returning id",
+        [ORG],
+      );
+      const secondPartner = await one(
+        "insert into partner (organization_id, program_id, person_id, started_on, tax_form_status, agreement_signed_on) values ($1, $2, $3, '2026-10-01', 'received', '2026-10-01') returning id",
+        [ORG, secondProgram, personId],
+      );
+      // Tom, given only products, worth more than the threshold
+      const tomPerson = await one(
+        "insert into person (organization_id, first_name, last_name) values ($1, 'Tom', 'Reed') returning id",
+        [ORG],
+      );
+      const tom = await one(
+        "insert into partner (organization_id, program_id, person_id, started_on) values ($1, $2, $3, '2026-10-01') returning id",
+        [ORG, secondProgram, tomPerson],
+      );
+
+      const paid = (partner: string, amount: number, paidOn: string) =>
+        ctx.pool.query(
+          "insert into payout (organization_id, partner_id, amount, currency, paid_on, disclosure_checked, statement_sent_at) values ($1, $2, $3, 'USD', $4, true, now())",
+          [ORG, partner, amount, paidOn],
+        );
+      const given = (
+        partner: string,
+        kind: string,
+        value: number,
+        givenOn: string,
+      ) =>
+        ctx.pool.query(
+          "insert into partner_non_cash_item (organization_id, partner_id, kind, description, retail_value, given_on) values ($1, $2, $3, 'Starter kit', $4, $5)",
+          [ORG, partner, kind, value, givenOn],
+        );
+
+      // $900 + $800 cash in two programs, $300 of plan access: $2,000
+      await paid(partnerId, 900, "2026-03-10");
+      await paid(secondPartner, 800, "2026-11-10");
+      await given(secondPartner, "plan_access", 300, "2026-06-01");
+      // Given or paid in another year, or voided: not counted
+      await given(partnerId, "product", 500, "2027-01-02");
+      await given(partnerId, "product", 500, "2025-12-31");
+      await ctx.pool.query(
+        "insert into payout (organization_id, partner_id, amount, currency, paid_on, voided_at) values ($1, $2, 700, 'USD', '2026-05-01', now())",
+        [ORG, partnerId],
+      );
+      await given(tom, "product", 2100, "2026-08-01");
+
+      expect(await sendOwnerDigests(ctx.db, "2027-01-01", send)).toBe(1);
+      expect(sent[0]!.text).toContain(
+        "1099-NEC forms for 2026\n- Jane Doe: $2,000.00 paid, $300.00 of it in free products or plan access\n- Tom Reed: $2,100.00 paid, $2,100.00 of it in free products or plan access",
+      );
+    });
+
     test("lists an ended partner's final payment and statements not sent", async () => {
       mockHerald();
       const { programId, partnerId } = await seed();
