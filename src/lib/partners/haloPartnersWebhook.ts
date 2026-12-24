@@ -6,6 +6,7 @@ import { eventTime, readVortexEvent } from "lib/vortex/signedEvent";
 import { recordChannelDispute } from "./disputes";
 import {
   findHaloProgram,
+  findHaloSaleWorkspace,
   recordHaloOrder,
   recordHaloOrderCancelled,
   recordHaloRefund,
@@ -113,8 +114,11 @@ interface HaloPartnersWebhookDeps {
  * the items the code covers (its lines' `discountApplied` and
  * `discountAmount`); one that does not say which waits for review,
  * `halo.order.cancelled` and a full `halo.payment.refunded` undo it, and a
- * partial refund leaves it earning on what is left. Every other event, and
- * one missing what it needs, is acked without effect.
+ * partial refund leaves it earning on what is left. A refund Halo sends
+ * without its store (it could not read the order's store) is applied to the
+ * sale with its order id, in the workspace it names or, naming none, the one
+ * that recorded the sale. Every other event, and one missing what it needs,
+ * is acked without effect.
  *
  * `halo.payment.disputed` holds a disputed order's credit while the
  * chargeback is open, undoes it when lost and restores it when won
@@ -127,8 +131,36 @@ interface HaloPartnersWebhookDeps {
 export const createHaloPartnersWebhook = ({
   db = dbPool,
   webhookSecret = HALO_PARTNERS_WEBHOOK_SECRET,
-}: HaloPartnersWebhookDeps = {}) =>
-  new Elysia({ name: "halo-partners-webhook" }).post(
+}: HaloPartnersWebhookDeps = {}) => {
+  /** Apply a `halo.payment.refunded` event to the sale in `organizationId` */
+  const refund = async (
+    organizationId: string,
+    orderId: string,
+    data: Record<string, unknown>,
+  ) => {
+    const refundedAmount = minorAmount(data.refundedAmount);
+    const currency = currencyOf(data.currency);
+    if (
+      refundedAmount === undefined ||
+      !currency ||
+      typeof data.full !== "boolean"
+    )
+      return { received: true };
+
+    const { outcome, events } = await recordHaloRefund(db, organizationId, {
+      orderId,
+      refundedAmount,
+      currency,
+      full: data.full,
+    });
+    emitCommissionEvents(events);
+    // biome-ignore lint/suspicious/noConsole: webhook observability
+    console.log(`[Halo partners] order ${orderId} refunded: ${outcome}`);
+
+    return { received: true };
+  };
+
+  return new Elysia({ name: "halo-partners-webhook" }).post(
     "/webhooks/halo-partners",
     async ({ request, headers, set }) => {
       const read = readVortexEvent(
@@ -155,10 +187,30 @@ export const createHaloPartnersWebhook = ({
 
       const orderId = uuid(data.orderId);
       const storeId = uuid(data.storeId);
-      const organizationId = id(data.organizationId);
-      if (!orderId || !storeId || !organizationId) return { received: true };
+      if (!orderId) return { received: true };
 
       try {
+        // Halo sends a refund without its store, and so without its
+        // workspace, when it could not read the order's store: the sale is
+        // then found by its order id alone
+        if (type === "halo.payment.refunded" && data.storeId === null) {
+          const organizationId =
+            id(data.organizationId) ??
+            (await findHaloSaleWorkspace(db, orderId));
+          if (!organizationId) {
+            // biome-ignore lint/suspicious/noConsole: webhook observability
+            console.log(
+              `[Halo partners] order ${orderId} refunded: not_credited`,
+            );
+            return { received: true };
+          }
+
+          return await refund(organizationId, orderId, data);
+        }
+
+        const organizationId = id(data.organizationId);
+        if (!storeId || !organizationId) return { received: true };
+
         const program = await findHaloProgram(db, organizationId, storeId);
         if (!program) return { received: true };
 
@@ -246,23 +298,7 @@ export const createHaloPartnersWebhook = ({
             `[Halo partners] order ${orderId} disputed (${status}): ${outcome}`,
           );
         } else {
-          const refundedAmount = minorAmount(data.refundedAmount);
-          const currency = currencyOf(data.currency);
-          if (
-            refundedAmount === undefined ||
-            !currency ||
-            typeof data.full !== "boolean"
-          )
-            return { received: true };
-
-          const { outcome, events } = await recordHaloRefund(
-            db,
-            organizationId,
-            { orderId, refundedAmount, currency, full: data.full },
-          );
-          emitCommissionEvents(events);
-          // biome-ignore lint/suspicious/noConsole: webhook observability
-          console.log(`[Halo partners] order ${orderId} refunded: ${outcome}`);
+          return await refund(organizationId, orderId, data);
         }
       } catch (err) {
         console.error(
@@ -281,6 +317,7 @@ export const createHaloPartnersWebhook = ({
       }),
     },
   );
+};
 
 const haloPartnersWebhook = createHaloPartnersWebhook();
 

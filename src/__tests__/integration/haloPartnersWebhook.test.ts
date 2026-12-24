@@ -511,6 +511,45 @@ describe("POST /webhooks/halo-partners", () => {
       expect(await conversions()).toMatchObject([{ state: "counted" }]);
     });
 
+    test("a refund Halo sends without its store or workspace still undoes the sale", async () => {
+      await post(
+        refunded({
+          storeId: null,
+          organizationId: null,
+          refundedAmount: 1000,
+          full: false,
+        }),
+      );
+      expect(await conversions()).toMatchObject([
+        { state: "counted", base_amount: "36.84" },
+      ]);
+
+      // Naming its workspace, the sale is looked up there
+      await post(refunded({ storeId: null }));
+      expect(await conversions()).toMatchObject([
+        { state: "excluded", review_reason: "refunded" },
+      ]);
+      expect(await commissions()).toMatchObject([
+        { status: "reversed", reversal_reason: "refund" },
+      ]);
+    });
+
+    test("a refund without its store never reaches another workspace's sale", async () => {
+      await post(refunded({ storeId: null, organizationId: OTHER_ORG }));
+      expect(await conversions()).toMatchObject([{ state: "counted" }]);
+
+      // An order no workspace recorded changes nothing
+      const res = await post(
+        refunded({
+          storeId: null,
+          organizationId: null,
+          orderId: "0e7d1d7a-0000-4000-8000-0000000000ff",
+        }),
+      );
+      expect(res.status).toBe(200);
+      expect(await conversions()).toMatchObject([{ state: "counted" }]);
+    });
+
     test("a chargeback holds the order while open, and a lost one excludes it", async () => {
       await post(disputed("needs_response", "2027-01-05T10:00:00.000Z"));
       expect(await conversions()).toMatchObject([
