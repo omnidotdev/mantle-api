@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { createHmac } from "node:crypto";
 
 import { createOmniPartnersWebhook } from "lib/partners/omniPartnersWebhook";
@@ -366,6 +366,26 @@ describe("POST /webhooks/omni-partners", () => {
       expect((await conversions()).map((c) => c.external_order_id)).toEqual([
         "in_1",
       ]);
+    });
+
+    test("an invoice without its owner is not credited, with a warning naming only the invoice", async () => {
+      const warn = spyOn(console, "warn").mockImplementation(() => {});
+      try {
+        expect((await post(paid({ ownerUserId: null }))).status).toBe(200);
+        // A $0 invoice has nothing to lose, so it is not worth a warning
+        await post(
+          paid({ invoiceId: "in_0", ownerUserId: null, commissionableAmount: 0 }),
+        );
+
+        expect(warn.mock.calls).toEqual([
+          [
+            "[Omni partners] invoice in_1 paid without an owner user id, not credited",
+          ],
+        ]);
+        expect(await conversions()).toEqual([]);
+      } finally {
+        warn.mockRestore();
+      }
     });
 
     test("an invoice of a customer nobody referred is ignored", async () => {
