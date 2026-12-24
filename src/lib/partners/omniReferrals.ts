@@ -9,14 +9,22 @@
  * left, any difference already paid netted the same way. Amounts arrive in
  * the currency's minor units.
  *
+ * A referred customer who deletes their account is forgotten
+ * (forgetReferredUser): a referral that cannot have earned anything is
+ * deleted, and one that did keeps its commission records without the
+ * account's id or email hash.
+ *
  * Fed by POST /webhooks/omni-partners (./omniPartnersWebhook). Every write is
  * idempotent: one referral per user, one conversion per invoice
  */
 
-import { and, eq, sql } from "drizzle-orm";
+import { createHash } from "node:crypto";
+
+import { and, eq, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
 
 import {
   conversionTable,
+  eventReceiptTable,
   partnerProgramTable,
   partnerTable,
   personTable,
@@ -60,8 +68,17 @@ export interface ReferralInput {
 }
 
 /**
+ * The receipt kept once a user's account is deleted, so a sign-up reported
+ * after the deletion is not recorded again. Holds a hash of the account id,
+ * never the id
+ */
+const deletedUserKey = (userId: string) =>
+  `gatekeeper.user.deleted:${createHash("sha256").update(userId).digest("hex")}`;
+
+/**
  * Record a sign-up through a partner's link. A code no partner in the
- * workspace holds is skipped and nothing is kept. A known code is recorded
+ * workspace holds is skipped and nothing is kept, as is a sign-up of an
+ * account already deleted. A known code is recorded
  * with its partner, earning nothing (with the reason) when the user's email
  * is one of the partner's own, the code is switched off, or they were not an
  * approved partner on the day (not approved yet, removed, or outside their
@@ -74,7 +91,20 @@ export const recordReferral = async (
   db: ChannelDb,
   organizationId: string,
   input: ReferralInput,
-): Promise<UncreditedReason | "credited" | "unknown_code" | "duplicate"> => {
+): Promise<
+  UncreditedReason | "credited" | "unknown_code" | "duplicate" | "deleted_user"
+> => {
+  const [deleted] = await db
+    .select({ key: eventReceiptTable.eventKey })
+    .from(eventReceiptTable)
+    .where(
+      and(
+        eq(eventReceiptTable.organizationId, organizationId),
+        eq(eventReceiptTable.eventKey, deletedUserKey(input.userId)),
+      ),
+    );
+  if (deleted) return "deleted_user";
+
   const [match] = await db
     .select({
       referralCodeId: referralCodeTable.id,
@@ -139,6 +169,62 @@ export const recordReferral = async (
 
   return reason ?? "credited";
 };
+
+/**
+ * Forget a referred customer whose account was deleted. Their referral is
+ * deleted when it cannot have earned anything: no invoice paid yet, its
+ * partner gone, or uncredited (a sign-up during a pause still earns, so it
+ * stays). Otherwise its conversions and commissions are the partner's
+ * records the law keeps, so the referral stays with them but without the
+ * account's id (replaced by one naming only the referral) or email hash. A
+ * receipt holding a hash of the account id keeps a sign-up reported later
+ * from being recorded again. Delivered again, nothing changes
+ */
+export const forgetReferredUser = (
+  db: ChannelDb,
+  organizationId: string,
+  userId: string,
+): Promise<{ deleted: number; anonymized: number }> =>
+  withPartnersLock(db, organizationId, async (tx) => {
+    await tx
+      .insert(eventReceiptTable)
+      .values({ organizationId, eventKey: deletedUserKey(userId) })
+      .onConflictDoNothing();
+
+    const ofUser = and(
+      eq(referralTable.organizationId, organizationId),
+      eq(referralTable.userId, userId),
+    );
+
+    const deleted = await tx
+      .delete(referralTable)
+      .where(
+        and(
+          ofUser,
+          or(
+            isNull(referralTable.firstPaidAt),
+            isNull(referralTable.partnerId),
+            and(
+              isNotNull(referralTable.uncreditedReason),
+              ne(referralTable.uncreditedReason, "partner_paused"),
+            ),
+          ),
+        ),
+      )
+      .returning({ id: referralTable.id });
+
+    const anonymized = await tx
+      .update(referralTable)
+      .set({
+        userId: sql`'deleted:' || ${referralTable.id}::text`,
+        emailSha256: null,
+        updatedAt: now(),
+      })
+      .where(ofUser)
+      .returning({ id: referralTable.id });
+
+    return { deleted: deleted.length, anonymized: anonymized.length };
+  });
 
 export interface InvoicePaidInput {
   invoiceId: string;
