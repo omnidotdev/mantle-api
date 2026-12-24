@@ -21,7 +21,7 @@ import {
 import { legalName } from "lib/people/legalName";
 import { localDay } from "lib/time/localDay";
 import { workspaceTimeZone } from "lib/time/workspaceTimeZone";
-import { rateConversions } from "./engine";
+import { commissionCents, rateConversions } from "./engine";
 
 import type { ChannelDb } from "lib/channels/store";
 import type { ConversionFacts } from "lib/db/schema";
@@ -574,6 +574,15 @@ export const applyImportPlan = async (
             : ["pending", "approved"],
         )),
       );
+    else if (u.commission.action === "rebase")
+      events.push(
+        ...(await rebaseFrozenCommission(
+          tx,
+          u.conversionId,
+          u.baseCents,
+          u.commission.reason,
+        )),
+      );
     else if (u.commission.action === "reopen")
       events.push(...(await reopenCommission(tx, u.conversionId)));
   }
@@ -605,6 +614,70 @@ export const reverseCommission = async (
     .returning();
 
   return rows.map((row) => commissionEvent("mantle.commission.reversed", row));
+};
+
+/**
+ * Bring a conversion's approved or paid commission in line with its new base
+ * (after a partial refund) at the commission's frozen rate. A lower base
+ * lowers the commission, and just the difference is recorded as a reversed
+ * commission beside it: on a paid one it keeps the payout and its paid time,
+ * so it nets against the partner's next payout like any paid reversal. A
+ * higher base reverses the commission whole (a paid one too, netted), and
+ * re-rating gives the conversion a fresh pending one. A pending commission
+ * is left to re-rating. Applied again with the same base, nothing changes
+ */
+export const rebaseFrozenCommission = async (
+  tx: LedgerTx,
+  conversionId: string,
+  baseCents: number,
+  reason: ReversalReason,
+): Promise<CommissionEvent[]> => {
+  const [live] = await tx
+    .select()
+    .from(commissionTable)
+    .where(
+      and(
+        liveCommissionOf(conversionId),
+        inArray(commissionTable.status, ["approved", "paid"]),
+      ),
+    );
+  if (!live) return [];
+
+  const currentCents = toCents(live.amount);
+  const targetCents = commissionCents(baseCents, Number(live.rate));
+
+  if (targetCents === currentCents) return [];
+  if (targetCents > currentCents)
+    return reverseCommission(tx, conversionId, reason, ["approved", "paid"]);
+
+  const at = now();
+  await tx
+    .update(commissionTable)
+    .set({ amount: fromCents(targetCents), updatedAt: at })
+    .where(eq(commissionTable.id, live.id));
+
+  const [difference] = await tx
+    .insert(commissionTable)
+    .values({
+      organizationId: live.organizationId,
+      conversionId,
+      partnerId: live.partnerId,
+      amount: fromCents(currentCents - targetCents),
+      rate: live.rate,
+      currency: live.currency,
+      status: "reversed",
+      holdUntil: live.holdUntil,
+      approvedAt: live.approvedAt,
+      paidAt: live.paidAt,
+      payoutId: live.payoutId,
+      reversedAt: at,
+      reversalReason: reason,
+    })
+    .returning();
+
+  return difference
+    ? [commissionEvent("mantle.commission.reversed", difference)]
+    : [];
 };
 
 /**

@@ -109,10 +109,15 @@ type CommissionAction =
   | { action: "keep" }
   /**
    * Reverse a pending or approved commission; a paid one too when
-   * `includePaid` (a full refund, or a partial one counted again on the
-   * reduced total), which the partner's next payout nets
+   * `includePaid` (a full refund), which the partner's next payout nets
    */
   | { action: "reverse"; reason: ReversalReason; includePaid?: true }
+  /**
+   * Bring an approved or paid commission to the reduced item total after a
+   * partial refund: just the difference is reversed, a paid one netted
+   * from the partner's next payout
+   */
+  | { action: "rebase"; reason: ReversalReason }
   /** Reopen a reversed, never paid commission as pending (or create one) */
   | { action: "reopen" };
 
@@ -295,7 +300,8 @@ const adjustedCents = (order: EtsyOrder) =>
  * changed amount, or a new reason to doubt it from the synced order or the
  * partner). Facts that settle an order on
  * their own (a full refund, or a partial one with the reduced item total) are
- * applied without a human, a paid commission included: its reversal nets
+ * applied without a human, a paid commission included: a full refund
+ * reverses it, a partial one reverses just the difference, and either nets
  * against the partner's next payout. Otherwise an approved or paid commission
  * never changes amount, so a change sends it to review, and a paid one in
  * review is left for the human
@@ -343,7 +349,7 @@ const planUpdate = (
       };
   } else if (target.state === "counted") {
     if (frozen && amountsChanged)
-      commission = { action: "reverse", reason: "refund", includePaid: true };
+      commission = { action: "rebase", reason: "refund" };
     else if (existing.state !== "counted") commission = { action: "reopen" };
   }
 

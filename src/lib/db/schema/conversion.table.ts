@@ -55,6 +55,12 @@ export type ConversionFacts = {
   refunded?: number | null;
   charged?: number | null;
   /**
+   * Omni invoices and Halo orders: the base before any partial refund, kept
+   * once a partial refund rebases the conversion, so each later refund is
+   * worked out from it
+   */
+  creditedBase?: number | null;
+  /**
    * Halo orders only: what the items the code does not cover sold for, which
    * earns no commission. Absent when the order did not say which items the
    * code covers

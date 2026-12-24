@@ -7,9 +7,9 @@
  * earning nothing; an order that does not say which items the code covers
  * earns on the whole item subtotal after the discount. A
  * cancelled or fully refunded order is excluded and its commission reversed
- * (a paid one too, netted from the next payout); a partial refund holds it
- * for review, as with Etsy and Omni invoices. Amounts arrive in the
- * currency's minor units.
+ * (a paid one too, netted from the next payout); a partly refunded one earns
+ * on what is left, as with Omni invoices. Amounts arrive in the currency's
+ * minor units.
  *
  * The program is the one naming the order's Halo store
  * (`partner_program.halo_store_id`) in the store's own workspace, so a
@@ -330,8 +330,8 @@ export interface HaloRefundInput {
 
 /**
  * Undo a refunded Halo order's credit: a full refund excludes it and
- * reverses its commission, a partial one holds it for review (see
- * recordChannelRefund)
+ * reverses its commission, a partial one earns on what is left of the
+ * order total the buyer paid (see recordChannelRefund)
  */
 export const recordHaloRefund = (
   db: ChannelDb,

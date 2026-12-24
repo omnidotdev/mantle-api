@@ -110,8 +110,8 @@ interface HaloPartnersWebhookDeps {
  * the items the code covers when the order says which (its lines'
  * `discountApplied` and `discountAmount`), else on its item subtotal,
  * `halo.order.cancelled` and a full `halo.payment.refunded` undo it, and a
- * partial refund holds it for review. Every other event, and one missing
- * what it needs, is acked without effect.
+ * partial refund leaves it earning on what is left. Every other event, and
+ * one missing what it needs, is acked without effect.
  *
  * No secret is a 503, a missing or bad signature a 401, an unreadable body a
  * 400, and a failed write a 500 so Vortex retries it (every write is

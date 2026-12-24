@@ -401,6 +401,23 @@ describe("POST /webhooks/halo-partners", () => {
       ]);
     });
 
+    test("a partial refund of a paid commission reverses just the difference", async () => {
+      const payout = await one(
+        "insert into payout (organization_id, partner_id, amount, currency, paid_on) values ($1, $2, 9.00, 'USD', '2027-01-25') returning id",
+        [ORG, partnerId],
+      );
+      await ctx.pool.query(
+        "update commission set status = 'paid', approved_at = now(), paid_at = now(), payout_id = $1",
+        [payout],
+      );
+
+      await post(refunded({ refundedAmount: 1000, full: false }));
+      expect(await commissions()).toMatchObject([
+        { amount: "7.37", status: "paid" },
+        { amount: "1.63", status: "reversed", reversal_reason: "refund" },
+      ]);
+    });
+
     test("a full refund claws back a paid commission", async () => {
       const payout = await one(
         "insert into payout (organization_id, partner_id, amount, currency, paid_on) values ($1, $2, 9.00, 'USD', '2027-01-25') returning id",
@@ -420,13 +437,20 @@ describe("POST /webhooks/halo-partners", () => {
       ]);
     });
 
-    test("a partial refund holds the conversion for review, and the full one excludes it", async () => {
+    test("a partial refund earns on what is left of the order, and the full one excludes it", async () => {
+      // $10.00 of the $55.12 paid refunded: the $45.00 base keeps 4512/5512 of itself
+      await post(refunded({ refundedAmount: 1000, full: false }));
       await post(refunded({ refundedAmount: 1000, full: false }));
       expect(await conversions()).toMatchObject([
-        { state: "review", review_reason: "refunded" },
+        { state: "counted", review_reason: null, base_amount: "36.84" },
       ]);
-      expect(await commissions()).toMatchObject([
-        { status: "reversed", reversal_reason: "refund" },
+      expect(await commissions()).toEqual([
+        {
+          amount: "7.37",
+          status: "pending",
+          hold_until: "2027-01-20",
+          reversal_reason: null,
+        },
       ]);
 
       await post(refunded({ refundedAmount: 5512, full: true }));

@@ -171,7 +171,7 @@ describe("partner ledger edge cases", () => {
     expect((await statement(programId)).owed).toBe("0.00");
   });
 
-  test("a partial refund counts on the reduced item total, an approved commission earned again on it", async () => {
+  test("a partial refund counts on the reduced item total, an approved commission lowered with just the difference reversed", async () => {
     const { programId } = await seed();
     await run(programId, [{ date: "11/02/26", id: "a", value: 100 }]);
     await approve(programId);
@@ -186,8 +186,11 @@ describe("partner ledger edge cases", () => {
       base_amount: "60.00",
     });
     expect(await commissions()).toEqual([
-      expect.objectContaining({ status: "reversed", amount: "10.00", reversal_reason: "refund" }),
-      expect.objectContaining({ status: "pending", amount: "6.00" }),
+      expect.objectContaining({ status: "approved", amount: "6.00", reversal_reason: null }),
+      expect.objectContaining({ status: "reversed", amount: "4.00", reversal_reason: "refund" }),
+    ]);
+    expect(partial.events.map((e) => [e.type, e.data.amount])).toEqual([
+      ["mantle.commission.reversed", "4.00"],
     ]);
 
     // Importing it again changes nothing
@@ -196,6 +199,37 @@ describe("partner ledger edge cases", () => {
     ]);
     expect(again.result.unchangedConversions).toBe(1);
     expect(again.events).toEqual([]);
+  });
+
+  test("a partial refund of a paid sale takes just the difference out of the next payout", async () => {
+    const { programId, partnerId } = await seed();
+    await run(programId, [{ date: "11/02/26", id: "a", value: 100 }]);
+    await approve(programId);
+    await pay(partnerId);
+
+    await run(programId, [
+      { date: "11/02/26", id: "a", value: 100, adjusted: 60 },
+    ]);
+    expect(await commissions()).toEqual([
+      expect.objectContaining({ status: "paid", amount: "6.00" }),
+      expect.objectContaining({ status: "reversed", amount: "4.00", reversal_reason: "refund" }),
+    ]);
+    expect(await statement(programId)).toMatchObject({
+      earned: "6.00",
+      paid: "10.00",
+      owed: "-4.00",
+      clawedBack: "4.00",
+    });
+
+    // The next sale pays it back first
+    await run(programId, [{ date: "11/20/26", id: "b", value: 100 }]);
+    await approve(programId);
+    expect((await statement(programId)).owed).toBe("6.00");
+    await pay(partnerId);
+    expect((await statement(programId)).owed).toBe("0.00");
+    expect(
+      (await commissions()).filter((c) => c.status === "paid").map((c) => c.amount),
+    ).toEqual(["6.00", "10.00"]);
   });
 
   test("a paid sale excluded and then counted again earns a fresh pending commission", async () => {
