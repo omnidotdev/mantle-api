@@ -68,6 +68,30 @@ export const findHaloProgram = async (
   return program ?? null;
 };
 
+/**
+ * The workspace that recorded a Halo order as a sale, null when none did.
+ * Halo order ids are unique across Halo and only the order's store's own
+ * workspace records its sales, so at most one does; more than one is never
+ * guessed between
+ */
+export const findHaloSaleWorkspace = async (
+  db: ChannelDb,
+  orderId: string,
+): Promise<string | null> => {
+  const rows = await db
+    .selectDistinct({ organizationId: conversionTable.organizationId })
+    .from(conversionTable)
+    .where(
+      and(
+        eq(conversionTable.channel, CHANNEL),
+        eq(conversionTable.externalOrderId, orderId),
+      ),
+    )
+    .limit(2);
+
+  return rows.length === 1 ? (rows[0]?.organizationId ?? null) : null;
+};
+
 /** One order line as Halo applied the order's code to it */
 export interface HaloOrderLine {
   /** The code covers this line */
