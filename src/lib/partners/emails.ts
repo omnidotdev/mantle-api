@@ -301,6 +301,8 @@ export interface StatementFacts {
   orders: {
     occurredOn: string;
     orderNumber: string;
+    /** Where the sale happened; an Omni sale is a subscription invoice */
+    channel?: SaleChannel;
     saleCents: number;
     rate: number;
     commissionCents: number;
@@ -309,21 +311,38 @@ export interface StatementFacts {
   clawbacks: {
     occurredOn: string;
     orderNumber: string;
+    channel?: SaleChannel;
     commissionCents: number;
   }[];
 }
 
-/** The statement a partner gets with a payment: the orders it covers and what was taken off */
+export type SaleChannel = "etsy" | "omni" | "halo";
+
+/** What a partner calls a sale: a subscription invoice on Omni, an order elsewhere */
+const saleNoun = (channel: SaleChannel | undefined) =>
+  channel === "omni" ? "invoice" : "order";
+
+/** The plural noun for a list of sales: invoices only when every one is */
+const salesNoun = (sales: { channel?: SaleChannel }[]) =>
+  sales.every((s) => s.channel === "omni") ? "invoices" : "orders";
+
+const capitalized = (word: string) =>
+  `${word.charAt(0).toUpperCase()}${word.slice(1)}`;
+
+/**
+ * The statement a partner gets with a payment: the orders (or, for a
+ * subscription program, the invoices) it covers and what was taken off
+ */
 export const payoutStatement = (facts: StatementFacts): Email => {
   const money = (cents: number) => formatMoney(cents, facts.currency);
   const sections: Section[] = [];
 
   if (facts.orders.length)
     sections.push({
-      title: "Orders covered",
+      title: `${capitalized(salesNoun(facts.orders))} covered`,
       lines: facts.orders.map(
         (o) =>
-          `${formatDay(o.occurredOn)}, order ${o.orderNumber}: ${money(o.saleCents)} sale, ${(o.rate * 100).toFixed(2).replace(/\.?0+$/, "")}% = ${money(o.commissionCents)}`,
+          `${formatDay(o.occurredOn)}, ${saleNoun(o.channel)} ${o.orderNumber}: ${money(o.saleCents)} ${o.channel === "omni" ? "paid" : "sale"}, ${(o.rate * 100).toFixed(2).replace(/\.?0+$/, "")}% = ${money(o.commissionCents)}`,
       ),
     });
 
@@ -332,9 +351,9 @@ export const payoutStatement = (facts: StatementFacts): Email => {
       title: "Refunded after an earlier payment",
       lines: facts.clawbacks.map(
         (c) =>
-          `${formatDay(c.occurredOn)}, order ${c.orderNumber}: -${money(c.commissionCents)}`,
+          `${formatDay(c.occurredOn)}, ${saleNoun(c.channel)} ${c.orderNumber}: -${money(c.commissionCents)}`,
       ),
-      note: "These orders were refunded after their commission was paid, so it is taken off this payment.",
+      note: `These ${salesNoun(facts.clawbacks)} were refunded after their commission was paid, so it is taken off this payment.`,
     });
 
   const how = [
