@@ -33,23 +33,21 @@ import {
 } from "lib/db/schema";
 import { localDay } from "lib/time/localDay";
 import { workspaceDay } from "lib/time/workspaceTimeZone";
+import { applyPendingAdjustment } from "./pendingApply";
+import { loadPendingAdjustment, savePendingAdjustment } from "./pendingStore";
 import { hashEmail, minorToCents, paidWithinWindow } from "./recurring";
+import { applyRefund, refundSupersedes } from "./refunds";
 import {
   fromCents,
   loadProgramContext,
   now,
-  rebaseFrozenCommission,
   reratePartner,
-  reverseCommission,
-  toCents,
   withPartnersLock,
 } from "./store";
 
 import type { ChannelDb } from "lib/channels/store";
-import type {
-  ConversionFacts,
-  REFERRAL_UNCREDITED_REASONS,
-} from "lib/db/schema";
+import type { REFERRAL_UNCREDITED_REASONS } from "lib/db/schema";
+import type { RefundOutcome } from "./refunds";
 import type { CommissionEvent } from "./store";
 
 type UncreditedReason = (typeof REFERRAL_UNCREDITED_REASONS)[number];
@@ -255,7 +253,9 @@ type PaidOutcome =
  * invoice's day in the workspace's time zone, and the ledger re-rates the
  * partner, which creates its pending commission. An invoice in another
  * currency, or paid while the partner is paused, waits for review; one after
- * the partner ended earns nothing. Delivered again, nothing changes
+ * the partner ended earns nothing. A refund or chargeback that arrived before
+ * the invoice is applied right after it is credited (./pendingApply).
+ * Delivered again, nothing changes
  */
 export const recordInvoicePaid = async (
   db: ChannelDb,
@@ -384,9 +384,18 @@ export const recordInvoicePaid = async (
       })
       .onConflictDoNothing();
 
+    const events = await reratePartner(tx, context, referral.partnerId);
+
     return {
       outcome: reviewReason ? "review" : "credited",
-      events: await reratePartner(tx, context, referral.partnerId),
+      events: [
+        ...events,
+        ...(await applyPendingAdjustment(tx, {
+          organizationId,
+          channel: CHANNEL,
+          externalOrderId: input.invoiceId,
+        })),
+      ],
     };
   });
 };
@@ -400,13 +409,6 @@ export interface InvoiceRefundedInput {
   currency: string;
   fullyRefunded: boolean;
 }
-
-export type RefundOutcome =
-  | "not_credited"
-  | "unchanged"
-  | "excluded"
-  | "reduced"
-  | "review";
 
 /** A refund on one channel's order, as the channel reports it */
 export interface ChannelRefundInput {
@@ -425,42 +427,30 @@ export interface ChannelRefundInput {
 }
 
 /**
- * The base a partly refunded order earns on, in cents: its credited base in
- * the share of the charge not refunded (the refund taken evenly across the
- * items, shipping and tax it paid for), or null when what was charged is
- * unknown
- */
-const remainingBaseCents = (
-  creditedBaseCents: number,
-  chargedCents: number,
-  refundedCents: number,
-): number | null => {
-  if (chargedCents <= 0) return null;
-
-  const kept = Math.max(0, chargedCents - refundedCents);
-
-  return Math.round((creditedBaseCents * kept) / chargedCents);
-};
-
-/**
  * Undo a refunded order's credit on a channel that reports refunds as events
  * (Omni invoices, Halo orders). A full refund excludes the conversion and
  * reverses its commission, a paid one too (it nets against the partner's
  * next payout), clearing a human's earlier decision. A partial refund
- * rebases the conversion on what is left (see remainingBaseCents) and keeps
- * its state: a pending commission is re-rated on the smaller base, and an
- * approved or paid one is lowered with just the difference reversed, a paid
- * one netted from the partner's next payout. One refunded down to nothing
- * counts as a full refund, and one whose charge is unknown waits for review
- * (reason `refunded`) with its pending or approved commission reversed.
- * Refunded amounts are cumulative, so each partial refund is worked out from
- * the credited base: the same refund delivered again, or an older one after
- * a newer, changes nothing, and a conversion a human excluded stays excluded
+ * rebases the conversion on what is left (the refund taken evenly across
+ * the items, shipping and tax the charge paid for) and keeps its state: a
+ * pending commission is re-rated on the smaller base, and an approved or
+ * paid one is lowered with just the difference reversed, a paid one netted
+ * from the partner's next payout. One refunded down to nothing counts as a
+ * full refund, and one whose charge is unknown waits for review (reason
+ * `refunded`) with its pending or approved commission reversed. Refunded
+ * amounts are cumulative, so each partial refund is worked out from the
+ * credited base: the same refund delivered again, or an older one after a
+ * newer, changes nothing, and a conversion a human excluded stays excluded.
+ *
+ * A refund on an order not recorded as a sale yet (its paid or confirmed
+ * event still on its way) is kept for it (outcome `pending`, ./pendingStore)
+ * and applied when the sale is recorded, so the sale ends as if the refund
+ * had arrived after it
  */
 export const recordChannelRefund = (
   db: ChannelDb,
   organizationId: string,
-  input: ChannelRefundInput,
+  { channel, externalOrderId, ...refund }: ChannelRefundInput,
 ): Promise<{ outcome: RefundOutcome; events: CommissionEvent[] }> =>
   withPartnersLock(db, organizationId, async (tx) => {
     const [conversion] = await tx
@@ -469,107 +459,19 @@ export const recordChannelRefund = (
       .where(
         and(
           eq(conversionTable.organizationId, organizationId),
-          eq(conversionTable.channel, input.channel),
-          eq(conversionTable.externalOrderId, input.externalOrderId),
+          eq(conversionTable.channel, channel),
+          eq(conversionTable.externalOrderId, externalOrderId),
         ),
       );
 
-    if (!conversion) return { outcome: "not_credited", events: [] };
+    if (conversion) return applyRefund(tx, organizationId, conversion, refund);
 
-    const refundedCents = minorToCents(input.amountRefunded, input.currency);
-    const previousCents = Math.round((conversion.facts.refunded ?? 0) * 100);
-    const chargedCents =
-      input.amountCharged === undefined
-        ? toCents(conversion.facts.charged ?? conversion.facts.orderTotal ?? 0)
-        : minorToCents(input.amountCharged, input.currency);
-    const creditedBaseCents = toCents(
-      conversion.facts.creditedBase ?? conversion.baseAmount,
-    );
-    const facts: ConversionFacts = {
-      ...conversion.facts,
-      refunded: refundedCents / 100,
-      ...(input.amountCharged === undefined
-        ? {}
-        : { charged: chargedCents / 100 }),
-    };
-    const newRefund = input.fullyRefunded
-      ? conversion.state !== "excluded"
-      : refundedCents > previousCents && conversion.state !== "excluded";
+    const key = { organizationId, channel, externalOrderId };
+    const kept = await loadPendingAdjustment(tx, key);
+    if (refundSupersedes(kept.refund, refund))
+      await savePendingAdjustment(tx, key, { ...kept, refund });
 
-    if (!newRefund) {
-      if (refundedCents > previousCents)
-        await tx
-          .update(conversionTable)
-          .set({ facts, updatedAt: now() })
-          .where(eq(conversionTable.id, conversion.id));
-      return { outcome: "unchanged", events: [] };
-    }
-
-    const remainingCents = input.fullyRefunded
-      ? 0
-      : remainingBaseCents(creditedBaseCents, chargedCents, refundedCents);
-    const context = await loadProgramContext(
-      tx,
-      organizationId,
-      conversion.programId,
-    );
-
-    // Something is left to earn on: the conversion keeps its state
-    if (remainingCents !== null && remainingCents > 0) {
-      await tx
-        .update(conversionTable)
-        .set({
-          baseAmount: fromCents(remainingCents),
-          facts: { ...facts, creditedBase: creditedBaseCents / 100 },
-          updatedAt: now(),
-        })
-        .where(eq(conversionTable.id, conversion.id));
-
-      const rebased = await rebaseFrozenCommission(
-        tx,
-        conversion.id,
-        remainingCents,
-        "refund",
-      );
-
-      return {
-        outcome: "reduced",
-        events: [
-          ...rebased,
-          ...(await reratePartner(tx, context, conversion.partnerId)),
-        ],
-      };
-    }
-
-    const state = remainingCents === 0 ? "excluded" : "review";
-    await tx
-      .update(conversionTable)
-      .set({
-        state,
-        reviewReason: "refunded",
-        facts,
-        decidedBy: null,
-        decidedAt: null,
-        updatedAt: now(),
-      })
-      .where(eq(conversionTable.id, conversion.id));
-
-    const reversed = await reverseCommission(
-      tx,
-      conversion.id,
-      "refund",
-      state === "excluded"
-        ? ["pending", "approved", "paid"]
-        : ["pending", "approved"],
-    );
-
-    return {
-      outcome: state,
-      events: [
-        ...reversed,
-        ...(await reratePartner(tx, context, conversion.partnerId)),
-      ],
-    };
+    return { outcome: "pending", events: [] };
   });
 
 /**

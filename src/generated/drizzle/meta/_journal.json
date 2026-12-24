@@ -505,6 +505,13 @@
       "when": 1798147237231,
       "tag": "0071_military_the_call",
       "breakpoints": true
+    },
+    {
+      "idx": 72,
+      "version": "7",
+      "when": 1798148171037,
+      "tag": "0072_old_vulture",
+      "breakpoints": true
     }
   ]
 }
