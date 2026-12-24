@@ -47,7 +47,16 @@ const confirmed = (data: Record<string, unknown> = {}) =>
     shippingTotal: 599,
     taxTotal: 413,
     total: 5512,
-    lines: [],
+    // One item the code covers: 5000, 500 off it
+    lines: [
+      {
+        productId: "a3c0e3f1-0000-4000-8000-0000000000c0",
+        quantity: 1,
+        total: 5000,
+        discountApplied: true,
+        discountAmount: 500,
+      },
+    ],
     digitalDeliverables: [],
     shippingAddress: null,
     discountCode: "jane ",
@@ -220,6 +229,7 @@ describe("POST /webhooks/halo-partners", () => {
             adjustedTotal: null,
             shipping: 5.99,
             salesTax: 4.13,
+            notCovered: 0,
           },
         },
       ]);
@@ -303,10 +313,12 @@ describe("POST /webhooks/halo-partners", () => {
       ]);
     });
 
-    test("an order that does not say which lines the code covers earns on the whole item subtotal after the discount", async () => {
-      // An older payload's lines, one Halo recorded no coverage for, and a
-      // line whose share of the discount passes its total
+    test("an order that does not say which lines the code covers waits for review on the whole item subtotal after the discount", async () => {
+      // No lines, an older payload's lines, one Halo recorded no coverage
+      // for (a sales channel's order), and a line whose share of the
+      // discount passes its total
       for (const [index, lines] of [
+        [],
         [{ quantity: 1, total: 5000 }],
         [{ ...mixedLines[0], discountApplied: null, discountAmount: null }],
         [mixedLines[1], { ...mixedLines[0], discountAmount: 3500 }],
@@ -320,12 +332,12 @@ describe("POST /webhooks/halo-partners", () => {
       }
 
       const rows = await conversions();
-      expect(rows.map((c) => c.base_amount)).toEqual([
-        "45.00",
-        "45.00",
-        "45.00",
-      ]);
+      expect(rows.map((c) => [c.base_amount, c.state, c.review_reason])).toEqual(
+        Array.from({ length: 4 }, () => ["45.00", "review", "coverage_unknown"]),
+      );
       for (const row of rows) expect(row.facts).not.toHaveProperty("notCovered");
+      // Nothing earns until a human counts it
+      expect(await commissions()).toEqual([]);
     });
 
     test("an order with no code, a code no partner holds, or another program's code earns nothing", async () => {
