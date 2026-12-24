@@ -413,7 +413,7 @@ describe("Etsy import planner", () => {
     expect(fresh.reduced).toEqual(["3002"]);
     expect(reasons(fresh)).toEqual({ "3001": "adjusted", "3003": "adjusted" });
 
-    // An already approved or paid commission is reversed and earned again on the reduced total
+    // An already approved or paid commission is lowered to the reduced total, just the difference reversed
     for (const status of ["approved", "paid"] as const) {
       const result = plan({
         orders: partial,
@@ -425,7 +425,7 @@ describe("Etsy import planner", () => {
         state: "counted",
         reviewReason: null,
         baseCents: 2000,
-        commission: { action: "reverse", reason: "refund", includePaid: true },
+        commission: { action: "rebase", reason: "refund" },
       });
     }
 

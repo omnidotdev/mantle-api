@@ -3,10 +3,11 @@
  * up through a partner's `?ref=<code>` link is recorded as their referral,
  * and each of the customer's paid invoices inside the program's recurring
  * window becomes a conversion the partner ledger (./store) commissions at the
- * partner's rate, held for the program's hold days. Refunds undo it the way
- * Etsy refunds do: a full refund excludes the conversion and reverses its
- * commission (a paid one too, netted from the next payout), a partial one
- * holds it for review. Amounts arrive in the currency's minor units.
+ * partner's rate, held for the program's hold days. Refunds undo it: a full
+ * refund excludes the conversion and reverses its commission (a paid one
+ * too, netted from the next payout), and a partial one earns on what is
+ * left, any difference already paid netted the same way. Amounts arrive in
+ * the currency's minor units.
  *
  * Fed by POST /webhooks/omni-partners (./omniPartnersWebhook). Every write is
  * idempotent: one referral per user, one conversion per invoice
@@ -29,8 +30,10 @@ import {
   fromCents,
   loadProgramContext,
   now,
+  rebaseFrozenCommission,
   reratePartner,
   reverseCommission,
+  toCents,
   withPartnersLock,
 } from "./store";
 
@@ -308,6 +311,7 @@ export type RefundOutcome =
   | "not_credited"
   | "unchanged"
   | "excluded"
+  | "reduced"
   | "review";
 
 /** A refund on one channel's order, as the channel reports it */
@@ -317,21 +321,47 @@ export interface ChannelRefundInput {
   externalOrderId: string;
   /** Cumulative refunded amount, in minor units */
   amountRefunded: number;
-  /** What was charged, in minor units, when the channel reports it */
+  /**
+   * What was charged, in minor units, when the channel reports it; else the
+   * order total the conversion was credited with
+   */
   amountCharged?: number;
   currency: string;
   fullyRefunded: boolean;
 }
 
 /**
+ * The base a partly refunded order earns on, in cents: its credited base in
+ * the share of the charge not refunded (the refund taken evenly across the
+ * items, shipping and tax it paid for), or null when what was charged is
+ * unknown
+ */
+const remainingBaseCents = (
+  creditedBaseCents: number,
+  chargedCents: number,
+  refundedCents: number,
+): number | null => {
+  if (chargedCents <= 0) return null;
+
+  const kept = Math.max(0, chargedCents - refundedCents);
+
+  return Math.round((creditedBaseCents * kept) / chargedCents);
+};
+
+/**
  * Undo a refunded order's credit on a channel that reports refunds as events
  * (Omni invoices, Halo orders). A full refund excludes the conversion and
  * reverses its commission, a paid one too (it nets against the partner's
- * next payout). A partial refund holds the conversion for review (reason
- * `refunded`) and reverses a pending or approved commission; a paid one is
- * left for the human, as with Etsy. Either clears a human's earlier decision.
- * The same refund delivered again changes nothing, and a conversion a human
- * excluded stays excluded
+ * next payout), clearing a human's earlier decision. A partial refund
+ * rebases the conversion on what is left (see remainingBaseCents) and keeps
+ * its state: a pending commission is re-rated on the smaller base, and an
+ * approved or paid one is lowered with just the difference reversed, a paid
+ * one netted from the partner's next payout. One refunded down to nothing
+ * counts as a full refund, and one whose charge is unknown waits for review
+ * (reason `refunded`) with its pending or approved commission reversed.
+ * Refunded amounts are cumulative, so each partial refund is worked out from
+ * the credited base: the same refund delivered again, or an older one after
+ * a newer, changes nothing, and a conversion a human excluded stays excluded
  */
 export const recordChannelRefund = (
   db: ChannelDb,
@@ -354,14 +384,19 @@ export const recordChannelRefund = (
 
     const refundedCents = minorToCents(input.amountRefunded, input.currency);
     const previousCents = Math.round((conversion.facts.refunded ?? 0) * 100);
+    const chargedCents =
+      input.amountCharged === undefined
+        ? toCents(conversion.facts.charged ?? conversion.facts.orderTotal ?? 0)
+        : minorToCents(input.amountCharged, input.currency);
+    const creditedBaseCents = toCents(
+      conversion.facts.creditedBase ?? conversion.baseAmount,
+    );
     const facts: ConversionFacts = {
       ...conversion.facts,
       refunded: refundedCents / 100,
       ...(input.amountCharged === undefined
         ? {}
-        : {
-            charged: minorToCents(input.amountCharged, input.currency) / 100,
-          }),
+        : { charged: chargedCents / 100 }),
     };
     const newRefund = input.fullyRefunded
       ? conversion.state !== "excluded"
@@ -376,7 +411,43 @@ export const recordChannelRefund = (
       return { outcome: "unchanged", events: [] };
     }
 
-    const state = input.fullyRefunded ? "excluded" : "review";
+    const remainingCents = input.fullyRefunded
+      ? 0
+      : remainingBaseCents(creditedBaseCents, chargedCents, refundedCents);
+    const context = await loadProgramContext(
+      tx,
+      organizationId,
+      conversion.programId,
+    );
+
+    // Something is left to earn on: the conversion keeps its state
+    if (remainingCents !== null && remainingCents > 0) {
+      await tx
+        .update(conversionTable)
+        .set({
+          baseAmount: fromCents(remainingCents),
+          facts: { ...facts, creditedBase: creditedBaseCents / 100 },
+          updatedAt: now(),
+        })
+        .where(eq(conversionTable.id, conversion.id));
+
+      const rebased = await rebaseFrozenCommission(
+        tx,
+        conversion.id,
+        remainingCents,
+        "refund",
+      );
+
+      return {
+        outcome: "reduced",
+        events: [
+          ...rebased,
+          ...(await reratePartner(tx, context, conversion.partnerId)),
+        ],
+      };
+    }
+
+    const state = remainingCents === 0 ? "excluded" : "review";
     await tx
       .update(conversionTable)
       .set({
@@ -393,14 +464,9 @@ export const recordChannelRefund = (
       tx,
       conversion.id,
       "refund",
-      input.fullyRefunded
+      state === "excluded"
         ? ["pending", "approved", "paid"]
         : ["pending", "approved"],
-    );
-    const context = await loadProgramContext(
-      tx,
-      organizationId,
-      conversion.programId,
     );
 
     return {
@@ -414,8 +480,8 @@ export const recordChannelRefund = (
 
 /**
  * Undo a refunded invoice's credit (see recordChannelRefund): a full refund
- * excludes the conversion and reverses its commission, a partial one holds
- * it for review
+ * excludes the conversion and reverses its commission, a partial one earns
+ * on what is left
  */
 export const recordInvoiceRefunded = (
   db: ChannelDb,

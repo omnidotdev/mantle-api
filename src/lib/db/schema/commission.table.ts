@@ -40,7 +40,9 @@ const timestamptz = (name: string) =>
  * commission per conversion, plus any reversed ones before it. Written
  * only by the partner ledger (lib/partners/store): read-only over the
  * generated CRUD. A `pending` commission is re-rated as the partner's sales
- * change; an `approved` or `paid` one keeps its rate and amount forever
+ * change; an `approved` or `paid` one keeps its rate forever, and its amount
+ * unless a partial refund lowers it, the difference then kept as a reversed
+ * commission beside it
  */
 export const commissionTable = pgTable(
   "commission",
