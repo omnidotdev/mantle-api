@@ -63,9 +63,12 @@ export interface ReferralInput {
  * Record a sign-up through a partner's link. A code no partner in the
  * workspace holds is skipped and nothing is kept. A known code is recorded
  * with its partner, earning nothing (with the reason) when the user's email
- * is one of the partner's own, the code is switched off, the partner is
- * paused, or they were not an approved partner on the day (not approved
- * yet, removed, or outside their dates). The first referral of a user stands
+ * is one of the partner's own, the code is switched off, or they were not an
+ * approved partner on the day (not approved yet, removed, or outside their
+ * dates). A sign-up while the partner is paused is credited to them: a pause
+ * only holds commissions while it is looked into, so the invoices it brings
+ * wait for review while the partner stays paused (recordInvoicePaid). The
+ * first referral of a user stands
  */
 export const recordReferral = async (
   db: ChannelDb,
@@ -108,9 +111,8 @@ export const recordReferral = async (
   let reason: UncreditedReason | null = null;
   if (ownEmail) reason = "self_referral";
   else if (!match.active) reason = "code_inactive";
-  else if (match.status === "paused") reason = "partner_paused";
   else if (
-    match.status !== "approved" ||
+    (match.status !== "approved" && match.status !== "paused") ||
     day < match.startedOn ||
     (match.endedOn !== null && day > match.endedOn)
   )
@@ -201,7 +203,13 @@ export const recordInvoicePaid = async (
       });
 
     if (!referral) return none("not_referred");
-    if (!referral.partnerId || referral.uncreditedReason)
+    // Sign-ups during a pause were once recorded uncredited; they earn like
+    // any other, the pause check below holding their invoices for review
+    if (
+      !referral.partnerId ||
+      (referral.uncreditedReason &&
+        referral.uncreditedReason !== "partner_paused")
+    )
       return none("uncredited");
 
     const [existing] = await tx

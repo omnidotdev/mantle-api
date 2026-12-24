@@ -17,8 +17,10 @@ import type { InferInsertModel, InferSelectModel } from "drizzle-orm";
 
 /**
  * Why a referral earns nothing: the partner referred themselves, their code
- * was switched off, they were paused, or they were not an approved partner
- * that day (not approved yet, removed, or outside their dates)
+ * was switched off, or they were not an approved partner that day (not
+ * approved yet, removed, or outside their dates). `partner_paused` is no
+ * longer recorded: a sign-up during a pause is credited, and referrals kept
+ * with it earlier earn like credited ones
  */
 export const REFERRAL_UNCREDITED_REASONS = [
   "self_referral",
