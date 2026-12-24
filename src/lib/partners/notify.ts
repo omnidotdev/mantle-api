@@ -22,7 +22,7 @@ import { form1099ThresholdCents } from "./taxForms";
 
 import type { dbPool } from "lib/db/db";
 import type { HeraldEmail } from "lib/herald/client";
-import type { DigestFacts } from "./emails";
+import type { DigestFacts, SaleChannel } from "./emails";
 
 /** The database, with its pool for plain queries */
 type Db = typeof dbPool;
@@ -329,11 +329,11 @@ type StatementOutcome =
   | "failed";
 
 /**
- * Email a partner the statement of a payment: the orders it covers and any
- * refunds taken off it. Only when they signed the partner agreement and
- * their contact has an email. Once sent, the payment records when, so one
- * not sent shows in the owner's digest and can be sent again. Never throws;
- * returns whether it was sent, or why not
+ * Email a partner the statement of a payment: the orders (or subscription
+ * invoices) it covers and any refunds taken off it. Only when they signed
+ * the partner agreement and their contact has an email. Once sent, the
+ * payment records when, so one not sent shows in the owner's digest and can
+ * be sent again. Never throws; returns whether it was sent, or why not
  */
 export const sendPayoutStatement = async (
   db: Db,
@@ -371,7 +371,7 @@ export const sendPayoutStatement = async (
 
     const orders = await rowsOf(
       db,
-      sql`SELECT v.occurred_on::text AS occurred_on, v.external_order_id, v.base_amount, c.rate, c.amount
+      sql`SELECT v.occurred_on::text AS occurred_on, v.external_order_id, v.channel, v.base_amount, c.rate, c.amount
             FROM commission c JOIN conversion v ON v.id = c.conversion_id
            WHERE c.payout_id = ${payoutId} AND c.status = 'paid'
            ORDER BY v.occurred_on, v.external_order_id`,
@@ -379,7 +379,7 @@ export const sendPayoutStatement = async (
     // Paid commissions reversed since the partner's previous payment
     const clawbacks = await rowsOf(
       db,
-      sql`SELECT v.occurred_on::text AS occurred_on, v.external_order_id, c.amount
+      sql`SELECT v.occurred_on::text AS occurred_on, v.external_order_id, v.channel, c.amount
             FROM commission c
             JOIN conversion v ON v.id = c.conversion_id
             JOIN payout earlier ON earlier.id = c.payout_id
@@ -407,6 +407,7 @@ export const sendPayoutStatement = async (
       orders: orders.map((o) => ({
         occurredOn: String(o.occurred_on),
         orderNumber: String(o.external_order_id),
+        channel: o.channel as SaleChannel,
         saleCents: toCents(String(o.base_amount)),
         rate: Number(o.rate),
         commissionCents: toCents(String(o.amount)),
@@ -414,6 +415,7 @@ export const sendPayoutStatement = async (
       clawbacks: clawbacks.map((c) => ({
         occurredOn: String(c.occurred_on),
         orderNumber: String(c.external_order_id),
+        channel: c.channel as SaleChannel,
         commissionCents: toCents(String(c.amount)),
       })),
     });

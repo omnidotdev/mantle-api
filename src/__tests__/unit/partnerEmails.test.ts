@@ -185,6 +185,28 @@ describe("payoutStatement", () => {
     expect(email.text).not.toContain("Refunded after");
   });
 
+  test("calls a subscription program's sales invoices", () => {
+    const email = payoutStatement({
+      ...facts,
+      orders: [
+        { occurredOn: "2026-11-02", orderNumber: "in_1", channel: "omni", saleCents: 2900, rate: 0.2, commissionCents: 580 },
+      ],
+      clawbacks: [
+        { occurredOn: "2026-10-02", orderNumber: "in_0", channel: "omni", commissionCents: 182 },
+      ],
+    });
+
+    expect(email.text).toContain("Invoices covered");
+    expect(email.text).toContain(
+      "- Nov 2, 2026, invoice in_1: $29.00 paid, 20% = $5.80",
+    );
+    expect(email.text).toContain("- Oct 2, 2026, invoice in_0: -$1.82");
+    expect(email.text).toContain(
+      "These invoices were refunded after their commission was paid",
+    );
+    expect(email.text).not.toMatch(/\border\b/i);
+  });
+
   test("shows commissions taken off for refunds after an earlier payment", () => {
     const email = payoutStatement({
       ...facts,
