@@ -5,7 +5,8 @@
  * and each such workspace's owner gets a digest at the start of the month.
  * Each workspace's day is its own, in its time zone. Every hour, onboarding
  * requests still out are reconciled with Signet, so a missed event never
- * leaves an agreement unsigned in Mantle
+ * leaves an agreement unsigned in Mantle, and refunds and chargebacks kept
+ * for a sale that never arrived are pruned once they expire
  */
 
 import { sql } from "drizzle-orm";
@@ -15,6 +16,7 @@ import { isTimeZone, localDay } from "lib/time/localDay";
 import { emitCommissionEvents } from "./ledger";
 import { sendOwnerDigest } from "./notify";
 import { approveCommissions } from "./payouts";
+import { prunePendingAdjustments } from "./pendingStore";
 import { reconcileOnboarding } from "./reconcileOnboarding";
 
 import type { ChannelDb } from "lib/channels/store";
@@ -136,6 +138,14 @@ const tick = async () => {
   } catch (err) {
     console.warn(
       `[partners] onboarding reconcile failed (${err instanceof Error ? err.message : "unknown error"})`,
+    );
+  }
+
+  try {
+    await prunePendingAdjustments(dbPool);
+  } catch (err) {
+    console.warn(
+      `[partners] pruning kept refunds failed (${err instanceof Error ? err.message : "unknown error"})`,
     );
   }
 

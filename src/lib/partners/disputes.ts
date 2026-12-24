@@ -10,12 +10,15 @@
  * The processor reports a dispute when it opens, changes and closes, so the
  * same report can arrive twice and reports can arrive out of order: each
  * dispute's latest status is kept with when it was reported, an older report
- * never replaces a newer one, and a closed dispute is never reopened
+ * never replaces a newer one, and a closed dispute is never reopened. A
+ * report that arrives before its sale is recorded is kept by the same rules
+ * and applied when the sale is (./pendingApply)
  */
 
 import { and, eq } from "drizzle-orm";
 
 import { conversionTable } from "lib/db/schema";
+import { loadPendingAdjustment, savePendingAdjustment } from "./pendingStore";
 import { minorToCents } from "./recurring";
 import {
   loadProgramContext,
@@ -27,8 +30,12 @@ import {
 } from "./store";
 
 import type { ChannelDb } from "lib/channels/store";
-import type { ConversionDispute, ConversionFacts } from "lib/db/schema";
-import type { CommissionEvent } from "./store";
+import type {
+  ConversionDispute,
+  ConversionFacts,
+  SelectConversion,
+} from "lib/db/schema";
+import type { CommissionEvent, LedgerTx } from "./store";
 
 /** The dispute was decided against the seller: the payment is gone */
 const LOST = "lost";
@@ -67,10 +74,117 @@ export interface ChannelDisputeInput {
 
 export type DisputeOutcome =
   | "not_credited"
+  | "pending"
   | "unchanged"
   | "held"
   | "released"
   | "excluded";
+
+/** A dispute's report, without the order it is for */
+export type DisputeReport = Omit<
+  ChannelDisputeInput,
+  "channel" | "externalOrderId" | "programId"
+>;
+
+/**
+ * Whether report `next` replaces the one kept for its dispute: it says
+ * something new, is not older, and does not reopen a closed dispute
+ */
+const disputeSupersedes = (
+  kept: { status: string; reportedAt: string } | undefined,
+  next: { status: string; reportedAt: string },
+) =>
+  !kept ||
+  !(
+    kept.status === next.status ||
+    Date.parse(kept.reportedAt) > Date.parse(next.reportedAt) ||
+    (isClosed(kept.status) && !isClosed(next.status))
+  );
+
+/**
+ * Apply a chargeback report to a recorded sale (see recordChannelDispute for
+ * the rules)
+ */
+export const applyDispute = async (
+  tx: LedgerTx,
+  organizationId: string,
+  conversion: SelectConversion,
+  input: DisputeReport,
+): Promise<{ outcome: DisputeOutcome; events: CommissionEvent[] }> => {
+  const unchanged = { outcome: "unchanged" as const, events: [] };
+  if (!disputeSupersedes(conversion.facts.disputes?.[input.disputeId], input))
+    return unchanged;
+
+  const dispute: ConversionDispute = {
+    status: input.status,
+    amountDisputed: minorToCents(input.amountDisputed, input.currency) / 100,
+    reportedAt: input.reportedAt,
+  };
+  const facts: ConversionFacts = {
+    ...conversion.facts,
+    disputes: { ...conversion.facts.disputes, [input.disputeId]: dispute },
+  };
+  const hold = disputeHold(facts);
+  const heldForDispute =
+    conversion.state === "review" && conversion.reviewReason === "disputed";
+
+  const target =
+    conversion.state === "excluded"
+      ? null
+      : hold === "lost"
+        ? ({ state: "excluded", reviewReason: "disputed" } as const)
+        : hold === "open" && conversion.state === "counted"
+          ? ({ state: "review", reviewReason: "disputed" } as const)
+          : hold === null && heldForDispute
+            ? ({ state: "counted", reviewReason: null } as const)
+            : null;
+
+  await tx
+    .update(conversionTable)
+    .set({
+      facts,
+      ...(target ? { ...target, decidedBy: null, decidedAt: null } : {}),
+      updatedAt: now(),
+    })
+    .where(eq(conversionTable.id, conversion.id));
+
+  if (!target)
+    return {
+      outcome:
+        hold === "open" && conversion.state === "review" ? "held" : "unchanged",
+      events: [],
+    };
+
+  const changed =
+    target.state === "counted"
+      ? await reopenCommission(tx, conversion.id)
+      : await reverseCommission(
+          tx,
+          conversion.id,
+          "chargeback",
+          target.state === "excluded"
+            ? ["pending", "approved", "paid"]
+            : ["pending", "approved"],
+        );
+  const context = await loadProgramContext(
+    tx,
+    organizationId,
+    conversion.programId,
+  );
+
+  return {
+    outcome:
+      target.state === "counted"
+        ? "released"
+        : target.state === "excluded"
+          ? "excluded"
+          : "held",
+    events: [
+      ...changed,
+      ...(await reratePartner(tx, context, conversion.partnerId)),
+    ],
+  };
+};
 
 /**
  * Apply a chargeback report to the conversion of the order it disputes. A
@@ -84,12 +198,17 @@ export type DisputeOutcome =
  * conversion already in review for another reason keeps that reason, and
  * an excluded one stays excluded. Either change clears a human's earlier
  * decision. A report older than the one kept for the dispute, or one
- * reopening a closed dispute, changes nothing
+ * reopening a closed dispute, changes nothing.
+ *
+ * A report on an order not recorded as a sale yet (its paid or confirmed
+ * event still on its way) is kept for it by the same rules (outcome
+ * `pending`, ./pendingStore) and applied when the sale is recorded, so the
+ * sale ends as if the report had arrived after it
  */
 export const recordChannelDispute = (
   db: ChannelDb,
   organizationId: string,
-  input: ChannelDisputeInput,
+  { channel, externalOrderId, programId, ...report }: ChannelDisputeInput,
 ): Promise<{ outcome: DisputeOutcome; events: CommissionEvent[] }> =>
   withPartnersLock(db, organizationId, async (tx) => {
     const [conversion] = await tx
@@ -98,95 +217,27 @@ export const recordChannelDispute = (
       .where(
         and(
           eq(conversionTable.organizationId, organizationId),
-          eq(conversionTable.channel, input.channel),
-          eq(conversionTable.externalOrderId, input.externalOrderId),
-          ...(input.programId
-            ? [eq(conversionTable.programId, input.programId)]
-            : []),
+          eq(conversionTable.channel, channel),
+          eq(conversionTable.externalOrderId, externalOrderId),
         ),
       );
 
-    if (!conversion) return { outcome: "not_credited", events: [] };
+    if (conversion) {
+      // The program on a Halo store only sees its own orders
+      if (programId && conversion.programId !== programId)
+        return { outcome: "not_credited", events: [] };
 
-    const unchanged = { outcome: "unchanged" as const, events: [] };
-    const kept = conversion.facts.disputes?.[input.disputeId];
-    if (
-      kept &&
-      (kept.status === input.status ||
-        Date.parse(kept.reportedAt) > Date.parse(input.reportedAt) ||
-        (isClosed(kept.status) && !isClosed(input.status)))
-    )
-      return unchanged;
+      return applyDispute(tx, organizationId, conversion, report);
+    }
 
-    const dispute: ConversionDispute = {
-      status: input.status,
-      amountDisputed: minorToCents(input.amountDisputed, input.currency) / 100,
-      reportedAt: input.reportedAt,
-    };
-    const facts: ConversionFacts = {
-      ...conversion.facts,
-      disputes: { ...conversion.facts.disputes, [input.disputeId]: dispute },
-    };
-    const hold = disputeHold(facts);
-    const heldForDispute =
-      conversion.state === "review" && conversion.reviewReason === "disputed";
+    const key = { organizationId, channel, externalOrderId };
+    const kept = await loadPendingAdjustment(tx, key);
+    const { disputeId, ...dispute } = report;
+    if (disputeSupersedes(kept.disputes[disputeId], dispute))
+      await savePendingAdjustment(tx, key, {
+        ...kept,
+        disputes: { ...kept.disputes, [disputeId]: dispute },
+      });
 
-    const target =
-      conversion.state === "excluded"
-        ? null
-        : hold === "lost"
-          ? ({ state: "excluded", reviewReason: "disputed" } as const)
-          : hold === "open" && conversion.state === "counted"
-            ? ({ state: "review", reviewReason: "disputed" } as const)
-            : hold === null && heldForDispute
-              ? ({ state: "counted", reviewReason: null } as const)
-              : null;
-
-    await tx
-      .update(conversionTable)
-      .set({
-        facts,
-        ...(target ? { ...target, decidedBy: null, decidedAt: null } : {}),
-        updatedAt: now(),
-      })
-      .where(eq(conversionTable.id, conversion.id));
-
-    if (!target)
-      return {
-        outcome:
-          hold === "open" && conversion.state === "review"
-            ? "held"
-            : "unchanged",
-        events: [],
-      };
-
-    const changed =
-      target.state === "counted"
-        ? await reopenCommission(tx, conversion.id)
-        : await reverseCommission(
-            tx,
-            conversion.id,
-            "chargeback",
-            target.state === "excluded"
-              ? ["pending", "approved", "paid"]
-              : ["pending", "approved"],
-          );
-    const context = await loadProgramContext(
-      tx,
-      organizationId,
-      conversion.programId,
-    );
-
-    return {
-      outcome:
-        target.state === "counted"
-          ? "released"
-          : target.state === "excluded"
-            ? "excluded"
-            : "held",
-      events: [
-        ...changed,
-        ...(await reratePartner(tx, context, conversion.partnerId)),
-      ],
-    };
+    return { outcome: "pending", events: [] };
   });

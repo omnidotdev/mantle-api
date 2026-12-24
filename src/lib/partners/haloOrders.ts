@@ -9,8 +9,9 @@
  * after the discount, since some of its items may not earn. A
  * cancelled or fully refunded order is excluded and its commission reversed
  * (a paid one too, netted from the next payout); a partly refunded one earns
- * on what is left, as with Omni invoices. Amounts arrive in the currency's
- * minor units.
+ * on what is left, as with Omni invoices. One that arrives before its
+ * order's confirmation is kept and applied when the order is recorded.
+ * Amounts arrive in the currency's minor units.
  *
  * The program is the one naming the order's Halo store
  * (`partner_program.halo_store_id`) in the store's own workspace, so a
@@ -31,19 +32,21 @@ import {
 } from "lib/db/schema";
 import { localDay } from "lib/time/localDay";
 import { recordChannelRefund } from "./omniReferrals";
+import { applyPendingAdjustment } from "./pendingApply";
+import { loadPendingAdjustment, savePendingAdjustment } from "./pendingStore";
 import { minorToCents } from "./recurring";
+import { applyCancel } from "./refunds";
 import {
   fromCents,
   loadProgramContext,
   now,
   recordLateUses,
   reratePartner,
-  reverseCommission,
   withPartnersLock,
 } from "./store";
 
 import type { ChannelDb } from "lib/channels/store";
-import type { RefundOutcome } from "./omniReferrals";
+import type { RefundOutcome } from "./refunds";
 import type { CommissionEvent } from "./store";
 
 /** Conversions of Halo orders live on their own channel */
@@ -177,7 +180,9 @@ const toAmount = (minor: number, currency: string) =>
  * earns nothing; one using a switched-off code or after the partner ended is
  * kept as a late use of the code. An order in another currency, one that
  * does not say which items the code covers, or one placed while the partner
- * is paused waits for review. Delivered again, nothing changes
+ * is paused waits for review. A cancellation, refund or chargeback that
+ * arrived before the order is applied right after it is credited
+ * (./pendingApply). Delivered again, nothing changes
  */
 export const recordHaloOrder = (
   db: ChannelDb,
@@ -283,9 +288,18 @@ export const recordHaloOrder = (
       })
       .onConflictDoNothing();
 
+    const events = await reratePartner(tx, context, match.partnerId);
+
     return {
       outcome: reviewReason ? "review" : "credited",
-      events: await reratePartner(tx, context, match.partnerId),
+      events: [
+        ...events,
+        ...(await applyPendingAdjustment(tx, {
+          organizationId,
+          channel: CHANNEL,
+          externalOrderId: input.orderId,
+        })),
+      ],
     };
   });
 
@@ -293,7 +307,9 @@ export const recordHaloOrder = (
  * Undo a cancelled Halo order's credit: the conversion is excluded (reason
  * `cancelled`) and its commission reversed, a paid one too (it nets against
  * the partner's next payout), clearing a human's earlier decision. An order
- * never credited, or already excluded, changes nothing
+ * already excluded changes nothing. One not recorded as a sale yet (its
+ * confirmation still on its way) is kept for it (outcome `pending`,
+ * ./pendingStore) and excluded when the sale is recorded
  */
 export const recordHaloOrderCancelled = (
   db: ChannelDb,
@@ -312,39 +328,18 @@ export const recordHaloOrderCancelled = (
         ),
       );
 
-    if (!conversion) return { outcome: "not_credited", events: [] };
-    if (conversion.state === "excluded")
-      return { outcome: "unchanged", events: [] };
+    if (conversion) return applyCancel(tx, organizationId, conversion);
 
-    await tx
-      .update(conversionTable)
-      .set({
-        state: "excluded",
-        reviewReason: "cancelled",
-        decidedBy: null,
-        decidedAt: null,
-        updatedAt: now(),
-      })
-      .where(eq(conversionTable.id, conversion.id));
-
-    const reversed = await reverseCommission(tx, conversion.id, "refund", [
-      "pending",
-      "approved",
-      "paid",
-    ]);
-    const context = await loadProgramContext(
-      tx,
+    const key = {
       organizationId,
-      conversion.programId,
-    );
+      channel: CHANNEL,
+      externalOrderId: orderId,
+    } as const;
+    const kept = await loadPendingAdjustment(tx, key);
+    if (!kept.cancelledAt)
+      await savePendingAdjustment(tx, key, { ...kept, cancelledAt: now() });
 
-    return {
-      outcome: "excluded",
-      events: [
-        ...reversed,
-        ...(await reratePartner(tx, context, conversion.partnerId)),
-      ],
-    };
+    return { outcome: "pending", events: [] };
   });
 
 export interface HaloRefundInput {
