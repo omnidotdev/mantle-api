@@ -104,7 +104,11 @@ export interface ResolvedLimits {
   source: LimitsSource;
 }
 
-const bypassOrganizationIds = (): Set<string> =>
+/**
+ * Workspaces exempt from billing (BILLING_BYPASS_ORG_IDS): Omni's own and
+ * first-party workspaces, read on every call so tests can change the env
+ */
+export const bypassOrganizationIds = (): Set<string> =>
   new Set(
     (process.env.BILLING_BYPASS_ORG_IDS ?? BILLING_BYPASS_ORG_IDS ?? "")
       .split(",")
