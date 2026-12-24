@@ -228,16 +228,51 @@ describe("POST /webhooks/omni-partners", () => {
       expect(await conversions()).toEqual([]);
     });
 
-    test("a paused partner, a switched-off code, or a sign-up outside the partner's dates earns nothing", async () => {
+    test("a sign-up while the partner is paused is credited, its invoices held for review until the pause ends", async () => {
       await ctx.pool.query(
         "update partner set status = 'paused', paused_on = '2026-01-20', pause_reason = 'Missing disclosure' where id = $1",
         [partnerId],
       );
-      await post(referred());
-      await ctx.pool.query("delete from referral");
+      expect((await post(referred())).status).toBe(200);
+      expect(await referrals()).toMatchObject([
+        { user_id: USER, partner_id: partnerId, uncredited_reason: null },
+      ]);
 
+      await post(paid());
+      expect(await conversions()).toMatchObject([
+        { external_order_id: "in_1", state: "review", review_reason: "partner_paused" },
+      ]);
+
+      // Resumed: the next invoice earns as usual
       await ctx.pool.query(
         "update partner set status = 'approved', paused_on = null, pause_reason = null where id = $1",
+        [partnerId],
+      );
+      await post(paid({ invoiceId: "in_2", paidAt: "2026-03-03T15:00:00.000Z" }));
+      expect(await conversions()).toMatchObject([
+        { external_order_id: "in_1", state: "review" },
+        { external_order_id: "in_2", state: "counted", review_reason: null },
+      ]);
+    });
+
+    test("a referral kept uncredited during a pause before this change earns from now on", async () => {
+      await post(referred());
+      await ctx.pool.query(
+        "update referral set uncredited_reason = 'partner_paused'",
+      );
+      await post(paid());
+      expect(await conversions()).toMatchObject([{ state: "counted" }]);
+    });
+
+    test("a removed partner, a switched-off code, or a sign-up outside the partner's dates earns nothing", async () => {
+      await ctx.pool.query(
+        "update partner set status = 'removed', ended_on = '2026-01-20' where id = $1",
+        [partnerId],
+      );
+      await post(referred({ userId: "user-1" }));
+
+      await ctx.pool.query(
+        "update partner set status = 'approved', ended_on = null where id = $1",
         [partnerId],
       );
       await ctx.pool.query(
@@ -258,6 +293,7 @@ describe("POST /webhooks/omni-partners", () => {
       expect(
         (await referrals()).map((r) => [r.user_id, r.uncredited_reason]),
       ).toEqual([
+        ["user-1", "partner_inactive"],
         ["user-2", "code_inactive"],
         ["user-3", "partner_inactive"],
       ]);
