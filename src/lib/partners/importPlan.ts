@@ -16,7 +16,8 @@ export type ReviewReason =
   | "self_referral"
   | "currency"
   | "partner_paused"
-  | "disputed";
+  | "disputed"
+  | "coverage_unknown";
 
 type CommissionStatus = "pending" | "approved" | "paid" | "reversed";
 
@@ -190,6 +191,7 @@ const REVERSAL_REASON: Record<ReviewReason, ReversalReason> = {
   currency: "other",
   partner_paused: "other",
   disputed: "chargeback",
+  coverage_unknown: "other",
 };
 
 /** Half a cent, the tolerance between Etsy's dollar amounts */

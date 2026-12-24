@@ -59,9 +59,9 @@ const MAX_LINES = 500;
 /**
  * The order's lines with the code's coverage, or null when the order does not
  * say which lines the code covers: no lines, an older payload without
- * coverage, a line Halo recorded none for, or one that does not add up. The
- * order then earns on its whole item subtotal after the discount, as before
- * Halo said
+ * coverage, a line Halo recorded none for (such as a sales channel's order),
+ * or one that does not add up. The order then waits for review on its whole
+ * item subtotal after the discount, since a code may leave items out
  */
 const coveredLinesOf = (value: unknown): HaloOrderLine[] | null => {
   if (!Array.isArray(value) || value.length === 0 || value.length > MAX_LINES)
@@ -110,8 +110,8 @@ interface HaloPartnersWebhookDeps {
  * is acked without effect.
  *
  * `halo.order.confirmed` credits an order that used a partner's code, on
- * the items the code covers when the order says which (its lines'
- * `discountApplied` and `discountAmount`), else on its item subtotal,
+ * the items the code covers (its lines' `discountApplied` and
+ * `discountAmount`); one that does not say which waits for review,
  * `halo.order.cancelled` and a full `halo.payment.refunded` undo it, and a
  * partial refund leaves it earning on what is left. Every other event, and
  * one missing what it needs, is acked without effect.

@@ -37,6 +37,7 @@ export const CONVERSION_REVIEW_REASONS = [
   "currency",
   "partner_paused",
   "disputed",
+  "coverage_unknown",
 ] as const;
 
 /** Order facts kept for review, as the channel reports them (no buyer data) */
@@ -179,7 +180,7 @@ export const conversionTable = pgTable(
     ),
     check(
       "conversion_review_reason_check",
-      sql`${table.reviewReason} is null or ${table.reviewReason} in ('adjusted','cancelled','refunded','self_referral','currency','partner_paused','disputed')`,
+      sql`${table.reviewReason} is null or ${table.reviewReason} in ('adjusted','cancelled','refunded','self_referral','currency','partner_paused','disputed','coverage_unknown')`,
     ),
     check(
       "conversion_review_has_reason_check",

@@ -5,7 +5,8 @@
  * after their discount (no shipping or tax), held for the program's hold
  * days. A code scoped in Halo to some products leaves the rest of the cart
  * earning nothing; an order that does not say which items the code covers
- * earns on the whole item subtotal after the discount. A
+ * waits for review (reason `coverage_unknown`) on its whole item subtotal
+ * after the discount, since some of its items may not earn. A
  * cancelled or fully refunded order is excluded and its commission reversed
  * (a paid one too, netted from the next payout); a partly refunded one earns
  * on what is left, as with Omni invoices. Amounts arrive in the currency's
@@ -93,7 +94,8 @@ export interface HaloOrderInput {
   total: number;
   /**
    * The order's lines with the code's coverage, or null when the order does
-   * not say (an order placed before Halo recorded it)
+   * not say (an order placed before Halo recorded it, or one from a sales
+   * channel)
    */
   lines: HaloOrderLine[] | null;
   /** ISO time */
@@ -105,7 +107,7 @@ export interface HaloOrderInput {
  * lines the code does not cover sold for (null when the order does not say).
  * The covered lines after their discount when the order names them, so items
  * the code leaves out earn nothing; otherwise the whole item subtotal after
- * the discount. Never shipping or tax
+ * the discount, for a human to review. Never shipping or tax
  */
 const haloCommissionBase = (
   input: Pick<HaloOrderInput, "subtotal" | "discountTotal" | "lines">,
@@ -149,9 +151,9 @@ const toAmount = (minor: number, currency: string) =>
  * the ledger re-rates the partner, which creates its pending commission. An
  * order before the partner started, or while they were not approved yet,
  * earns nothing; one using a switched-off code or after the partner ended is
- * kept as a late use of the code. An order in another currency, or placed
- * while the partner is paused, waits for review. Delivered again, nothing
- * changes
+ * kept as a late use of the code. An order in another currency, one that
+ * does not say which items the code covers, or one placed while the partner
+ * is paused waits for review. Delivered again, nothing changes
  */
 export const recordHaloOrder = (
   db: ChannelDb,
@@ -218,9 +220,11 @@ export const recordHaloOrder = (
     const reviewReason =
       currency !== context.program.currency
         ? ("currency" as const)
-        : partner.pausedOn !== null && day >= partner.pausedOn
-          ? ("partner_paused" as const)
-          : null;
+        : input.lines === null
+          ? ("coverage_unknown" as const)
+          : partner.pausedOn !== null && day >= partner.pausedOn
+            ? ("partner_paused" as const)
+            : null;
     const { base, notCovered } = haloCommissionBase(input);
     const baseCents = minorToCents(base, currency);
 

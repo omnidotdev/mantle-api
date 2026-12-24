@@ -137,6 +137,7 @@ export const REVERSAL_REASON: Record<ReviewReason, ReversalReason> = {
   currency: "other",
   partner_paused: "other",
   disputed: "chargeback",
+  coverage_unknown: "other",
 };
 
 /** Join condition for a conversion's live (not reversed) commission, of which it has at most one */
