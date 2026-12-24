@@ -111,10 +111,12 @@ describe("POST /webhooks/omni-partners", () => {
       signature,
       secret = SECRET,
       organizationId = ORG,
+      excluded = [],
     }: {
       signature?: string | null;
       secret?: string;
       organizationId?: string;
+      excluded?: string[];
     } = {},
   ) => {
     const raw = JSON.stringify(body);
@@ -123,6 +125,7 @@ describe("POST /webhooks/omni-partners", () => {
       db: ctx.db as any,
       webhookSecret: secret,
       organizationId,
+      excludedWorkspaceIds: () => new Set(excluded),
     }).handle(
       new Request("http://localhost/webhooks/omni-partners", {
         method: "POST",
@@ -264,6 +267,22 @@ describe("POST /webhooks/omni-partners", () => {
   describe("aether.invoice.paid", () => {
     beforeEach(async () => {
       await post(referred());
+    });
+
+    test("credits nothing for Omni's own or a first-party workspace", async () => {
+      expect(
+        (await post(paid(), { excluded: ["org-customer"] })).status,
+      ).toBe(200);
+      expect(
+        (
+          await post(paid({ invoiceId: "in_own", entityId: ORG }))
+        ).status,
+      ).toBe(200);
+
+      expect(await conversions()).toEqual([]);
+      expect(await commissions()).toEqual([]);
+      // An excluded invoice never starts the recurring window
+      expect((await referrals())[0]?.first_paid_at).toBeNull();
     });
 
     test("credits the partner at the program's rate, held for its hold period", async () => {

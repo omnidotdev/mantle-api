@@ -5,6 +5,7 @@ import {
   OMNI_PARTNERS_WEBHOOK_SECRET,
 } from "lib/config/env.config";
 import { dbPool } from "lib/db/db";
+import { bypassOrganizationIds } from "lib/entitlements";
 import { eventTime, readVortexEvent } from "lib/vortex/signedEvent";
 import { emitCommissionEvents } from "./ledger";
 import {
@@ -49,6 +50,12 @@ interface OmniPartnersWebhookDeps {
    * OMNI_PARTNERS_ORGANIZATION_ID. When unset every request is refused
    */
   organizationId?: string;
+  /**
+   * Workspaces whose invoices never earn: Omni's own and first-party
+   * workspaces, defaults to BILLING_BYPASS_ORG_IDS. The program's own
+   * workspace never earns either way
+   */
+  excludedWorkspaceIds?: () => ReadonlySet<string>;
 }
 
 /**
@@ -61,7 +68,8 @@ interface OmniPartnersWebhookDeps {
  * `gatekeeper.user.referred` records a sign-up through a partner's link
  * (the email arrives hashed, for self-referral only). `aether.invoice.paid`
  * credits a referred customer's invoice inside the program's recurring
- * window, and `aether.invoice.refunded` undoes it. Every other event, and one
+ * window, and `aether.invoice.refunded` undoes it. An invoice of Omni's own
+ * or a first-party workspace earns nothing. Every other event, and one
  * missing what it needs, is acked without effect.
  *
  * No secret or workspace is a 503, a missing or bad signature a 401, an
@@ -72,6 +80,7 @@ export const createOmniPartnersWebhook = ({
   db = dbPool,
   webhookSecret = OMNI_PARTNERS_WEBHOOK_SECRET,
   organizationId = OMNI_PARTNERS_ORGANIZATION_ID,
+  excludedWorkspaceIds = bypassOrganizationIds,
 }: OmniPartnersWebhookDeps = {}) =>
   new Elysia({ name: "omni-partners-webhook" }).post(
     "/webhooks/omni-partners",
@@ -128,6 +137,22 @@ export const createOmniPartnersWebhook = ({
             !currency
           )
             return { received: true };
+
+          // Omni's own and first-party workspaces never earn a partner
+          // anything, whoever owns them
+          const workspaceId =
+            data.entityType === "organization" ? id(data.entityId) : undefined;
+          if (
+            workspaceId &&
+            (workspaceId === organizationId ||
+              excludedWorkspaceIds().has(workspaceId))
+          ) {
+            // biome-ignore lint/suspicious/noConsole: webhook observability
+            console.log(
+              `[Omni partners] invoice ${invoiceId} paid: excluded_workspace`,
+            );
+            return { received: true };
+          }
 
           const { outcome, events } = await recordInvoicePaid(
             db,
