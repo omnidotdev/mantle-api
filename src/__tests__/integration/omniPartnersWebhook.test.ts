@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { createHmac } from "node:crypto";
 
+import { createIdpWebhook } from "lib/idp/idpWebhook";
 import { resolveConversion } from "lib/partners/ledger";
 import { createOmniPartnersWebhook } from "lib/partners/omniPartnersWebhook";
 import { partnerStatements } from "lib/partners/payouts";
@@ -777,24 +778,67 @@ describe("POST /webhooks/omni-partners", () => {
     });
   });
 
-  describe("gatekeeper.user.deleted", () => {
-    const deleted = (data: Record<string, unknown> = {}) =>
-      event("gatekeeper.user.deleted", "omni.gatekeeper", {
-        userId: USER,
-        ...data,
-      });
+  // Delivered to the IdP webhook, flattened by Vortex like organization.deleted
+  describe("user.deleted on /webhooks/idp", () => {
+    const IDP_SECRET = "test-idp-secret";
 
-    test("refuses a bad signature, and acks one without a user id", async () => {
+    const deleted = (data: Record<string, unknown> = {}) => ({
+      eventType: "user.deleted",
+      userId: USER,
+      timestamp: "2026-12-21T12:00:00.000Z",
+      ...data,
+    });
+
+    const postDeleted = (
+      body: unknown,
+      {
+        signature,
+        omniPartnersOrganizationId = ORG,
+      }: { signature?: string | null; omniPartnersOrganizationId?: string } = {},
+    ) => {
+      const raw = JSON.stringify(body);
+      return createIdpWebhook({
+        // biome-ignore lint/suspicious/noExplicitAny: test database client stands in for the pool
+        db: ctx.db as any,
+        webhookSecret: IDP_SECRET,
+        omniPartnersOrganizationId,
+      }).handle(
+        new Request("http://localhost/webhooks/idp", {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            ...(signature === null
+              ? {}
+              : {
+                  "x-idp-signature":
+                    signature ??
+                    createHmac("sha256", IDP_SECRET).update(raw).digest("hex"),
+                }),
+          },
+          body: raw,
+        }),
+      );
+    };
+
+    test("refuses a bad signature or a missing user id, and acks without a program", async () => {
       await post(referred());
-      expect((await post(deleted(), { signature: "00ff" })).status).toBe(401);
-      expect((await post(deleted(), { signature: null })).status).toBe(401);
-      expect((await post(deleted({ userId: "" }))).status).toBe(200);
+      expect((await postDeleted(deleted(), { signature: "00ff" })).status).toBe(
+        401,
+      );
+      expect((await postDeleted(deleted(), { signature: null })).status).toBe(
+        401,
+      );
+      expect((await postDeleted(deleted({ userId: "" }))).status).toBe(400);
+      expect(
+        (await postDeleted(deleted(), { omniPartnersOrganizationId: "" }))
+          .status,
+      ).toBe(200);
       expect(await referrals()).toMatchObject([{ user_id: USER }]);
     });
 
     test("deletes a referral that never paid, and does not record it again", async () => {
       await post(referred());
-      expect((await post(deleted())).status).toBe(200);
+      expect((await postDeleted(deleted())).status).toBe(200);
       expect(await referrals()).toEqual([]);
 
       // The receipt holds a hash of the account id, never the id
@@ -809,7 +853,7 @@ describe("POST /webhooks/omni-partners", () => {
 
       // A sign-up reported after the deletion, and a redelivery, change nothing
       expect((await post(referred())).status).toBe(200);
-      expect((await post(deleted())).status).toBe(200);
+      expect((await postDeleted(deleted())).status).toBe(200);
       expect(await referrals()).toEqual([]);
     });
 
@@ -821,7 +865,7 @@ describe("POST /webhooks/omni-partners", () => {
       });
       expect((await referrals())[0]?.first_paid_at).not.toBeNull();
 
-      await post(deleted());
+      await postDeleted(deleted());
       expect(await referrals()).toEqual([]);
     });
 
@@ -833,7 +877,7 @@ describe("POST /webhooks/omni-partners", () => {
       expect(conversionsBefore).toHaveLength(1);
       expect(commissionsBefore).toHaveLength(1);
 
-      expect((await post(deleted())).status).toBe(200);
+      expect((await postDeleted(deleted())).status).toBe(200);
 
       const [row] = (
         await ctx.pool.query(
@@ -851,7 +895,7 @@ describe("POST /webhooks/omni-partners", () => {
       expect(await commissions()).toEqual(commissionsBefore);
 
       // Redelivered, nothing changes, and a later invoice of the old id earns nothing
-      expect((await post(deleted())).status).toBe(200);
+      expect((await postDeleted(deleted())).status).toBe(200);
       await post(paid({ invoiceId: "in_2", paidAt: "2026-03-03T15:00:00.000Z" }));
       expect(await referrals()).toMatchObject([{ user_id: `deleted:${row.id}` }]);
       expect(await conversions()).toEqual(conversionsBefore);
@@ -865,7 +909,7 @@ describe("POST /webhooks/omni-partners", () => {
       );
       await post(referred());
 
-      await post(deleted());
+      await postDeleted(deleted());
 
       expect(await referrals()).toMatchObject([
         {

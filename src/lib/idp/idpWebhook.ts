@@ -2,9 +2,13 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 
 import { Elysia, t } from "elysia";
 
-import { IDP_WEBHOOK_SECRET } from "lib/config/env.config";
+import {
+  IDP_WEBHOOK_SECRET,
+  OMNI_PARTNERS_ORGANIZATION_ID,
+} from "lib/config/env.config";
 import { dbPool } from "lib/db/db";
 import { deleteOrganizationData } from "lib/idp/deleteOrganizationData";
+import { forgetReferredUser } from "lib/partners/omniReferrals";
 import { deleteWorkspacePrintFiles, printFiles } from "lib/printFiles";
 
 import type { PrintFileStorage } from "lib/printFiles/storage";
@@ -35,6 +39,12 @@ interface IdpWebhookDeps {
   webhookSecret?: string;
   /** Variant print files bucket, defaults to the configured one */
   getPrintFileStorage?: () => PrintFileStorage | undefined;
+  /**
+   * The workspace running Omni's partner program, defaults to
+   * OMNI_PARTNERS_ORGANIZATION_ID. When unset a deleted user is acked
+   * without effect
+   */
+  omniPartnersOrganizationId?: string;
 }
 
 /**
@@ -44,16 +54,25 @@ interface IdpWebhookDeps {
  * Handles `organization.deleted`: everything the deleted workspace keeps in
  * Mantle is deleted (see deleteOrganizationData), and then its variant print
  * files in object storage (TEMPORARY until Foundry, see lib/printFiles).
+ *
+ * Handles `user.deleted` (`{ eventType, userId, timestamp }`): a customer
+ * referred through Omni's partner program is forgotten in the program's
+ * workspace (OMNI_PARTNERS_ORGANIZATION_ID, see forgetReferredUser). A
+ * referral that earned nothing is deleted, and one that did keeps its
+ * commission records without the account's id or email hash.
+ *
  * Other events are acked without effect.
  *
  * No secret is a 503, a missing or bad signature a 401, an unreadable body or
- * a missing organization id a 400, and a failed deletion a 500 so Vortex
- * retries it (the deletion is idempotent)
+ * a missing organization or user id a 400, and a failed deletion a 500 so
+ * Vortex retries it (each deletion is idempotent). Never logs a deleted
+ * user's id
  */
 export const createIdpWebhook = ({
   db = dbPool,
   webhookSecret = IDP_WEBHOOK_SECRET,
   getPrintFileStorage = () => printFiles.storage,
+  omniPartnersOrganizationId = OMNI_PARTNERS_ORGANIZATION_ID,
 }: IdpWebhookDeps = {}) =>
   new Elysia({ name: "idp-webhook" }).post(
     "/webhooks/idp",
@@ -77,12 +96,46 @@ export const createIdpWebhook = ({
         return { error: "Invalid signature" };
       }
 
-      let event: { eventType?: unknown; organizationId?: unknown };
+      let event: {
+        eventType?: unknown;
+        organizationId?: unknown;
+        userId?: unknown;
+      };
       try {
         event = JSON.parse(rawBody);
       } catch {
         set.status = 400;
         return { error: "Invalid JSON" };
+      }
+
+      if (event.eventType === "user.deleted") {
+        const { userId } = event;
+        if (typeof userId !== "string" || !userId.trim()) {
+          set.status = 400;
+          return { error: "Missing userId" };
+        }
+        if (!omniPartnersOrganizationId) return { received: true };
+
+        try {
+          const { deleted, anonymized } = await forgetReferredUser(
+            db,
+            omniPartnersOrganizationId,
+            userId.trim(),
+          );
+          // biome-ignore lint/suspicious/noConsole: webhook observability
+          console.log(
+            `[IDP Webhook] user.deleted: ${deleted} referrals deleted, ${anonymized} anonymized`,
+          );
+        } catch (err) {
+          console.error(
+            "[IDP Webhook] user.deleted failed:",
+            err instanceof Error ? err.message : "unknown error",
+          );
+          set.status = 500;
+          return { error: "Internal Server Error" };
+        }
+
+        return { received: true };
       }
 
       if (event.eventType !== "organization.deleted") {

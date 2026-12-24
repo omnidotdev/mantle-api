@@ -10,7 +10,6 @@ import { eventTime, readVortexEvent } from "lib/vortex/signedEvent";
 import { recordChannelDispute } from "./disputes";
 import { emitCommissionEvents } from "./ledger";
 import {
-  forgetReferredUser,
   recordInvoicePaid,
   recordInvoiceRefunded,
   recordReferral,
@@ -75,11 +74,10 @@ interface OmniPartnersWebhookDeps {
  * window, and `aether.invoice.refunded` undoes it. `aether.invoice.disputed`
  * holds a disputed invoice's credit while the chargeback is open, undoes it
  * when lost and restores it when won (lib/partners/disputes). An invoice of
- * Omni's own or a first-party workspace earns nothing.
- * `gatekeeper.user.deleted` forgets a referred customer who deleted their
- * account: a referral that earned nothing is deleted, and one that did keeps
- * its commission records without the account's id or email hash. Every other
- * event, and one missing what it needs, is acked without effect.
+ * Omni's own or a first-party workspace earns nothing. A referred customer
+ * who deletes their account is forgotten through the IdP webhook
+ * (lib/idp/idpWebhook). Every other event, and one missing what it needs, is
+ * acked without effect.
  *
  * No secret or workspace is a 503, a missing or bad signature a 401, an
  * unreadable body a 400, and a failed write a 500 so Vortex retries it (every
@@ -134,19 +132,6 @@ export const createOmniPartnersWebhook = ({
           });
           // biome-ignore lint/suspicious/noConsole: webhook observability
           console.log(`[Omni partners] referral: ${outcome}`);
-        } else if (event.type === "gatekeeper.user.deleted") {
-          const userId = id(data.userId);
-          if (!userId) return { received: true };
-
-          const { deleted, anonymized } = await forgetReferredUser(
-            db,
-            organizationId,
-            userId,
-          );
-          // biome-ignore lint/suspicious/noConsole: webhook observability
-          console.log(
-            `[Omni partners] user deleted: ${deleted} referrals deleted, ${anonymized} anonymized`,
-          );
         } else if (event.type === "aether.invoice.paid") {
           const invoiceId = id(data.invoiceId);
           const ownerUserId = id(data.ownerUserId);

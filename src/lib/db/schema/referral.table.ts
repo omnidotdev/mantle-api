@@ -43,8 +43,8 @@ const timestamptz = (name: string) =>
  * address. When the user deletes their account, a referral that earned
  * nothing is deleted, and one that did keeps its commission records with
  * `user_id` replaced by `deleted:<referral id>` and no email hash
- * (`gatekeeper.user.deleted`). Written only by the referral webhook:
- * read-only over the generated CRUD
+ * (`gatekeeper.user.deleted`, through the IdP webhook). Written only by the
+ * referral and IdP webhooks: read-only over the generated CRUD
  */
 export const referralTable = pgTable(
   "referral",
