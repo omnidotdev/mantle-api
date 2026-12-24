@@ -2,8 +2,10 @@ import { describe, expect, test } from "bun:test";
 
 import {
   etsyCouponLink,
+  linkCodeRefusal,
   linkSiteHost,
   partnerLink,
+  sharesReferralLink,
   siteReferralLink,
 } from "lib/partners/links";
 
@@ -40,5 +42,17 @@ describe("partner links", () => {
     expect(linkSiteHost("https://omni.dev")).toBe("omni.dev");
     expect(linkSiteHost("not a url")).toBeNull();
     expect(linkSiteHost(null)).toBeNull();
+  });
+
+  test("a referral link carries codes of 2 or more characters only", () => {
+    const site = { linkSite: "https://omni.dev" };
+    expect(sharesReferralLink(site)).toBe(true);
+    expect(linkCodeRefusal(site, "J")).toContain("too short");
+    expect(linkCodeRefusal(site, "JA")).toBeNull();
+
+    // An Etsy shop's coupon link, or no link at all, takes any code
+    expect(sharesReferralLink({ ...site, etsyShop: "matterforgeco" })).toBe(false);
+    expect(linkCodeRefusal({ ...site, etsyShop: "matterforgeco" }, "J")).toBeNull();
+    expect(linkCodeRefusal({}, "J")).toBeNull();
   });
 });

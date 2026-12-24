@@ -176,6 +176,12 @@ export const dispatchPartner = async (
       name: fullName,
       email,
       channel: programChannel(partner),
+      program: {
+        etsyShop:
+          typeof partner.etsy_shop === "string" ? partner.etsy_shop : null,
+        linkSite:
+          typeof partner.link_site === "string" ? partner.link_site : null,
+      },
       code: requestedCode,
     }),
   );

@@ -55,6 +55,31 @@ export const partnerLink = (
     ? etsyCouponLink(program.etsyShop, code)
     : siteReferralLink(program.linkSite, code);
 
+/**
+ * What a referral link's `ref` carries, as the link site, the identity
+ * provider and `@omnidotdev/providers/referral` read it: 2 to 40 lowercase
+ * letters, digits and dashes. A longer or shorter one is dropped on the way
+ */
+const REF = /^[a-z0-9-]{2,40}$/;
+
+/** Whether a program's partner link carries the code as `ref` (a link site, no Etsy shop) */
+export const sharesReferralLink = (program: {
+  etsyShop?: string | null;
+  linkSite?: string | null;
+}): boolean => !program.etsyShop?.trim() && !!program.linkSite?.trim();
+
+/**
+ * Why a code cannot be a partner's in this program, or null when it can: a
+ * code the program's referral link cannot carry would credit no one
+ */
+export const linkCodeRefusal = (
+  program: { etsyShop?: string | null; linkSite?: string | null },
+  code: string,
+): string | null =>
+  sharesReferralLink(program) && !REF.test(code.trim().toLowerCase())
+    ? `${code} is too short to work in a referral link. Codes in this program need at least 2 letters or digits`
+    : null;
+
 /** The link site's host as a partner reads it, e.g. omni.dev */
 export const linkSiteHost = (
   site: string | null | undefined,

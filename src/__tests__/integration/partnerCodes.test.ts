@@ -149,6 +149,61 @@ describe("partner codes", () => {
     );
   });
 
+  const updateProgram = (rowId: string, patch: Record<string, unknown>) =>
+    ctx.graphqlAs(owner, [ORG]).execute(
+      /* GraphQL */ `
+        mutation ($input: UpdatePartnerProgramInput!) {
+          updatePartnerProgram(input: $input) { clientMutationId }
+        }
+      `,
+      { input: { rowId, patch } },
+    );
+
+  test("a program with a link site refuses a code its referral link cannot carry", async () => {
+    const { programId, ann } = await seed();
+    await ctx.pool.query(
+      "update partner_program set link_site = 'https://omni.dev' where id = $1",
+      [programId],
+    );
+
+    const short = await createCode(ann, "A");
+    expect(errorCode(short)).toBe("INVALID_CODE");
+    expect(short.errors?.[0]?.message).toBe(
+      "A is too short to work in a referral link. Codes in this program need at least 2 letters or digits",
+    );
+    expect((await createCode(ann, "AN")).errors).toBeUndefined();
+  });
+
+  test("an Etsy program, or one with no link site, still takes a 1-character code", async () => {
+    const { programId, ann } = await seed();
+    expect((await createCode(ann, "A")).errors).toBeUndefined();
+
+    // The Etsy coupon link carries any code, so a link site beside a shop changes nothing
+    await ctx.pool.query("update referral_code set active = false where code = 'A'");
+    await ctx.pool.query(
+      "update partner_program set etsy_shop = 'matterforgeco', link_site = 'https://omni.dev' where id = $1",
+      [programId],
+    );
+    expect((await createCode(ann, "B")).errors).toBeUndefined();
+  });
+
+  test("a link site is refused while a partner's active code is too short for it", async () => {
+    const { programId, ann } = await seed();
+    expect((await createCode(ann, "A")).errors).toBeUndefined();
+
+    const refused = await updateProgram(programId, {
+      linkSite: "https://omni.dev",
+    });
+    expect(errorCode(refused)).toBe("INVALID_CODE");
+    expect(refused.errors?.[0]?.message).toContain("A is too short");
+
+    // Switched off, it no longer stands in the way
+    await ctx.pool.query("update referral_code set active = false where code = 'A'");
+    expect(
+      (await updateProgram(programId, { linkSite: "https://omni.dev" })).errors,
+    ).toBeUndefined();
+  });
+
   test("a used code cannot be deleted or given away, even switched off; an unused one can be deleted", async () => {
     const { programId, ann, codeId } = await seed();
     await run(programId, [{ date: "11/02/26", id: "a" }]);
