@@ -74,8 +74,10 @@ interface OmniPartnersWebhookDeps {
  * window, and `aether.invoice.refunded` undoes it. `aether.invoice.disputed`
  * holds a disputed invoice's credit while the chargeback is open, undoes it
  * when lost and restores it when won (lib/partners/disputes). An invoice of
- * Omni's own or a first-party workspace earns nothing. Every other event,
- * and one missing what it needs, is acked without effect.
+ * Omni's own or a first-party workspace earns nothing. A referred customer
+ * who deletes their account is forgotten through the IdP webhook
+ * (lib/idp/idpWebhook). Every other event, and one missing what it needs, is
+ * acked without effect.
  *
  * No secret or workspace is a 503, a missing or bad signature a 401, an
  * unreadable body a 400, and a failed write a 500 so Vortex retries it (every
