@@ -667,7 +667,8 @@ const PartnersPlugin = makeExtendSchemaPlugin((build) => {
 				Etsy coupons and Halo discount codes whose code stopped earning
 				(switched off, or its partner paused, removed or past their end
 				date), until the owner confirms it off by setting the code's
-				etsyCouponOffAt
+				etsyCouponOffAt. A referral link's code is never listed: it stops
+				earning in Mantle itself
 				"""
 				couponsToTurnOff: [PartnerCouponToTurnOff!]!
 				"""

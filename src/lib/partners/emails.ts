@@ -264,7 +264,9 @@ export const ownerDigest = (
       ),
       note: facts.codesUsedAfterEnd.every((c) => c.channel === "halo")
         ? "These orders earn nothing. Turn the discount code off in Halo if it is still on."
-        : "These orders earn nothing. Turn the coupon off in Etsy if it is still on.",
+        : facts.codesUsedAfterEnd.some((c) => c.channel === "halo")
+          ? "These orders earn nothing. Turn each code off in Etsy or Halo, wherever it is still on."
+          : "These orders earn nothing. Turn the coupon off in Etsy if it is still on.",
     });
 
   if (facts.taxForms?.partners.length)
