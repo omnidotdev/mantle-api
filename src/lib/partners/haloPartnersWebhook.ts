@@ -3,6 +3,7 @@ import { Elysia, t } from "elysia";
 import { HALO_PARTNERS_WEBHOOK_SECRET } from "lib/config/env.config";
 import { dbPool } from "lib/db/db";
 import { eventTime, readVortexEvent } from "lib/vortex/signedEvent";
+import { recordChannelDispute } from "./disputes";
 import {
   findHaloProgram,
   recordHaloOrder,
@@ -17,6 +18,8 @@ import type { HaloOrderLine } from "./haloOrders";
 const MAX_ID = 128;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const CURRENCY = /^[A-Za-z]{3}$/;
+/** A dispute status as the processor names it, e.g. needs_response */
+const DISPUTE_STATUS = /^[a-z_]{1,40}$/;
 /** Longest code kept; partner codes are at most 20 */
 const MAX_CODE = 64;
 
@@ -113,6 +116,10 @@ interface HaloPartnersWebhookDeps {
  * partial refund holds it for review. Every other event, and one missing
  * what it needs, is acked without effect.
  *
+ * `halo.payment.disputed` holds a disputed order's credit while the
+ * chargeback is open, undoes it when lost and restores it when won
+ * (lib/partners/disputes).
+ *
  * No secret is a 503, a missing or bad signature a 401, an unreadable body a
  * 400, and a failed write a 500 so Vortex retries it (every write is
  * idempotent). Never logs buyer details
@@ -141,7 +148,8 @@ export const createHaloPartnersWebhook = ({
       if (
         type !== "halo.order.confirmed" &&
         type !== "halo.order.cancelled" &&
-        type !== "halo.payment.refunded"
+        type !== "halo.payment.refunded" &&
+        type !== "halo.payment.disputed"
       )
         return { received: true };
 
@@ -202,6 +210,41 @@ export const createHaloPartnersWebhook = ({
           emitCommissionEvents(events);
           // biome-ignore lint/suspicious/noConsole: webhook observability
           console.log(`[Halo partners] order ${orderId} cancelled: ${outcome}`);
+        } else if (type === "halo.payment.disputed") {
+          const disputeId = id(data.disputeId);
+          const amountDisputed = minorAmount(data.amountDisputed);
+          const currency = currencyOf(data.currency);
+          const status =
+            typeof data.status === "string" && DISPUTE_STATUS.test(data.status)
+              ? data.status
+              : undefined;
+          if (
+            !disputeId ||
+            !status ||
+            amountDisputed === undefined ||
+            !currency
+          )
+            return { received: true };
+
+          const { outcome, events } = await recordChannelDispute(
+            db,
+            organizationId,
+            {
+              channel: "halo",
+              externalOrderId: orderId,
+              programId: program.id,
+              disputeId,
+              status,
+              amountDisputed,
+              currency,
+              reportedAt: eventTime(event.time),
+            },
+          );
+          emitCommissionEvents(events);
+          // biome-ignore lint/suspicious/noConsole: webhook observability
+          console.log(
+            `[Halo partners] order ${orderId} disputed (${status}): ${outcome}`,
+          );
         } else {
           const refundedAmount = minorAmount(data.refundedAmount);
           const currency = currencyOf(data.currency);

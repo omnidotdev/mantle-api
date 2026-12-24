@@ -9,6 +9,7 @@ import { and, eq, sql } from "drizzle-orm";
 
 import { conversionTable, partnerProgramTable } from "lib/db/schema";
 import { events as eventsProvider } from "lib/providers";
+import { disputeHold } from "./disputes";
 import { parseCsv, readEtsyOrders, toIsoDate } from "./etsyCsv";
 import { planEtsyImport } from "./importPlan";
 import {
@@ -311,8 +312,8 @@ const parseBase = (value: string | null | undefined): number | null => {
  * its commission (a paid one too, which lowers what is owed) and re-rates the
  * partner's pending commissions. COUNT counts it,
  * optionally with a corrected base, reopens a reversed commission that was
- * never paid, and re-rates the partner. Deciding the same way again changes
- * nothing
+ * never paid, and re-rates the partner; a sale with a chargeback still open
+ * or lost cannot be counted. Deciding the same way again changes nothing
  */
 export const resolveConversion = (
   db: ChannelDb,
@@ -369,6 +370,15 @@ export const resolveConversion = (
         ...(await reratePartner(tx, context, conversion.partnerId)),
       ];
     }
+
+    const hold = disputeHold(conversion.facts);
+    if (hold)
+      throw new PartnerLedgerError(
+        hold === "lost"
+          ? "This sale was lost to a chargeback, so it earns nothing"
+          : "This sale has an open chargeback. It can be counted once the dispute closes",
+        "DISPUTED",
+      );
 
     const context = await loadProgramContext(
       tx,

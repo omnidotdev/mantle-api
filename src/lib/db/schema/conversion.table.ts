@@ -36,6 +36,7 @@ export const CONVERSION_REVIEW_REASONS = [
   "self_referral",
   "currency",
   "partner_paused",
+  "disputed",
 ] as const;
 
 /** Order facts kept for review, as the channel reports them (no buyer data) */
@@ -60,6 +61,20 @@ export type ConversionFacts = {
    * code covers
    */
   notCovered?: number | null;
+  /**
+   * Omni invoices and Halo orders: chargebacks on the payment, by the
+   * processor's dispute id, each with its latest status as the processor
+   * names it, the amount disputed, and when that status was reported
+   */
+  disputes?: Record<string, ConversionDispute>;
+};
+
+/** One chargeback on a conversion's payment, as last reported */
+export type ConversionDispute = {
+  status: string;
+  amountDisputed: number;
+  /** ISO time the status was reported, so an older report never wins */
+  reportedAt: string;
 };
 
 /**
@@ -69,9 +84,10 @@ export type ConversionFacts = {
  * (lib/partners/store): read-only over the generated CRUD. Only `counted`
  * conversions earn commission and count toward levels; `review` ones wait for
  * a human, who counts or excludes them; `excluded` ones were excluded by a
- * human, or by an import when Etsy shows the order fully refunded or
- * cancelled. Never holds buyer names, emails or
- * addresses
+ * human, by an import when Etsy shows the order fully refunded or
+ * cancelled, or when its payment is refunded in full or lost to a
+ * chargeback; one with an open chargeback waits in review (`disputed`).
+ * Never holds buyer names, emails or addresses
  */
 export const conversionTable = pgTable(
   "conversion",
@@ -157,7 +173,7 @@ export const conversionTable = pgTable(
     ),
     check(
       "conversion_review_reason_check",
-      sql`${table.reviewReason} is null or ${table.reviewReason} in ('adjusted','cancelled','refunded','self_referral','currency','partner_paused')`,
+      sql`${table.reviewReason} is null or ${table.reviewReason} in ('adjusted','cancelled','refunded','self_referral','currency','partner_paused','disputed')`,
     ),
     check(
       "conversion_review_has_reason_check",

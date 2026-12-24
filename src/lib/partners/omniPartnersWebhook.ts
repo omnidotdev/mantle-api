@@ -7,6 +7,7 @@ import {
 import { dbPool } from "lib/db/db";
 import { bypassOrganizationIds } from "lib/entitlements";
 import { eventTime, readVortexEvent } from "lib/vortex/signedEvent";
+import { recordChannelDispute } from "./disputes";
 import { emitCommissionEvents } from "./ledger";
 import {
   recordInvoicePaid,
@@ -19,6 +20,8 @@ const MAX_ID = 128;
 const CODE = /^[a-z0-9-]{2,40}$/;
 const SHA256 = /^[0-9a-f]{64}$/;
 const CURRENCY = /^[A-Za-z]{3}$/;
+/** A dispute status as the processor names it, e.g. needs_response */
+const DISPUTE_STATUS = /^[a-z_]{1,40}$/;
 
 const id = (value: unknown): string | undefined =>
   typeof value === "string" && value.trim() && value.length <= MAX_ID
@@ -68,9 +71,11 @@ interface OmniPartnersWebhookDeps {
  * `gatekeeper.user.referred` records a sign-up through a partner's link
  * (the email arrives hashed, for self-referral only). `aether.invoice.paid`
  * credits a referred customer's invoice inside the program's recurring
- * window, and `aether.invoice.refunded` undoes it. An invoice of Omni's own
- * or a first-party workspace earns nothing. Every other event, and one
- * missing what it needs, is acked without effect.
+ * window, and `aether.invoice.refunded` undoes it. `aether.invoice.disputed`
+ * holds a disputed invoice's credit while the chargeback is open, undoes it
+ * when lost and restores it when won (lib/partners/disputes). An invoice of
+ * Omni's own or a first-party workspace earns nothing. Every other event,
+ * and one missing what it needs, is acked without effect.
  *
  * No secret or workspace is a 503, a missing or bad signature a 401, an
  * unreadable body a 400, and a failed write a 500 so Vortex retries it (every
@@ -197,6 +202,42 @@ export const createOmniPartnersWebhook = ({
           // biome-ignore lint/suspicious/noConsole: webhook observability
           console.log(
             `[Omni partners] invoice ${invoiceId} refunded: ${outcome}`,
+          );
+        } else if (event.type === "aether.invoice.disputed") {
+          const invoiceId = id(data.invoiceId);
+          const disputeId = id(data.disputeId);
+          const amountDisputed = minorAmount(data.amountDisputed);
+          const currency = currencyOf(data.currency);
+          const status =
+            typeof data.status === "string" && DISPUTE_STATUS.test(data.status)
+              ? data.status
+              : undefined;
+          if (
+            !invoiceId ||
+            !disputeId ||
+            !status ||
+            amountDisputed === undefined ||
+            !currency
+          )
+            return { received: true };
+
+          const { outcome, events } = await recordChannelDispute(
+            db,
+            organizationId,
+            {
+              channel: "omni",
+              externalOrderId: invoiceId,
+              disputeId,
+              status,
+              amountDisputed,
+              currency,
+              reportedAt: eventTime(event.time),
+            },
+          );
+          emitCommissionEvents(events);
+          // biome-ignore lint/suspicious/noConsole: webhook observability
+          console.log(
+            `[Omni partners] invoice ${invoiceId} disputed (${status}): ${outcome}`,
           );
         }
       } catch (err) {

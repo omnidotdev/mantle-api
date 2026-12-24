@@ -76,6 +76,25 @@ const refunded = (data: Record<string, unknown> = {}) =>
     ...data,
   });
 
+const disputed = (
+  status: string,
+  time: string,
+  data: Record<string, unknown> = {},
+) => ({
+  ...event("halo.payment.disputed", {
+    orderId: ORDER,
+    storeId: STORE,
+    organizationId: ORG,
+    disputeId: "dp_1",
+    status,
+    amountDisputed: 5512,
+    currency: "USD",
+    disputedAt: "2027-01-05T10:00:00.000Z",
+    ...data,
+  }),
+  time,
+});
+
 describe("POST /webhooks/halo-partners", () => {
   const ctx = setupTestContext();
   let programId: string;
@@ -453,6 +472,41 @@ describe("POST /webhooks/halo-partners", () => {
     test("a refund or cancel for a store no program names changes nothing", async () => {
       await post(refunded({ storeId: OTHER_STORE }));
       await post(cancelled({ organizationId: OTHER_ORG }));
+      expect(await conversions()).toMatchObject([{ state: "counted" }]);
+    });
+
+    test("a chargeback holds the order while open, and a lost one excludes it", async () => {
+      await post(disputed("needs_response", "2027-01-05T10:00:00.000Z"));
+      expect(await conversions()).toMatchObject([
+        { state: "review", review_reason: "disputed" },
+      ]);
+      expect(await commissions()).toMatchObject([
+        { status: "reversed", reversal_reason: "chargeback" },
+      ]);
+
+      await post(disputed("lost", "2027-01-20T10:00:00.000Z"));
+      // An older report after it changes nothing
+      await post(disputed("under_review", "2027-01-10T10:00:00.000Z"));
+      expect(await conversions()).toMatchObject([
+        { state: "excluded", review_reason: "disputed" },
+      ]);
+    });
+
+    test("a won chargeback counts the order again", async () => {
+      await post(disputed("needs_response", "2027-01-05T10:00:00.000Z"));
+      await post(disputed("won", "2027-01-20T10:00:00.000Z"));
+      expect(await conversions()).toMatchObject([
+        { state: "counted", review_reason: null },
+      ]);
+      expect(await commissions()).toMatchObject([
+        { status: "pending", amount: "9.00" },
+      ]);
+    });
+
+    test("a chargeback for a store no program names changes nothing", async () => {
+      await post(
+        disputed("lost", "2027-01-20T10:00:00.000Z", { storeId: OTHER_STORE }),
+      );
       expect(await conversions()).toMatchObject([{ state: "counted" }]);
     });
 

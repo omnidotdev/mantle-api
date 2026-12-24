@@ -1,0 +1,4 @@
+ALTER TABLE "conversion" DROP CONSTRAINT "conversion_review_reason_check";--> statement-breakpoint
+ALTER TABLE "commission" DROP CONSTRAINT "commission_reversal_reason_check";--> statement-breakpoint
+ALTER TABLE "conversion" ADD CONSTRAINT "conversion_review_reason_check" CHECK ("conversion"."review_reason" is null or "conversion"."review_reason" in ('adjusted','cancelled','refunded','self_referral','currency','partner_paused','disputed'));--> statement-breakpoint
+ALTER TABLE "commission" ADD CONSTRAINT "commission_reversal_reason_check" CHECK ("commission"."reversal_reason" is null or "commission"."reversal_reason" in ('refund','adjusted','fraud','self_referral','chargeback','other'));
