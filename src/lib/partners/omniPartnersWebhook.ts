@@ -130,12 +130,7 @@ export const createOmniPartnersWebhook = ({
           const ownerUserId = id(data.ownerUserId);
           const commissionableAmount = minorAmount(data.commissionableAmount);
           const currency = currencyOf(data.currency);
-          if (
-            !invoiceId ||
-            !ownerUserId ||
-            commissionableAmount === undefined ||
-            !currency
-          )
+          if (!invoiceId || commissionableAmount === undefined || !currency)
             return { received: true };
 
           // Omni's own and first-party workspaces never earn a partner
@@ -151,6 +146,16 @@ export const createOmniPartnersWebhook = ({
             console.log(
               `[Omni partners] invoice ${invoiceId} paid: excluded_workspace`,
             );
+            return { received: true };
+          }
+
+          // Without its owner the invoice cannot be matched to a referral, so
+          // say so rather than drop it unseen (the invoice id only, no user details)
+          if (!ownerUserId) {
+            if (commissionableAmount > 0)
+              console.warn(
+                `[Omni partners] invoice ${invoiceId} paid without an owner user id, not credited`,
+              );
             return { received: true };
           }
 
