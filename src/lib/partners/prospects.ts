@@ -12,7 +12,12 @@ import { heraldCredentials } from "lib/emailCampaigns";
 import { ensureTemplate, outreachAudience } from "lib/herald/client";
 import { workspaceDay } from "lib/time/workspaceTimeZone";
 import { RULE_IN_FORCE_ORDER, formatWholeMoney, rateText } from "./agreement";
-import { brandName, inviteEmail } from "./emails";
+import {
+  brandName,
+  inviteEmail,
+  inviteTemplate,
+  missingWelcomeBlanks,
+} from "./emails";
 import { PartnerLedgerError, toCents } from "./store";
 
 import type { dbPool } from "lib/db/db";
@@ -57,7 +62,9 @@ interface PrepareDeps {
  * Get the workspace ready to invite its partner prospects from Herald: the
  * contact view, its audience, and the invite template. The caller has
  * checked the owner is an owner or admin with Partners on. Refused without a
- * Herald connection or an active program. Sends nothing
+ * Herald connection or an active program, and when the invite (the link
+ * invite or the shop invite, by program) has a blank the program cannot
+ * fill. Sends nothing
  */
 export const preparePartnerInvite = async (
   db: Db,
@@ -81,7 +88,8 @@ export const preparePartnerInvite = async (
   const [program] = await rowsOf(
     db,
     sql`SELECT prog.name, prog.buyer_discount_percent, prog.minimum_payout,
-               prog.hold_days, prog.currency, s.company_name,
+               prog.hold_days, prog.currency, prog.etsy_shop, prog.link_site,
+               prog.recurring_months, s.company_name,
                (SELECT jsonb_build_object('rate', r.rate, 'levels', r.levels)
                   FROM commission_rule r
                  WHERE r.program_id = prog.id AND r.partner_id IS NULL
@@ -95,6 +103,43 @@ export const preparePartnerInvite = async (
     return refuse(
       "Start a partner program before inviting prospects.",
       "NO_PROGRAM",
+    );
+
+  const brand =
+    (typeof program.company_name === "string" &&
+      brandName(program.company_name)) ||
+    String(program.name);
+  const shareChannel = {
+    etsyShop: typeof program.etsy_shop === "string" ? program.etsy_shop : null,
+    linkSite: typeof program.link_site === "string" ? program.link_site : null,
+  };
+  const values = {
+    "[NAME]": FIRST_NAME_TAG,
+    "[BRAND]": brand,
+    "[DISCOUNT]":
+      program.buyer_discount_percent == null
+        ? null
+        : `${Number(program.buyer_discount_percent)}%`,
+    "[RATE]": rateText(program.rule as Rule),
+    "[MONTHS]":
+      program.recurring_months == null
+        ? null
+        : String(Number(program.recurring_months)),
+    "[MINIMUM]": formatWholeMoney(
+      toCents(String(program.minimum_payout ?? "0")),
+      String(program.currency ?? "USD"),
+    ),
+    "[HOLD DAYS]":
+      program.hold_days == null ? null : String(Number(program.hold_days)),
+    "[SENDER]": input.senderName?.trim() || brand,
+  } as const;
+
+  // The same check dispatch makes on the welcome: no invite with a blank left
+  const missing = missingWelcomeBlanks(inviteTemplate(shareChannel), values);
+  if (missing.length)
+    return refuse(
+      `The invite still has blanks with nothing to fill them (${missing.join(", ")}). Add the missing details to the program.`,
+      "INVITE_INCOMPLETE",
     );
 
   // The view of contacts tagged as prospects, made the first time
@@ -114,26 +159,7 @@ export const preparePartnerInvite = async (
     name: PROSPECT_VIEW_NAME,
   });
 
-  const brand =
-    (typeof program.company_name === "string" &&
-      brandName(program.company_name)) ||
-    String(program.name);
-  const email = inviteEmail({
-    "[NAME]": FIRST_NAME_TAG,
-    "[BRAND]": brand,
-    "[DISCOUNT]":
-      program.buyer_discount_percent == null
-        ? null
-        : `${Number(program.buyer_discount_percent)}%`,
-    "[RATE]": rateText(program.rule as Rule) ?? "a share",
-    "[MINIMUM]": formatWholeMoney(
-      toCents(String(program.minimum_payout ?? "0")),
-      String(program.currency ?? "USD"),
-    ),
-    "[HOLD DAYS]":
-      program.hold_days == null ? null : String(Number(program.hold_days)),
-    "[SENDER]": input.senderName?.trim() || brand,
-  });
+  const email = inviteEmail(shareChannel, values);
   const template = await ensureInviteTemplate(credentials.apiKey, {
     name: INVITE_TEMPLATE_NAME,
     ...email,

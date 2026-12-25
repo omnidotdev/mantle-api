@@ -5,6 +5,8 @@
  * holds buyer names, emails or addresses
  */
 
+import { sharesReferralLink } from "./links";
+
 export interface Email {
   subject: string;
   html: string;
@@ -465,19 +467,21 @@ export const welcomeEmail = (
 const INVITE_SUBJECT = "Partnering with [BRAND]";
 
 /**
- * The invite to partner prospects, sent as a Herald campaign the owner
- * writes and sends there. Prospects have no code yet, so it describes the
- * deal and asks; [NAME] becomes each contact's first name in Herald
+ * The invite for a program that pays on shop orders through a code. A code
+ * may leave products out (Halo codes are scoped to the products they cover),
+ * so it never promises "anything in the shop"
  */
-const INVITE_MESSAGE = `Hi [NAME],
+const SHOP_INVITE_MESSAGE = `Hi [NAME],
 
 I'd like to invite you to join [BRAND] as a partner.
 
-You'd get your own code that gives your audience [DISCOUNT] off anything in our shop, and you earn a [RATE] commission on every order that uses it.
+You'd get your own code that gives your audience [DISCOUNT] off the products it covers, and you earn [RATE] of what they pay for those products, before shipping and tax. We'll tell you which products your code covers, and we may also send you free products to try and show.
 
-Commissions are paid monthly once your balance reaches [MINIMUM], after a [HOLD DAYS]-day window for returns, and each payment comes with a statement of the orders it includes. The only requirement is disclosing the partnership in posts that share your code (for example, #ad), per FTC guidelines. Either of us can end the arrangement at any time.
+Payouts go out monthly once your balance reaches [MINIMUM], after a [HOLD DAYS]-day window for returns, and each one comes with a statement listing its orders.
 
-If you're interested, I'll send the partner agreement and a W-9 through a secure e-signature link, so your tax information is never shared over email. It only takes a few minutes.
+Anything you post about [BRAND] has to say up front that you're a partner (#ad works), including posts about free products and posts that don't share your code. The FTC requires it. Either of us can end this anytime.
+
+If you're in, I'll send the partner agreement and a W-9 through Signet, the e-signing service we use. It only takes a few minutes.
 
 Would you like to join?
 
@@ -485,8 +489,50 @@ Best,
 [SENDER]
 [BRAND]`;
 
-/** The invite with the program's facts filled in, for a Herald template */
+/**
+ * The invite for a program that credits sign-ups through a referral link
+ * and pays on plan invoices for a set number of months (Omni). There is no
+ * buyer discount, so [DISCOUNT] never appears
+ */
+const LINK_INVITE_MESSAGE = `Hi [NAME],
+
+I'd like to invite you to join [BRAND] as a partner.
+
+You'd get your own link to share. When someone clicks it and makes a new [BRAND] account within 30 days, you earn [RATE] of what they pay for [BRAND] plans for [MONTHS] months from their first payment. Usage charges, like bandwidth and credit purchases, earn nothing.
+
+Payouts go out monthly once your balance reaches [MINIMUM], after a [HOLD DAYS]-day window for refunds, and each one comes with a statement listing its invoices.
+
+Anything you post about [BRAND] has to say up front that you're a partner (#ad works), including posts about free access and posts that don't share your link. The FTC requires it. Either of us can end this anytime.
+
+If you're in, I'll send the partner agreement and a W-9 through Signet, the e-signing service we use. It only takes a few minutes.
+
+Would you like to join?
+
+Best,
+[SENDER]
+[BRAND]`;
+
+/**
+ * The invite's subject and message for a program: the link invite when its
+ * partners share a referral link (a link site and no Etsy shop), the shop
+ * invite otherwise
+ */
+export const inviteTemplate = (program: {
+  etsyShop?: string | null;
+  linkSite?: string | null;
+}): { subject: string; message: string } => ({
+  subject: INVITE_SUBJECT,
+  message: sharesReferralLink(program)
+    ? LINK_INVITE_MESSAGE
+    : SHOP_INVITE_MESSAGE,
+});
+
+/**
+ * The invite with the program's facts filled in, for a Herald template. The
+ * caller checks no blank is missing first (`missingWelcomeBlanks` on
+ * `inviteTemplate`)
+ */
 export const inviteEmail = (
+  program: { etsyShop?: string | null; linkSite?: string | null },
   values: Partial<Record<WelcomeBlank, string | null>>,
-): Email =>
-  welcomeEmail({ subject: INVITE_SUBJECT, message: INVITE_MESSAGE }, values);
+): Email => welcomeEmail(inviteTemplate(program), values);

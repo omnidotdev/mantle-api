@@ -155,8 +155,8 @@ describe("preparePartnerInvite", () => {
     expect(template?.name).toBe("Partner invite");
     expect(template?.subject).toBe("Partnering with MatterForge");
     expect(template?.text).toContain("Hi {{firstName}},");
-    expect(template?.text).toContain("10% off anything in our shop");
-    expect(template?.text).toContain("you earn a 10% commission on every order");
+    expect(template?.text).toContain("10% off the products it covers");
+    expect(template?.text).toContain("you earn 10% of what they pay");
     expect(template?.text).toContain("once your balance reaches $25");
     expect(template?.text).toContain("Brian\nMatterForge");
     expect(template?.text).not.toMatch(/\[[A-Z ]+\]/);
@@ -176,6 +176,46 @@ describe("preparePartnerInvite", () => {
       templateCreated: false,
     });
     expect(herald.templates).toHaveLength(1);
+  });
+
+  test("invites a link program to share a link, paid on plans for its months", async () => {
+    await seed();
+    await ctx.pool.query(
+      "update partner_program set link_site = 'https://omni.dev', recurring_months = 12 where organization_id = $1",
+      [ORG],
+    );
+    const herald = mockHerald();
+
+    const result = await asOwner().execute<Prepared>(PREPARE, {
+      organizationId: ORG,
+    });
+    expect(result.errors).toBeUndefined();
+
+    const [template] = herald.templates as { text: string }[];
+    expect(template?.text).toContain("You'd get your own link to share.");
+    expect(template?.text).toContain(
+      "you earn 10% of what they pay for MatterForge plans for 12 months from their first payment",
+    );
+    expect(template?.text).not.toMatch(/% off|\[[A-Z ]+\]/);
+  });
+
+  test("refuses an invite with blanks it cannot fill, before readying anything", async () => {
+    await seed();
+    await ctx.pool.query(
+      "delete from commission_rule where organization_id = $1",
+      [ORG],
+    );
+    const herald = mockHerald();
+
+    const result = await asOwner().execute(PREPARE, { organizationId: ORG });
+    expect(errorCode(result)).toBe("INVITE_INCOMPLETE");
+    expect(result.errors?.[0]?.message).toContain("([RATE])");
+    expect(herald.operations).toHaveLength(0);
+    const views = await ctx.pool.query(
+      "select id from saved_view where organization_id = $1",
+      [ORG],
+    );
+    expect(views.rows).toHaveLength(0);
   });
 
   test("needs Herald, and owners or admins", async () => {
