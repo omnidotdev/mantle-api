@@ -201,6 +201,38 @@ describe("partner ledger edge cases", () => {
     expect(again.events).toEqual([]);
   });
 
+  test("a sale a human excluded stays excluded when a later export prices a partial refund", async () => {
+    const { programId } = await seed();
+    await run(programId, [{ date: "11/02/26", id: "a", value: 100 }]);
+
+    const { id } = (await conversion("a")) as { id: string };
+    await resolveConversion(ctx.db, ORG, {
+      conversionId: id,
+      decision: "EXCLUDE",
+      note: "Fraud",
+      decidedBy: owner.id,
+    });
+
+    const reimport = await run(programId, [
+      { date: "11/02/26", id: "a", value: 100, adjusted: 60 },
+    ]);
+    expect(reimport.result.reducedConversions).toBe(0);
+    expect(reimport.result.review).toEqual([]);
+    expect(reimport.events).toEqual([]);
+    expect(await conversion("a")).toMatchObject({ state: "excluded" });
+    expect(
+      (
+        await ctx.pool.query(
+          "select decided_by, note, facts->>'adjustedTotal' as adjusted from conversion where id = $1",
+          [id],
+        )
+      ).rows[0],
+    ).toEqual({ decided_by: owner.id, note: "Fraud", adjusted: "60" });
+    expect(await commissions()).toEqual([
+      expect.objectContaining({ status: "reversed", amount: "10.00" }),
+    ]);
+  });
+
   test("a partial refund of a paid sale takes just the difference out of the next payout", async () => {
     const { programId, partnerId } = await seed();
     await run(programId, [{ date: "11/02/26", id: "a", value: 100 }]);

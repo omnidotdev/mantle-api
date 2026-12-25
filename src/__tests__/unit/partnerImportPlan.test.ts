@@ -353,6 +353,8 @@ describe("Etsy import planner", () => {
         ["1003", { status: "cancelled", etsyStatus: "Canceled" }],
       ]),
     });
+    // The human's exclusion of 1001 stands whatever the synced order says
+    expect(changed.unchanged).toEqual(["1001"]);
     expect(
       changed.updates.map((u) => [
         u.externalOrderId,
@@ -362,7 +364,6 @@ describe("Etsy import planner", () => {
         u.commission,
       ]),
     ).toEqual([
-      ["1001", "review", "refunded", true, { action: "keep" }],
       [
         "1003",
         "excluded",
@@ -373,22 +374,99 @@ describe("Etsy import planner", () => {
     ]);
   });
 
-  test("an excluded conversion whose base changes returns to review even with clean facts", () => {
+  test("a counted conversion whose base changes returns to review even with clean facts", () => {
     const result = plan({
       existing: new Map([
         [
           "1002",
           existing("1002", {
             importedBaseCents: 4000,
-            state: "excluded",
             decidedAt: "2026-12-01T00:00:00Z",
-            commissionStatus: null,
           }),
         ],
       ]),
     });
     expect(result.updates[0]?.state).toBe("review");
     expect(result.updates[0]?.reviewReason).toBe("adjusted");
+    expect(result.updates[0]?.clearsDecision).toBe(true);
+  });
+
+  test("a human's exclusion stands when a later export prices a partial refund", () => {
+    // 3002 was excluded by a human (fraud) before Etsy showed it partly refunded
+    const result = plan({
+      orders: partial,
+      existing: new Map([
+        [
+          "3002",
+          existing("3002", {
+            importedBaseCents: 3600,
+            state: "excluded",
+            reviewReason: "self_referral",
+            decidedAt: "2026-12-01T00:00:00Z",
+            commissionStatus: null,
+          }),
+        ],
+      ]),
+    });
+    expect(result.updates.find((u) => u.externalOrderId === "3002")).toEqual({
+      conversionId: "c3002",
+      externalOrderId: "3002",
+      partnerId: "p1",
+      state: "excluded",
+      reviewReason: "self_referral",
+      baseCents: 2000,
+      facts: expect.objectContaining({ adjustedTotal: 20 }),
+      clearsDecision: false,
+      commission: { action: "keep" },
+    });
+    expect(result.reduced).toEqual([]);
+    expect(result.refunded).toEqual([]);
+    expect(result.review.map((r) => r.externalOrderId)).not.toContain("3002");
+
+    // Imported again with the facts it now holds, nothing changes
+    const again = plan({
+      orders: partial,
+      existing: new Map([
+        [
+          "3002",
+          existing("3002", {
+            importedBaseCents: 3600,
+            importedAdjustedCents: 2000,
+            state: "excluded",
+            reviewReason: "self_referral",
+            decidedAt: "2026-12-01T00:00:00Z",
+            commissionStatus: null,
+          }),
+        ],
+      ]),
+    });
+    expect(again.updates.find((u) => u.externalOrderId === "3002")).toBeUndefined();
+    expect(again.unchanged).toContain("3002");
+  });
+
+  test("an order the import held for review, not a human, still counts on a priced partial refund", () => {
+    const result = plan({
+      orders: partial,
+      existing: new Map([
+        [
+          "3002",
+          existing("3002", {
+            importedBaseCents: 3600,
+            state: "review",
+            reviewReason: "partner_paused",
+            commissionStatus: null,
+          }),
+        ],
+      ]),
+    });
+    expect(result.updates.find((u) => u.externalOrderId === "3002")).toMatchObject({
+      state: "counted",
+      reviewReason: null,
+      baseCents: 2000,
+      clearsDecision: false,
+      commission: { action: "reopen" },
+    });
+    expect(result.reduced).toEqual(["3002"]);
   });
 
   test("a paid commission's order that turns adjusted goes to review and stays paid", () => {
