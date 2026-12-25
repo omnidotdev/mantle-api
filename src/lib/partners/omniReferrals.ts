@@ -9,6 +9,10 @@
  * left, any difference already paid netted the same way. Amounts arrive in
  * the currency's minor units.
  *
+ * A customer's invoice paid before their referral arrives is kept for a
+ * short while (./unreferredStore) and credited when the referral is
+ * recorded, as if the events had arrived in order.
+ *
  * A referred customer who deletes their account is forgotten
  * (forgetReferredUser): a referral that cannot have earned anything is
  * deleted, and one that did keeps its commission records without the
@@ -17,8 +21,6 @@
  * Fed by POST /webhooks/omni-partners (./omniPartnersWebhook). Every write is
  * idempotent: one referral per user, one conversion per invoice
  */
-
-import { createHash } from "node:crypto";
 
 import { and, eq, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
 
@@ -44,11 +46,17 @@ import {
   reratePartner,
   withPartnersLock,
 } from "./store";
+import {
+  discardUnreferredInvoices,
+  saveUnreferredInvoice,
+  takeUnreferredInvoices,
+  userIdSha256,
+} from "./unreferredStore";
 
 import type { ChannelDb } from "lib/channels/store";
 import type { REFERRAL_UNCREDITED_REASONS } from "lib/db/schema";
 import type { RefundOutcome } from "./refunds";
-import type { CommissionEvent } from "./store";
+import type { CommissionEvent, LedgerTx } from "./store";
 
 type UncreditedReason = (typeof REFERRAL_UNCREDITED_REASONS)[number];
 
@@ -71,7 +79,32 @@ export interface ReferralInput {
  * never the id
  */
 const deletedUserKey = (userId: string) =>
-  `gatekeeper.user.deleted:${createHash("sha256").update(userId).digest("hex")}`;
+  `gatekeeper.user.deleted:${userIdSha256(userId)}`;
+
+/** Whether the account `userId` was deleted (see deletedUserKey) */
+const isDeletedUser = async (
+  tx: LedgerTx,
+  organizationId: string,
+  userId: string,
+): Promise<boolean> => {
+  const [receipt] = await tx
+    .select({ key: eventReceiptTable.eventKey })
+    .from(eventReceiptTable)
+    .where(
+      and(
+        eq(eventReceiptTable.organizationId, organizationId),
+        eq(eventReceiptTable.eventKey, deletedUserKey(userId)),
+      ),
+    );
+  return Boolean(receipt);
+};
+
+type ReferralOutcome =
+  | UncreditedReason
+  | "credited"
+  | "unknown_code"
+  | "duplicate"
+  | "deleted_user";
 
 /**
  * Record a sign-up through a partner's link. A code no partner in the
@@ -83,27 +116,60 @@ const deletedUserKey = (userId: string) =>
  * dates). A sign-up while the partner is paused is credited to them: a pause
  * only holds commissions while it is looked into, so the invoices it brings
  * wait for review while the partner stays paused (recordInvoicePaid). The
- * first referral of a user stands
+ * first referral of a user stands.
+ *
+ * Invoices of the user paid before the referral arrived (./unreferredStore)
+ * are credited, oldest first, through the same path as an invoice paid
+ * after it, when the referral is recorded credited; otherwise they are
+ * discarded. Returns the commission changes to announce
  */
-export const recordReferral = async (
+export const recordReferral = (
   db: ChannelDb,
   organizationId: string,
   input: ReferralInput,
-): Promise<
-  UncreditedReason | "credited" | "unknown_code" | "duplicate" | "deleted_user"
-> => {
-  const [deleted] = await db
-    .select({ key: eventReceiptTable.eventKey })
-    .from(eventReceiptTable)
-    .where(
-      and(
-        eq(eventReceiptTable.organizationId, organizationId),
-        eq(eventReceiptTable.eventKey, deletedUserKey(input.userId)),
-      ),
-    );
-  if (deleted) return "deleted_user";
+): Promise<{
+  outcome: ReferralOutcome;
+  /** How many invoices paid before the referral were run through crediting */
+  replayed: number;
+  events: CommissionEvent[];
+}> =>
+  withPartnersLock(db, organizationId, async (tx) => {
+    const outcome = await insertReferral(tx, organizationId, input);
 
-  const [match] = await db
+    if (outcome !== "credited") {
+      await discardUnreferredInvoices(tx, organizationId, input.userId);
+      return { outcome, replayed: 0, events: [] };
+    }
+
+    const events: CommissionEvent[] = [];
+    const invoices = await takeUnreferredInvoices(
+      tx,
+      organizationId,
+      input.userId,
+    );
+    for (const invoice of invoices)
+      events.push(
+        ...(
+          await creditInvoicePaid(tx, organizationId, {
+            ...invoice,
+            ownerUserId: input.userId,
+          })
+        ).events,
+      );
+
+    return { outcome, replayed: invoices.length, events };
+  });
+
+/** Record the referral itself (see recordReferral), inside the ledger lock */
+const insertReferral = async (
+  tx: LedgerTx,
+  organizationId: string,
+  input: ReferralInput,
+): Promise<ReferralOutcome> => {
+  if (await isDeletedUser(tx, organizationId, input.userId))
+    return "deleted_user";
+
+  const [match] = await tx
     .select({
       referralCodeId: referralCodeTable.id,
       active: referralCodeTable.active,
@@ -126,7 +192,7 @@ export const recordReferral = async (
   if (!match) return "unknown_code";
 
   const day = await workspaceDay(
-    db,
+    tx,
     organizationId,
     new Date(input.referredAt),
   );
@@ -146,7 +212,7 @@ export const recordReferral = async (
   )
     reason = "partner_inactive";
 
-  const inserted = await db
+  const inserted = await tx
     .insert(referralTable)
     .values({
       organizationId,
@@ -174,15 +240,21 @@ export const recordReferral = async (
  * partner gone, or uncredited (a sign-up during a pause still earns, so it
  * stays). Otherwise its conversions and commissions are the partner's
  * records the law keeps, so the referral stays with them but without the
- * account's id (replaced by one naming only the referral) or email hash. A
- * receipt holding a hash of the account id keeps a sign-up reported later
- * from being recorded again. Delivered again, nothing changes
+ * account's id (replaced by one naming only the referral) or email hash.
+ * Invoices kept for the user while their referral was on its way
+ * (./unreferredStore) are deleted. A receipt holding a hash of the account
+ * id keeps a sign-up reported later from being recorded again. Delivered
+ * again, nothing changes
  */
 export const forgetReferredUser = (
   db: ChannelDb,
   organizationId: string,
   userId: string,
-): Promise<{ deleted: number; anonymized: number }> =>
+): Promise<{
+  deleted: number;
+  anonymized: number;
+  unreferredInvoices: number;
+}> =>
   withPartnersLock(db, organizationId, async (tx) => {
     await tx
       .insert(eventReceiptTable)
@@ -221,7 +293,17 @@ export const forgetReferredUser = (
       .where(ofUser)
       .returning({ id: referralTable.id });
 
-    return { deleted: deleted.length, anonymized: anonymized.length };
+    const unreferredInvoices = await discardUnreferredInvoices(
+      tx,
+      organizationId,
+      userId,
+    );
+
+    return {
+      deleted: deleted.length,
+      anonymized: anonymized.length,
+      unreferredInvoices,
+    };
   });
 
 export interface InvoicePaidInput {
@@ -255,10 +337,45 @@ type PaidOutcome =
  * currency, or paid while the partner is paused, waits for review; one after
  * the partner ended earns nothing. A refund or chargeback that arrived before
  * the invoice is applied right after it is credited (./pendingApply).
- * Delivered again, nothing changes
+ *
+ * An invoice whose owner has no referral yet is kept (outcome `kept`,
+ * ./unreferredStore) and credited when the referral is recorded, since
+ * Gatekeeper may announce the sign-up after the first invoice is paid; one
+ * of an account already deleted is not. Delivered again, nothing changes
  */
 export const recordInvoicePaid = async (
   db: ChannelDb,
+  organizationId: string,
+  input: InvoicePaidInput,
+): Promise<{ outcome: PaidOutcome | "kept"; events: CommissionEvent[] }> => {
+  if (input.commissionableAmount <= 0)
+    return { outcome: "nothing_to_credit", events: [] };
+
+  return withPartnersLock(db, organizationId, async (tx) => {
+    const credited = await creditInvoicePaid(tx, organizationId, input);
+    if (credited.outcome !== "not_referred") return credited;
+
+    if (await isDeletedUser(tx, organizationId, input.ownerUserId))
+      return credited;
+
+    await saveUnreferredInvoice(tx, organizationId, input.ownerUserId, {
+      invoiceId: input.invoiceId,
+      commissionableAmount: input.commissionableAmount,
+      currency: input.currency,
+      paidAt: input.paidAt,
+    });
+
+    return { outcome: "kept", events: [] };
+  });
+};
+
+/**
+ * Credit a paid invoice (see recordInvoicePaid) inside the ledger lock, the
+ * one path for an invoice whether it arrives after its referral or is kept
+ * until the referral is recorded
+ */
+const creditInvoicePaid = async (
+  tx: LedgerTx,
   organizationId: string,
   input: InvoicePaidInput,
 ): Promise<{ outcome: PaidOutcome; events: CommissionEvent[] }> => {
@@ -266,138 +383,136 @@ export const recordInvoicePaid = async (
 
   if (input.commissionableAmount <= 0) return none("nothing_to_credit");
 
-  return withPartnersLock(db, organizationId, async (tx) => {
-    const paidAt = sql`${input.paidAt}::timestamptz`;
-    const [referral] = await tx
-      .update(referralTable)
-      .set({
-        firstPaidAt: sql`least(coalesce(${referralTable.firstPaidAt}, ${paidAt}), ${paidAt})`,
-        updatedAt: now(),
-      })
-      .where(
-        and(
-          eq(referralTable.organizationId, organizationId),
-          eq(referralTable.userId, input.ownerUserId),
-        ),
-      )
-      .returning({
-        partnerId: referralTable.partnerId,
-        referralCodeId: referralTable.referralCodeId,
-        code: referralTable.code,
-        uncreditedReason: referralTable.uncreditedReason,
-        firstPaidAt: sql<string>`to_json(${referralTable.firstPaidAt}) #>> '{}'`,
-      });
-
-    if (!referral) return none("not_referred");
-    // Sign-ups during a pause were once recorded uncredited; they earn like
-    // any other, the pause check below holding their invoices for review
-    if (
-      !referral.partnerId ||
-      (referral.uncreditedReason &&
-        referral.uncreditedReason !== "partner_paused")
+  const paidAt = sql`${input.paidAt}::timestamptz`;
+  const [referral] = await tx
+    .update(referralTable)
+    .set({
+      firstPaidAt: sql`least(coalesce(${referralTable.firstPaidAt}, ${paidAt}), ${paidAt})`,
+      updatedAt: now(),
+    })
+    .where(
+      and(
+        eq(referralTable.organizationId, organizationId),
+        eq(referralTable.userId, input.ownerUserId),
+      ),
     )
-      return none("uncredited");
+    .returning({
+      partnerId: referralTable.partnerId,
+      referralCodeId: referralTable.referralCodeId,
+      code: referralTable.code,
+      uncreditedReason: referralTable.uncreditedReason,
+      firstPaidAt: sql<string>`to_json(${referralTable.firstPaidAt}) #>> '{}'`,
+    });
 
-    const [existing] = await tx
-      .select({ id: conversionTable.id })
-      .from(conversionTable)
-      .where(
-        and(
-          eq(conversionTable.organizationId, organizationId),
-          eq(conversionTable.channel, CHANNEL),
-          eq(conversionTable.externalOrderId, input.invoiceId),
-        ),
-      );
-    if (existing) return none("duplicate");
+  if (!referral) return none("not_referred");
+  // Sign-ups during a pause were once recorded uncredited; they earn like
+  // any other, the pause check below holding their invoices for review
+  if (
+    !referral.partnerId ||
+    (referral.uncreditedReason &&
+      referral.uncreditedReason !== "partner_paused")
+  )
+    return none("uncredited");
 
-    const [partner] = await tx
-      .select({
-        programId: partnerTable.programId,
-        status: partnerTable.status,
-        endedOn: partnerTable.endedOn,
-        pausedOn: partnerTable.pausedOn,
-        recurringMonths: partnerProgramTable.recurringMonths,
-      })
-      .from(partnerTable)
-      .innerJoin(
-        partnerProgramTable,
-        eq(partnerProgramTable.id, partnerTable.programId),
-      )
-      .where(eq(partnerTable.id, referral.partnerId));
-    if (!partner) return none("uncredited");
-
-    if (
-      !paidWithinWindow(
-        referral.firstPaidAt,
-        input.paidAt,
-        partner.recurringMonths,
-      )
-    )
-      return none("outside_window");
-
-    const context = await loadProgramContext(
-      tx,
-      organizationId,
-      partner.programId,
+  const [existing] = await tx
+    .select({ id: conversionTable.id })
+    .from(conversionTable)
+    .where(
+      and(
+        eq(conversionTable.organizationId, organizationId),
+        eq(conversionTable.channel, CHANNEL),
+        eq(conversionTable.externalOrderId, input.invoiceId),
+      ),
     );
-    const day = localDay(context.program.timeZone, new Date(input.paidAt));
+  if (existing) return none("duplicate");
 
-    if (
-      partner.status === "applied" ||
-      (partner.endedOn !== null && day > partner.endedOn)
+  const [partner] = await tx
+    .select({
+      programId: partnerTable.programId,
+      status: partnerTable.status,
+      endedOn: partnerTable.endedOn,
+      pausedOn: partnerTable.pausedOn,
+      recurringMonths: partnerProgramTable.recurringMonths,
+    })
+    .from(partnerTable)
+    .innerJoin(
+      partnerProgramTable,
+      eq(partnerProgramTable.id, partnerTable.programId),
     )
-      return none("partner_inactive");
+    .where(eq(partnerTable.id, referral.partnerId));
+  if (!partner) return none("uncredited");
 
-    const currency = input.currency.toUpperCase();
-    const reviewReason =
-      currency !== context.program.currency
-        ? ("currency" as const)
-        : partner.pausedOn !== null && day >= partner.pausedOn
-          ? ("partner_paused" as const)
-          : null;
-    const baseCents = minorToCents(input.commissionableAmount, currency);
-    const amount = baseCents / 100;
+  if (
+    !paidWithinWindow(
+      referral.firstPaidAt,
+      input.paidAt,
+      partner.recurringMonths,
+    )
+  )
+    return none("outside_window");
 
-    await tx
-      .insert(conversionTable)
-      .values({
+  const context = await loadProgramContext(
+    tx,
+    organizationId,
+    partner.programId,
+  );
+  const day = localDay(context.program.timeZone, new Date(input.paidAt));
+
+  if (
+    partner.status === "applied" ||
+    (partner.endedOn !== null && day > partner.endedOn)
+  )
+    return none("partner_inactive");
+
+  const currency = input.currency.toUpperCase();
+  const reviewReason =
+    currency !== context.program.currency
+      ? ("currency" as const)
+      : partner.pausedOn !== null && day >= partner.pausedOn
+        ? ("partner_paused" as const)
+        : null;
+  const baseCents = minorToCents(input.commissionableAmount, currency);
+  const amount = baseCents / 100;
+
+  await tx
+    .insert(conversionTable)
+    .values({
+      organizationId,
+      programId: partner.programId,
+      partnerId: referral.partnerId,
+      referralCodeId: referral.referralCodeId,
+      code: referral.code,
+      channel: CHANNEL,
+      source: "event",
+      attribution: "link",
+      externalOrderId: input.invoiceId,
+      occurredOn: day,
+      baseAmount: fromCents(baseCents),
+      currency,
+      state: reviewReason ? "review" : "counted",
+      reviewReason,
+      facts: {
+        orderValue: amount,
+        discount: 0,
+        orderTotal: amount,
+        adjustedTotal: null,
+      },
+    })
+    .onConflictDoNothing();
+
+  const events = await reratePartner(tx, context, referral.partnerId);
+
+  return {
+    outcome: reviewReason ? "review" : "credited",
+    events: [
+      ...events,
+      ...(await applyPendingAdjustment(tx, {
         organizationId,
-        programId: partner.programId,
-        partnerId: referral.partnerId,
-        referralCodeId: referral.referralCodeId,
-        code: referral.code,
         channel: CHANNEL,
-        source: "event",
-        attribution: "link",
         externalOrderId: input.invoiceId,
-        occurredOn: day,
-        baseAmount: fromCents(baseCents),
-        currency,
-        state: reviewReason ? "review" : "counted",
-        reviewReason,
-        facts: {
-          orderValue: amount,
-          discount: 0,
-          orderTotal: amount,
-          adjustedTotal: null,
-        },
-      })
-      .onConflictDoNothing();
-
-    const events = await reratePartner(tx, context, referral.partnerId);
-
-    return {
-      outcome: reviewReason ? "review" : "credited",
-      events: [
-        ...events,
-        ...(await applyPendingAdjustment(tx, {
-          organizationId,
-          channel: CHANNEL,
-          externalOrderId: input.invoiceId,
-        })),
-      ],
-    };
-  });
+      })),
+    ],
+  };
 };
 
 export interface InvoiceRefundedInput {

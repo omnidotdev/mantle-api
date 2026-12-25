@@ -71,8 +71,10 @@ interface OmniPartnersWebhookDeps {
  * `gatekeeper.user.referred` records a sign-up through a partner's link
  * (the email arrives hashed, for self-referral only). `aether.invoice.paid`
  * credits a referred customer's invoice inside the program's recurring
- * window, and `aether.invoice.refunded` undoes it. `aether.invoice.disputed`
- * holds a disputed invoice's credit while the chargeback is open, undoes it
+ * window, and `aether.invoice.refunded` undoes it. An invoice paid before
+ * its owner's referral arrived is kept for a few days and credited when it
+ * does (lib/partners/unreferredStore). `aether.invoice.disputed` holds a
+ * disputed invoice's credit while the chargeback is open, undoes it
  * when lost and restores it when won (lib/partners/disputes). An invoice of
  * Omni's own or a first-party workspace earns nothing. A referred customer
  * who deletes their account is forgotten through the IdP webhook
@@ -120,18 +122,25 @@ export const createOmniPartnersWebhook = ({
             typeof data.code === "string" ? data.code.toLowerCase() : "";
           if (!userId || !CODE.test(code)) return { received: true };
 
-          const outcome = await recordReferral(db, organizationId, {
-            userId,
-            code,
-            emailSha256:
-              typeof data.emailSha256 === "string" &&
-              SHA256.test(data.emailSha256)
-                ? data.emailSha256
-                : null,
-            referredAt: eventTime(data.referredAt ?? event.time),
-          });
+          const { outcome, replayed, events } = await recordReferral(
+            db,
+            organizationId,
+            {
+              userId,
+              code,
+              emailSha256:
+                typeof data.emailSha256 === "string" &&
+                SHA256.test(data.emailSha256)
+                  ? data.emailSha256
+                  : null,
+              referredAt: eventTime(data.referredAt ?? event.time),
+            },
+          );
+          emitCommissionEvents(events);
           // biome-ignore lint/suspicious/noConsole: webhook observability
-          console.log(`[Omni partners] referral: ${outcome}`);
+          console.log(
+            `[Omni partners] referral: ${outcome}${replayed ? ` (${replayed} invoices paid before it)` : ""}`,
+          );
         } else if (event.type === "aether.invoice.paid") {
           const invoiceId = id(data.invoiceId);
           const ownerUserId = id(data.ownerUserId);
