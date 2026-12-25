@@ -70,6 +70,17 @@ export const partnerTable = pgTable(
      */
     pauseReason: text("pause_reason"),
     /**
+     * When the owner was reminded that the current pause reached 25 days, so
+     * it is decided within the 30 days the partner agreement promises
+     * (lib/partners/pauseReminder). Sent once per pause; cleared by the API
+     * when the pause ends
+     */
+    pauseReminderSentAt: timestamp("pause_reminder_sent_at", {
+      precision: 6,
+      mode: "string",
+      withTimezone: true,
+    }),
+    /**
      * The day they signed the partner agreement, set by an owner or admin.
      * Until then nothing is sent to them and no payment can be recorded
      */

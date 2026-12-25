@@ -74,6 +74,7 @@ type Partner implements Node {
   agreementSentAt: Datetime
   pauseReason: String
   agreementTermsVersion: Int
+  pauseReminderSentAt: Datetime
 
   """Reads a single `Company` that is related to this `Partner`."""
   company: Company
