@@ -33,8 +33,9 @@ const partnerToday = async (
  * Bring a partner's dates in line with their status: a removed partner
  * without an end date ends today (their last day of sales, never before they
  * started), and `paused_on` is set while paused and cleared with the pause
- * reason otherwise. Changes nothing when the dates already agree. `day` is
- * today in the workspace's time zone when omitted
+ * reason and its reminder otherwise, so a new pause gets its own reminder.
+ * Changes nothing when the dates already agree. `day` is today in the
+ * workspace's time zone when omitted
  */
 export const applyPartnerLifecycle = async (
   query: LifecycleQuery,
@@ -47,6 +48,7 @@ export const applyPartnerLifecycle = async (
     `UPDATE partner SET
        paused_on = CASE WHEN status = 'paused' THEN coalesce(paused_on, $2::date) END,
        pause_reason = CASE WHEN status = 'paused' THEN pause_reason END,
+       pause_reminder_sent_at = CASE WHEN status = 'paused' THEN pause_reminder_sent_at END,
        ended_on = CASE
          WHEN status = 'removed' AND ended_on IS NULL
            THEN greatest($2::date, started_on)
@@ -56,6 +58,7 @@ export const applyPartnerLifecycle = async (
      WHERE id = $1
        AND ((status = 'paused') <> (paused_on IS NOT NULL)
          OR (status <> 'paused' AND pause_reason IS NOT NULL)
+         OR (status <> 'paused' AND pause_reminder_sent_at IS NOT NULL)
          OR (status = 'removed' AND ended_on IS NULL))`,
     [partnerId, today],
   );

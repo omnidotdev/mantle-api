@@ -526,6 +526,13 @@
       "when": 1798173302925,
       "tag": "0074_broad_hydra",
       "breakpoints": true
+    },
+    {
+      "idx": 75,
+      "version": "7",
+      "when": 1798176507650,
+      "tag": "0075_left_hedge_knight",
+      "breakpoints": true
     }
   ]
 }

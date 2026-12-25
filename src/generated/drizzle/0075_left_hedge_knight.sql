@@ -1,0 +1,1 @@
+ALTER TABLE "partner" ADD COLUMN "pause_reminder_sent_at" timestamp(6) with time zone;

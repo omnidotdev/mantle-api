@@ -2,7 +2,8 @@
  * The Partners module's scheduled jobs, so the owner's only routine work is
  * importing Etsy's Orders export and recording payments: commissions past
  * their hold are approved every day, in every workspace with Partners on,
- * and each such workspace's owner gets a digest at the start of the month.
+ * and each such workspace's owner gets a digest at the start of the month
+ * and a reminder when a partner's pause reaches 25 days (./pauseReminder).
  * A default commission rate that took effect raises the program's terms
  * version when partners hold the agreement it changes.
  * Each workspace's day is its own, in its time zone. Every hour, onboarding
@@ -18,6 +19,7 @@ import { dbPool } from "lib/db/db";
 import { isTimeZone, localDay } from "lib/time/localDay";
 import { emitCommissionEvents } from "./ledger";
 import { sendOwnerDigest } from "./notify";
+import { sendPauseReminders } from "./pauseReminder";
 import { approveCommissions } from "./payouts";
 import { prunePendingAdjustments } from "./pendingStore";
 import { reconcileOnboarding } from "./reconcileOnboarding";
@@ -178,6 +180,7 @@ const tick = async () => {
           workspace.organizationId,
         );
         await sendOwnerDigest(dbPool, workspace.organizationId, day);
+        await sendPauseReminders(dbPool, workspace.organizationId, day);
         lastRunDays.set(workspace.organizationId, day);
       } catch (err) {
         console.warn(

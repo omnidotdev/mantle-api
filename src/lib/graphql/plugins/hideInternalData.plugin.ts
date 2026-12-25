@@ -224,6 +224,7 @@ const HideInternalDataPlugin = jsonPgSmartTags(
         "partner.onboarding_document_id": { tags: SERVER_ONLY },
         "partner.welcome_sent_on": { tags: SERVER_ONLY },
         "partner.dispatch_held_on": { tags: SERVER_ONLY },
+        "partner.pause_reminder_sent_at": { tags: SERVER_ONLY },
         "partner.onboarding_sent_on": { tags: SERVER_ONLY },
         "partner.onboarding_partner_signed_on": { tags: SERVER_ONLY },
         "partner.tax_form_received_on": { tags: SERVER_ONLY },
