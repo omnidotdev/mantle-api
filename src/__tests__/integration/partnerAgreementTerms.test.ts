@@ -226,6 +226,88 @@ describe("partner agreement terms", () => {
       expect((await ledger()).map((r) => r.rate)).toEqual(["0.1000"]);
     });
 
+    test("a change from today is refused once a sale was made today, and that sale keeps today's rule", async () => {
+      const { programId } = await seed();
+      // Today's rule, the one today's sale is rated under
+      await ctx.pool.query(
+        "insert into commission_rule (organization_id, program_id, rate, effective_on) values ($1, $2, 0.15, $3)",
+        [ORG, programId, isoDay()],
+      );
+      await importRows(programId, [
+        { date: etsyDay(isoDay()), id: "today", value: 100 },
+      ]);
+      expect((await ledger()).map((r) => [r.id, r.rate])).toEqual([
+        ["today", "0.1500"],
+      ]);
+
+      const sameDay = await asOwner().execute(SET_RULE, {
+        input: { organizationId: ORG, programId, rate: "0.2", effectiveOn: isoDay() },
+      });
+      expect(code(sameDay)).toBe("RULE_CHANGE_BACKDATED");
+      expect(sameDay.errors?.[0]?.message).toBe(
+        "Sales were already made on or after that day, and they keep the terms they were made under. Choose a later day",
+      );
+
+      expect((await ledger()).map((r) => [r.id, r.rate, r.amount])).toEqual([
+        ["today", "0.1500", "15.00"],
+      ]);
+      const rules = await ctx.pool.query(
+        "select rate, effective_on::text from commission_rule where organization_id = $1 order by effective_on",
+        [ORG],
+      );
+      expect(rules.rows).toEqual([
+        { rate: "0.1000", effective_on: "2026-10-01" },
+        { rate: "0.1500", effective_on: isoDay() },
+      ]);
+
+      // Tomorrow is fine: today's sale is not covered
+      const tomorrow = await asOwner().execute(SET_RULE, {
+        input: { organizationId: ORG, programId, rate: "0.2", effectiveOn: isoDay(1) },
+      });
+      expect(tomorrow.errors).toBeUndefined();
+      expect((await ledger()).map((r) => r.rate)).toEqual(["0.1500"]);
+    });
+
+    test("a change from today works while no sale was made today", async () => {
+      const { programId } = await seed();
+      await importRows(programId, [
+        { date: etsyDay(isoDay(-1)), id: "yesterday", value: 100 },
+      ]);
+
+      const sameDay = await asOwner().execute<{
+        setCommissionRule: { commissionRule: { effectiveOn: string; rate: string } };
+      }>(SET_RULE, {
+        input: { organizationId: ORG, programId, rate: "0.2", effectiveOn: isoDay() },
+      });
+      expect(sameDay.errors).toBeUndefined();
+      expect(sameDay.data?.setCommissionRule.commissionRule).toMatchObject({
+        effectiveOn: isoDay(),
+        rate: "0.2000",
+      });
+      expect((await ledger()).map((r) => [r.id, r.rate])).toEqual([
+        ["yesterday", "0.1000"],
+      ]);
+    });
+
+    test("a program's first rule takes effect today", async () => {
+      await setModule(ctx.db, ORG, "partners", true);
+      const programId = await one(
+        "insert into partner_program (organization_id, name) values ($1, 'Fresh') returning id",
+        [ORG],
+      );
+
+      const first = await asOwner().execute<{
+        setCommissionRule: { commissionRule: { effectiveOn: string; rate: string } };
+      }>(SET_RULE, {
+        input: { organizationId: ORG, programId, rate: "0.1" },
+      });
+      expect(first.errors).toBeUndefined();
+      expect(first.data?.setCommissionRule.commissionRule).toMatchObject({
+        effectiveOn: isoDay(),
+        rate: "0.1000",
+      });
+    });
+
     test("a scheduled change is replaced by a newer one and can be cancelled", async () => {
       const { programId, partnerId } = await seed();
       const rules = async () =>

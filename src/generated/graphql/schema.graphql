@@ -14221,10 +14221,10 @@ type Mutation {
   """
   Set a program's default commission rule or a partner's own rule from
   a day on. Rules are never changed in place: sales before that day
-  keep the terms they were made under. The day may be today or later,
-  or earlier only while no sale it would cover exists. Replaces any
-  change still scheduled for the same rule. Owners and admins, with
-  Partners on.
+  keep the terms they were made under. The day may be any later day,
+  or today or earlier only while no sale it would cover exists.
+  Replaces any change still scheduled for the same rule. Owners and
+  admins, with Partners on.
   """
   setCommissionRule(
     """
