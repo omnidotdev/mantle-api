@@ -451,12 +451,39 @@ type SetRuleInput = {
 };
 
 /**
+ * After a program's default rule changed: raise its terms version when the
+ * rate it now fills differs from what a partner holding the current version
+ * was sent (lib/partners/termsVersion). The rule is saved either way, and
+ * onboarding and the daily jobs run the same check, so a failure here is
+ * logged and caught up there
+ */
+const followDefaultRate = EXPORTABLE(
+  () => async (input: { organizationId: string; programId: string }) => {
+    const { dbPool } = await import("lib/db/db");
+    const { followDefaultRates } = await import("lib/partners/termsVersion");
+
+    try {
+      await followDefaultRates(
+        async (text, values) => (await dbPool.$client.query(text, values)).rows,
+        input.organizationId,
+        [input.programId],
+      );
+    } catch (err) {
+      console.warn(
+        `[partners] ${input.organizationId}: raising the terms version after a rate change failed (${err instanceof Error ? err.message : "unknown error"})`,
+      );
+    }
+  },
+  [],
+);
+
+/**
  * Authorize, then set a program's default commission rule or a partner's own
  * rule from a day on, returning the new rule's id. Owners and admins with
  * Partners on. Events of re-rated commissions go out once it committed
  */
 const setCommissionRule = EXPORTABLE(
-  () =>
+  (followDefaultRate) =>
     async (input: SetRuleInput, caller: Caller): Promise<string> => {
       const { GraphQLError } = await import("graphql");
       const { dbPool } = await import("lib/db/db");
@@ -476,6 +503,7 @@ const setCommissionRule = EXPORTABLE(
       try {
         const { ruleId, events } = await setRule(dbPool, input);
         emitCommissionEvents(events);
+        if (!input.partnerId) await followDefaultRate(input);
 
         return ruleId;
       } catch (err) {
@@ -486,7 +514,7 @@ const setCommissionRule = EXPORTABLE(
         throw err;
       }
     },
-  [],
+  [followDefaultRate],
 );
 
 type CancelRuleChangeInput = {
@@ -500,7 +528,7 @@ type CancelRuleChangeInput = {
  * returning how many were cancelled. Owners and admins with Partners on
  */
 const cancelCommissionRuleChange = EXPORTABLE(
-  () =>
+  (followDefaultRate) =>
     async (
       input: CancelRuleChangeInput,
       caller: Caller,
@@ -525,6 +553,7 @@ const cancelCommissionRuleChange = EXPORTABLE(
       try {
         const { cancelledCount, events } = await cancelChange(dbPool, input);
         emitCommissionEvents(events);
+        if (!input.partnerId) await followDefaultRate(input);
 
         return { cancelledCount };
       } catch (err) {
@@ -535,7 +564,7 @@ const cancelCommissionRuleChange = EXPORTABLE(
         throw err;
       }
     },
-  [],
+  [followDefaultRate],
 );
 
 /**
