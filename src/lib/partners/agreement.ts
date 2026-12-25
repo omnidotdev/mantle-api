@@ -13,7 +13,6 @@ import { sql } from "drizzle-orm";
 import { personLegalNameSql } from "lib/people/legalName";
 import { workspaceDay } from "lib/time/workspaceTimeZone";
 import { brandName } from "./emails";
-import { haloStoreLink } from "./haloLink";
 import { linkSiteHost, partnerLink } from "./links";
 import { toCents } from "./store";
 
@@ -175,6 +174,8 @@ export interface AgreementFacts {
   linkSite?: string | null;
   /** Months a referred customer earns commission from their first payment */
   recurringMonths?: number | null;
+  /** The Halo store whose orders credit codes; set, partner links open its storefront */
+  haloStoreId?: string | null;
   /** The Halo storefront partner links open without an Etsy shop */
   haloStoreUrl?: string | null;
   /** The partner's own rule, else the program's, in force for their next sale */
@@ -217,14 +218,22 @@ export const agreementValues = (
   const brand =
     (company && brandName(company)) || trimmed(facts.programName) || null;
   const shop = trimmed(facts.etsyShop)?.toLowerCase() ?? null;
-  const site = shop ? null : linkSiteHost(facts.linkSite);
+  // A program's codes live on one channel, so a Halo store's partners shop there, not on the link site
+  const site =
+    shop || trimmed(facts.haloStoreId) ? null : linkSiteHost(facts.linkSite);
   const code = trimmed(facts.code);
   const discount =
     facts.discountPercent == null ? null : String(facts.discountPercent);
   const method = trimmed(facts.paymentMethod);
-  const link =
-    partnerLink({ etsyShop: shop, linkSite: facts.linkSite }, code) ??
-    haloStoreLink(facts.haloStoreUrl, code);
+  const link = partnerLink(
+    {
+      etsyShop: shop,
+      haloStoreId: facts.haloStoreId,
+      haloStoreUrl: facts.haloStoreUrl,
+      linkSite: facts.linkSite,
+    },
+    code,
+  );
 
   return {
     "[BRAND]": brand,
@@ -313,7 +322,7 @@ export const loadAgreementSource = async (
                    nullif(trim(coalesce(pe.emails[1], co.email, '')), '')) AS name,
                  prog.name AS program_name, prog.terms, prog.etsy_shop,
                  prog.link_site, prog.recurring_months,
-                 prog.halo_store_url,
+                 prog.halo_store_id::text AS halo_store_id, prog.halo_store_url,
                  prog.buyer_discount_percent, prog.hold_days, prog.minimum_payout,
                  prog.currency, prog.terms_version,
                  prog.terms_version_date::text AS terms_version_date,
@@ -352,6 +361,7 @@ export const loadAgreementSource = async (
       etsyShop: text(row.etsy_shop),
       linkSite: text(row.link_site),
       recurringMonths: number(row.recurring_months),
+      haloStoreId: text(row.halo_store_id),
       haloStoreUrl: text(row.halo_store_url),
       rule: ((row.partner_rule ?? row.program_rule) as Rule) ?? null,
       holdDays: number(row.hold_days),

@@ -66,7 +66,8 @@ const checkNewCode = async (
 
   const query = queryOf(db);
   const [program] = await query(
-    `SELECT prog.etsy_shop, prog.link_site
+    `SELECT prog.etsy_shop, prog.halo_store_id::text AS halo_store_id,
+            prog.link_site
        FROM partner p JOIN partner_program prog ON prog.id = p.program_id
       WHERE p.id = $1`,
     [partnerId],
@@ -75,6 +76,7 @@ const checkNewCode = async (
     ? linkCodeRefusal(
         {
           etsyShop: text(program.etsy_shop),
+          haloStoreId: text(program.halo_store_id),
           linkSite: text(program.link_site),
         },
         code,
@@ -95,7 +97,7 @@ const checkNewCode = async (
 
 /**
  * Before a program is edited: refuse giving it a referral link (a link site
- * and no Etsy shop) while a partner's active code is one the link cannot
+ * and neither an Etsy shop nor a Halo store) while a partner's active code is one the link cannot
  * carry, naming the code
  */
 const checkLinkCodes = async (
@@ -105,17 +107,26 @@ const checkLinkCodes = async (
 ): Promise<void> => {
   const patch = input?.patch as Record<string, unknown> | null | undefined;
   if (!patch || typeof input?.rowId !== "string") return;
-  if (!("linkSite" in patch) && !("etsyShop" in patch)) return;
+  if (
+    !("linkSite" in patch) &&
+    !("etsyShop" in patch) &&
+    !("haloStoreId" in patch)
+  )
+    return;
 
   const query = queryOf(db);
   const [row] = await query(
-    "SELECT organization_id, etsy_shop, link_site FROM partner_program WHERE id = $1",
+    "SELECT organization_id, etsy_shop, halo_store_id::text AS halo_store_id, link_site FROM partner_program WHERE id = $1",
     [input.rowId],
   );
   if (!row || !writesIn(caller.organizationIds, row.organization_id)) return;
 
   const program = {
     etsyShop: "etsyShop" in patch ? text(patch.etsyShop) : text(row.etsy_shop),
+    haloStoreId:
+      "haloStoreId" in patch
+        ? text(patch.haloStoreId)
+        : text(row.halo_store_id),
     linkSite: "linkSite" in patch ? text(patch.linkSite) : text(row.link_site),
   };
   if (!sharesReferralLink(program)) return;

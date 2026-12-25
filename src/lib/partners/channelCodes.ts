@@ -19,6 +19,7 @@ import { PartnerLedgerError } from "./store";
 
 import type { dbPool } from "lib/db/db";
 import type { CodeQuery } from "./codes";
+import type { ProgramChannels } from "./links";
 
 type Db = typeof dbPool;
 
@@ -152,7 +153,7 @@ export const ensurePartnerCode = async (
     email: string;
     channel: CodeChannel;
     /** The program's partner link facts, for codes its referral link must carry */
-    program: { etsyShop?: string | null; linkSite?: string | null };
+    program: ProgramChannels;
     /** The code to give them, already normalized (see askedCode) */
     code?: string | null;
   },

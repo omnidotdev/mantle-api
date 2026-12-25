@@ -89,6 +89,7 @@ export const preparePartnerInvite = async (
     db,
     sql`SELECT prog.name, prog.buyer_discount_percent, prog.minimum_payout,
                prog.hold_days, prog.currency, prog.etsy_shop, prog.link_site,
+               prog.halo_store_id::text AS halo_store_id,
                prog.recurring_months, s.company_name,
                (SELECT jsonb_build_object('rate', r.rate, 'levels', r.levels)
                   FROM commission_rule r
@@ -109,9 +110,15 @@ export const preparePartnerInvite = async (
     (typeof program.company_name === "string" &&
       brandName(program.company_name)) ||
     String(program.name);
+  // Without recurring months only the first invoice earns, and the link invite says so
+  const recurringMonths =
+    program.recurring_months == null ? null : Number(program.recurring_months);
   const shareChannel = {
     etsyShop: typeof program.etsy_shop === "string" ? program.etsy_shop : null,
+    haloStoreId:
+      typeof program.halo_store_id === "string" ? program.halo_store_id : null,
     linkSite: typeof program.link_site === "string" ? program.link_site : null,
+    recurringMonths,
   };
   const values = {
     "[NAME]": FIRST_NAME_TAG,
@@ -121,10 +128,7 @@ export const preparePartnerInvite = async (
         ? null
         : `${Number(program.buyer_discount_percent)}%`,
     "[RATE]": rateText(program.rule as Rule),
-    "[MONTHS]":
-      program.recurring_months == null
-        ? null
-        : String(Number(program.recurring_months)),
+    "[MONTHS]": recurringMonths == null ? null : String(recurringMonths),
     "[MINIMUM]": formatWholeMoney(
       toCents(String(program.minimum_payout ?? "0")),
       String(program.currency ?? "USD"),

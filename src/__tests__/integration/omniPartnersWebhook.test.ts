@@ -356,7 +356,7 @@ describe("POST /webhooks/omni-partners", () => {
       ]);
     });
 
-    test("a switched-off newer code gives way to an active older one, and with none active the newest known is recorded", async () => {
+    test("a switched-off newest partner code credits nobody, never an older partner's code", async () => {
       const grace = await seedPartner("GRACE", ["grace@example.com"]);
       await ctx.pool.query(
         "update referral_code set active = false where id = $1",
@@ -364,22 +364,36 @@ describe("POST /webhooks/omni-partners", () => {
       );
       await post(referred({ userId: "user-1", codes: ["grace", "jane"] }));
 
+      // A site's tag in front still does not hide the switched-off code
+      await post(
+        referred({ userId: "user-2", codes: ["site", "grace", "jane"] }),
+      );
+
+      // The older code switched off too: still the newest is recorded
       await ctx.pool.query(
         "update referral_code set active = false where id = $1",
         [codeId],
       );
-      await post(referred({ userId: "user-2", codes: ["grace", "jane"] }));
+      await post(referred({ userId: "user-3", codes: ["grace", "jane"] }));
 
       expect(
         (await referrals()).map((r) => [
           r.user_id,
           r.partner_id,
+          r.code,
           r.uncredited_reason,
         ]),
       ).toEqual([
-        ["user-1", partnerId, null],
-        ["user-2", grace.partner, "code_inactive"],
+        ["user-1", grace.partner, "grace", "code_inactive"],
+        ["user-2", grace.partner, "grace", "code_inactive"],
+        ["user-3", grace.partner, "grace", "code_inactive"],
       ]);
+
+      // Nothing is earned on the older partner's code
+      await post(paid({ ownerUserId: "user-1" }));
+      expect(
+        (await conversions()).filter((c) => c.partner_id === partnerId),
+      ).toEqual([]);
     });
 
     test("when no recent code is a partner's, nothing is kept", async () => {

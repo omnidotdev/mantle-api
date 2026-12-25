@@ -34,18 +34,21 @@ const AGREEMENT_FIELDS = [
 
 /**
  * Program fields that only change the agreement in some setups: the name is
- * the brand when the workspace has no legal name, and the currency writes
- * the minimum payment. Compared through the filled text
+ * the brand when the workspace has no legal name, the currency writes the
+ * minimum payment, and a Halo store decides which link and shop it names.
+ * Compared through the filled text
  */
 const FILLED_FIELDS = [
   ...AGREEMENT_FIELDS,
   ["name", "name", "text"],
   ["currency", "currency", "text"],
+  ["haloStoreId", "halo_store_id", "text"],
 ] as const;
 
 /** The program and workspace columns the agreement is filled from */
 const PROGRAM_COLUMNS = `prog.id, prog.organization_id, prog.terms, prog.name,
   prog.etsy_shop, prog.link_site, prog.recurring_months, prog.halo_store_url,
+  prog.halo_store_id::text AS halo_store_id,
   prog.buyer_discount_percent, prog.hold_days, prog.minimum_payout,
   prog.currency, prog.terms_version,
   s.company_name, s.state_of_formation, s.entity_type, s.privacy_url,
@@ -91,6 +94,7 @@ const programAgreementText = (row: Record<string, unknown>): string | null => {
     etsyShop: text(row.etsy_shop),
     linkSite: text(row.link_site),
     recurringMonths: number(row.recurring_months),
+    haloStoreId: text(row.halo_store_id),
     haloStoreUrl: text(row.halo_store_url),
     rule: null,
     holdDays: number(row.hold_days),

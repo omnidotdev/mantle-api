@@ -196,6 +196,21 @@ describe("agreement values", () => {
     );
   });
 
+  test("a Halo program names its shop and storefront, not a link site beside it", () => {
+    const values = agreementValues({
+      ...facts,
+      etsyShop: null,
+      haloStoreId: "store-1",
+      haloStoreUrl: "https://aerialbiotechnics.com",
+      linkSite: "https://omni.dev",
+    });
+
+    expect(values["[SHOP]"]).toBe("the Northwind Goods shop");
+    expect(values["[LINK]"]).toBe(
+      `\`https://aerialbiotechnics.com/?code=${String(facts.code).toLowerCase()}\``,
+    );
+  });
+
   test("a partner's levels read from their first rate", () => {
     expect(
       agreementValues({

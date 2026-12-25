@@ -189,6 +189,21 @@ describe("partner codes", () => {
     expect((await createCode(ann, "B")).errors).toBeUndefined();
   });
 
+  test("a Halo program takes a 1-character code beside a link site, and refuses losing its store while the code is active", async () => {
+    const { programId, ann } = await seed();
+    const store = "7b1e3c1a-4d6f-4a8e-9b2c-1f0a2b3c4d5e";
+    await ctx.pool.query(
+      "update partner_program set halo_store_id = $2, link_site = 'https://omni.dev' where id = $1",
+      [programId, store],
+    );
+    expect((await createCode(ann, "A")).errors).toBeUndefined();
+
+    // Without the store its partners share the referral link, which cannot carry it
+    const refused = await updateProgram(programId, { haloStoreId: null });
+    expect(errorCode(refused)).toBe("INVALID_CODE");
+    expect(refused.errors?.[0]?.message).toContain("A is too short");
+  });
+
   test("a link site is refused while a partner's active code is too short for it", async () => {
     const { programId, ann } = await seed();
     expect((await createCode(ann, "A")).errors).toBeUndefined();

@@ -122,9 +122,10 @@ type ReferralOutcome =
 
 /**
  * Record a sign-up through a partner's link. Of the user's recent codes,
- * newest first, the newest one a partner in the workspace holds that is
- * switched on is the referral's; when none is on, the newest one a partner
- * holds. A code no partner holds is skipped, and when no code is known
+ * newest first, the newest one a partner in the workspace holds is the
+ * referral's, as the latest partner link counts: when it is switched off the
+ * referral is recorded uncredited, never moved to an older partner's code. A
+ * code no partner holds (a tag another site adds) is skipped, and when no code is known
  * nothing is kept, as for a sign-up of an account already deleted. The code
  * is recorded with its partner, earning nothing (with the reason) when the
  * user's email is one of the partner's own (the plain or the canonical hash,
@@ -235,11 +236,10 @@ const insertReferral = async (
       ),
     );
 
-  // newest first, as the link history ran
-  const byAge = codes.flatMap((code) =>
-    known.filter((match) => match.code === code),
-  );
-  const match = byAge.find((candidate) => candidate.active) ?? byAge[0];
+  // The latest partner link counts: the newest code Mantle knows, even when switched off
+  const match = codes
+    .flatMap((code) => known.filter((candidate) => candidate.code === code))
+    .at(0);
   if (!match) return "unknown_code";
 
   const day = await workspaceDay(

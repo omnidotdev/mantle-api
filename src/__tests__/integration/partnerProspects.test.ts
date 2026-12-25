@@ -199,6 +199,44 @@ describe("preparePartnerInvite", () => {
     expect(template?.text).not.toMatch(/% off|\[[A-Z ]+\]/);
   });
 
+  test("invites a link program with no recurring months to earn on the first payment alone", async () => {
+    await seed();
+    await ctx.pool.query(
+      "update partner_program set link_site = 'https://omni.dev', recurring_months = null where organization_id = $1",
+      [ORG],
+    );
+    const herald = mockHerald();
+
+    const result = await asOwner().execute<Prepared>(PREPARE, {
+      organizationId: ORG,
+    });
+    expect(result.errors).toBeUndefined();
+
+    const [template] = herald.templates as { text: string }[];
+    expect(template?.text).toContain(
+      "When someone clicks it and makes a new MatterForge account within 30 days, you earn 10% of their first payment for MatterForge plans.",
+    );
+    expect(template?.text).not.toMatch(/months|\[[A-Z ]+\]/);
+  });
+
+  test("invites a program with a Halo store to a shop code, even beside a link site", async () => {
+    await seed();
+    await ctx.pool.query(
+      "update partner_program set link_site = 'https://omni.dev', halo_store_id = gen_random_uuid() where organization_id = $1",
+      [ORG],
+    );
+    const herald = mockHerald();
+
+    const result = await asOwner().execute<Prepared>(PREPARE, {
+      organizationId: ORG,
+    });
+    expect(result.errors).toBeUndefined();
+
+    const [template] = herald.templates as { text: string }[];
+    expect(template?.text).toContain("10% off the products it covers");
+    expect(template?.text).not.toContain("your own link to share");
+  });
+
   test("refuses an invite with blanks it cannot fill, before readying anything", async () => {
     await seed();
     await ctx.pool.query(
