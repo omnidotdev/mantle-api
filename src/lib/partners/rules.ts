@@ -137,11 +137,12 @@ const partnersOf = (
 
 /**
  * Set a program's default rule or a partner's own rule from a day on. A
- * change may take effect any day from today; an earlier day only while no
+ * change may take effect any later day; today or an earlier day only while no
  * sale it would cover exists yet, since sales made before a change keep their
- * terms. Any change still scheduled in the same scope is replaced. Re-rates
- * the pending commissions of the partners it applies to (only sales on or
- * after the day change). Returns the new rule's id
+ * terms (a sale made earlier today was made under the rule in force then).
+ * Any change still scheduled in the same scope is replaced. Re-rates the
+ * pending commissions of the partners it applies to (only sales on or after
+ * the day change). Returns the new rule's id
  */
 export const setCommissionRule = (
   db: ChannelDb,
@@ -185,7 +186,8 @@ export const setCommissionRule = (
         ? addDays(day, RULE_CHANGE_NOTICE_DAYS)
         : day;
 
-    if (effectiveOn < day) {
+    // Today counts: a sale already made today keeps the rule it was rated under
+    if (effectiveOn <= day) {
       const affected = partnersOf(context, partnerId);
       const [covered] = affected.length
         ? await tx
@@ -202,7 +204,7 @@ export const setCommissionRule = (
         : [];
       if (covered)
         throw new PartnerLedgerError(
-          "Sales were already made on or after that day, and they keep the terms they were made under. Choose today or a later day",
+          "Sales were already made on or after that day, and they keep the terms they were made under. Choose a later day",
           "RULE_CHANGE_BACKDATED",
         );
     }
