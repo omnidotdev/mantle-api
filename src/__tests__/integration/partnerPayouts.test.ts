@@ -579,7 +579,7 @@ describe("partner payouts", () => {
       );
 
       await expect(pay(partnerId)).rejects.toThrow(
-        "Record their W-9 or W-8BEN before paying",
+        "Record their W-9 before paying",
       );
       expect((await ctx.pool.query("select 1 from payout")).rowCount).toBe(0);
     });
