@@ -179,6 +179,10 @@ export const dispatchPartner = async (
       program: {
         etsyShop:
           typeof partner.etsy_shop === "string" ? partner.etsy_shop : null,
+        haloStoreId:
+          typeof partner.halo_store_id === "string"
+            ? partner.halo_store_id
+            : null,
         linkSite:
           typeof partner.link_site === "string" ? partner.link_site : null,
       },

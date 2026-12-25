@@ -295,7 +295,11 @@ describe("brandName", () => {
 describe("inviteEmail", () => {
   const shop = { etsyShop: "matterforgeco", linkSite: null };
   const halo = { etsyShop: null, linkSite: null };
-  const omni = { etsyShop: null, linkSite: "https://omni.dev" };
+  const omni = {
+    etsyShop: null,
+    linkSite: "https://omni.dev",
+    recurringMonths: 12,
+  };
   const common = {
     "[NAME]": "{{firstName}}",
     "[RATE]": "10%",
@@ -332,6 +336,25 @@ describe("inviteEmail", () => {
     expect(text).toContain("statement listing its invoices");
     expect(text).not.toMatch(/discount|% off|code/i);
     expect(text).not.toMatch(/\[[A-Z ]+\]/);
+  });
+
+  test("offers a link program without recurring months its first payment alone, with no blank for months", () => {
+    const firstOnly = { ...omni, recurringMonths: null };
+    const values = { ...common, "[BRAND]": "Omni", "[MONTHS]": null };
+    expect(missingWelcomeBlanks(inviteTemplate(firstOnly), values)).toEqual([]);
+    const { text } = inviteEmail(firstOnly, values);
+
+    expect(text).toContain(
+      "When someone clicks it and makes a new Omni account within 30 days, you earn 10% of their first payment for Omni plans. Usage charges",
+    );
+    expect(text).not.toMatch(/months|\[[A-Z ]+\]/);
+  });
+
+  test("offers a Halo program the shop invite, even with a link site", () => {
+    const values = { ...common, "[BRAND]": "Aerial", "[DISCOUNT]": "10%" };
+    const { text } = inviteEmail({ ...omni, haloStoreId: "store-1" }, values);
+    expect(text).toContain("your own code that gives your audience 10% off");
+    expect(text).not.toContain("your own link to share");
   });
 
   test("asks for disclosure on every post about the brand, free product included", () => {

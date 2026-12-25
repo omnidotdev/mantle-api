@@ -99,7 +99,8 @@ interface OmniPartnersWebhookDeps {
  *
  * `gatekeeper.user.referred` records a sign-up through a partner's link: of
  * the user's recent codes (`codes`, newest first, or `code` alone from an
- * older identity provider), the newest active one a partner holds. The email
+ * older identity provider), the newest one a partner holds (uncredited when
+ * that code is switched off). The email
  * arrives hashed, plain and canonical, for self-referral only.
  * `aether.invoice.paid`
  * credits a referred customer's invoice inside the program's recurring

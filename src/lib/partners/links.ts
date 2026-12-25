@@ -62,18 +62,30 @@ export const partnerLink = (
  */
 const REF = /^[a-z0-9-]{2,40}$/;
 
-/** Whether a program's partner link carries the code as `ref` (a link site, no Etsy shop) */
-export const sharesReferralLink = (program: {
+/** Where a program's partner codes can live: its Etsy shop, Halo store and link site */
+export interface ProgramChannels {
   etsyShop?: string | null;
+  haloStoreId?: string | null;
   linkSite?: string | null;
-}): boolean => !program.etsyShop?.trim() && !!program.linkSite?.trim();
+}
+
+/**
+ * Whether a program's partner link carries the code as `ref`: a link site and
+ * neither an Etsy shop nor a Halo store, whose codes live there instead (as
+ * lib/partners/channelCodes programChannel and mantle-app
+ * `features/partners/codeChannel` read a program)
+ */
+export const sharesReferralLink = (program: ProgramChannels): boolean =>
+  !program.etsyShop?.trim() &&
+  !program.haloStoreId?.trim() &&
+  !!program.linkSite?.trim();
 
 /**
  * Why a code cannot be a partner's in this program, or null when it can: a
  * code the program's referral link cannot carry would credit no one
  */
 export const linkCodeRefusal = (
-  program: { etsyShop?: string | null; linkSite?: string | null },
+  program: ProgramChannels,
   code: string,
 ): string | null =>
   sharesReferralLink(program) && !REF.test(code.trim().toLowerCase())

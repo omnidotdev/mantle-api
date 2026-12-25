@@ -7,6 +7,8 @@
 
 import { sharesReferralLink } from "./links";
 
+import type { ProgramChannels } from "./links";
+
 export interface Email {
   subject: string;
   html: string;
@@ -490,15 +492,25 @@ Best,
 [BRAND]`;
 
 /**
- * The invite for a program that credits sign-ups through a referral link
- * and pays on plan invoices for a set number of months (Omni). There is no
- * buyer discount, so [DISCOUNT] never appears
+ * What a link program's customer earns its partner: their plan invoices for
+ * the program's recurring months, or their first payment alone without months
  */
-const LINK_INVITE_MESSAGE = `Hi [NAME],
+const LINK_INVITE_EARNING = {
+  recurring:
+    "you earn [RATE] of what they pay for [BRAND] plans for [MONTHS] months from their first payment",
+  firstPayment: "you earn [RATE] of their first payment for [BRAND] plans",
+} as const;
+
+/**
+ * The invite for a program that credits sign-ups through a referral link
+ * and pays on plan invoices (Omni), for a set number of months or the first
+ * invoice alone. There is no buyer discount, so [DISCOUNT] never appears
+ */
+const linkInviteMessage = (earning: string) => `Hi [NAME],
 
 I'd like to invite you to join [BRAND] as a partner.
 
-You'd get your own link to share. When someone clicks it and makes a new [BRAND] account within 30 days, you earn [RATE] of what they pay for [BRAND] plans for [MONTHS] months from their first payment. Usage charges, like bandwidth and credit purchases, earn nothing.
+You'd get your own link to share. When someone clicks it and makes a new [BRAND] account within 30 days, ${earning}. Usage charges, like bandwidth and credit purchases, earn nothing.
 
 Payouts go out monthly once your balance reaches [MINIMUM], after a [HOLD DAYS]-day window for refunds, and each one comes with a statement listing its invoices.
 
@@ -512,18 +524,28 @@ Best,
 [SENDER]
 [BRAND]`;
 
+/** A program as its invite reads it: where its codes live, and its recurring months */
+export interface InviteProgram extends ProgramChannels {
+  /** Months a referred customer's invoices earn; null when only the first one does */
+  recurringMonths?: number | null;
+}
+
 /**
  * The invite's subject and message for a program: the link invite when its
- * partners share a referral link (a link site and no Etsy shop), the shop
- * invite otherwise
+ * partners share a referral link (a link site and neither an Etsy shop nor a
+ * Halo store), worded for its recurring months or for the first payment
+ * alone when it has none, the shop invite otherwise
  */
-export const inviteTemplate = (program: {
-  etsyShop?: string | null;
-  linkSite?: string | null;
-}): { subject: string; message: string } => ({
+export const inviteTemplate = (
+  program: InviteProgram,
+): { subject: string; message: string } => ({
   subject: INVITE_SUBJECT,
   message: sharesReferralLink(program)
-    ? LINK_INVITE_MESSAGE
+    ? linkInviteMessage(
+        program.recurringMonths == null
+          ? LINK_INVITE_EARNING.firstPayment
+          : LINK_INVITE_EARNING.recurring,
+      )
     : SHOP_INVITE_MESSAGE,
 });
 
@@ -533,6 +555,6 @@ export const inviteTemplate = (program: {
  * `inviteTemplate`)
  */
 export const inviteEmail = (
-  program: { etsyShop?: string | null; linkSite?: string | null },
+  program: InviteProgram,
   values: Partial<Record<WelcomeBlank, string | null>>,
 ): Email => welcomeEmail(inviteTemplate(program), values);

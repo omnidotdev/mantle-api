@@ -476,6 +476,10 @@ export const approvePartnerApplication = async (
           typeof application.etsy_shop === "string"
             ? application.etsy_shop
             : null,
+        haloStoreId:
+          typeof application.halo_store_id === "string"
+            ? application.halo_store_id
+            : null,
         linkSite:
           typeof application.link_site === "string"
             ? application.link_site

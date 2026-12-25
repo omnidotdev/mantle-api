@@ -55,4 +55,11 @@ describe("partner links", () => {
     expect(linkCodeRefusal({ ...site, etsyShop: "matterforgeco" }, "J")).toBeNull();
     expect(linkCodeRefusal({}, "J")).toBeNull();
   });
+
+  test("a Halo store's codes live in Halo, so a link site beside it shares no referral link", () => {
+    const halo = { haloStoreId: "store-1", linkSite: "https://omni.dev" };
+    expect(sharesReferralLink(halo)).toBe(false);
+    expect(linkCodeRefusal(halo, "J")).toBeNull();
+    expect(sharesReferralLink({ ...halo, haloStoreId: " " })).toBe(true);
+  });
 });
