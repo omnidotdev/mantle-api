@@ -34,6 +34,7 @@ import {
   referralTable,
   savedViewTable,
   supplierTable,
+  unreferredInvoiceTable,
   usageEventTable,
 } from "lib/db/schema";
 
@@ -59,6 +60,7 @@ export const ORGANIZATION_DELETION_STEPS = [
   ["listingTemplates", listingTemplateTable],
   ["suppliers", supplierTable],
   ["referrals", referralTable],
+  ["unreferredInvoices", unreferredInvoiceTable],
   ["commissions", commissionTable],
   ["conversions", conversionTable],
   ["payouts", payoutTable],
@@ -92,8 +94,8 @@ export const ORGANIZATION_DELETION_STEPS = [
  * external links and activities, and the receipts of the events that added
  * them), partner programs (with their partners, partner applications,
  * product picks, non-cash items, referral codes, referrals, commission rules,
- * conversions, commissions, payouts and refunds or chargebacks still waiting
- * for their sale), custom field definitions, email campaigns (with their
+ * conversions, commissions, payouts, and refunds, chargebacks and paid
+ * invoices still waiting for their sale or referral), custom field definitions, email campaigns (with their
  * recipients), saved views, sales channel connections (and the credentials
  * they hold), API keys, its settings (including the workspace profile), its
  * plan usage ledger, and its last known plan.
