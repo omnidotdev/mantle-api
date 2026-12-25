@@ -3,6 +3,9 @@ import { describe, expect, test } from "bun:test";
 import {
   brandName,
   formatMoney,
+  inviteEmail,
+  inviteTemplate,
+  missingWelcomeBlanks,
   ownerDigest,
   payoutStatement,
 } from "lib/partners/emails";
@@ -286,5 +289,78 @@ describe("brandName", () => {
 
   test("keeps a name that is only a suffix", () => {
     expect(brandName("LLC")).toBe("LLC");
+  });
+});
+
+describe("inviteEmail", () => {
+  const shop = { etsyShop: "matterforgeco", linkSite: null };
+  const halo = { etsyShop: null, linkSite: null };
+  const omni = { etsyShop: null, linkSite: "https://omni.dev" };
+  const common = {
+    "[NAME]": "{{firstName}}",
+    "[RATE]": "10%",
+    "[MINIMUM]": "$25",
+    "[HOLD DAYS]": "30",
+    "[SENDER]": "Brian",
+  };
+
+  test("offers a shop code with its discount on the products it covers", () => {
+    const values = { ...common, "[BRAND]": "Aerial", "[DISCOUNT]": "10%" };
+    for (const program of [shop, halo]) {
+      expect(missingWelcomeBlanks(inviteTemplate(program), values)).toEqual([]);
+      const { subject, text } = inviteEmail(program, values);
+
+      expect(subject).toBe("Partnering with Aerial");
+      expect(text).toContain(
+        "your own code that gives your audience 10% off the products it covers, and you earn 10% of what they pay for those products, before shipping and tax",
+      );
+      expect(text).toContain("after a 30-day window for returns");
+      expect(text).not.toContain("anything in");
+      expect(text).not.toMatch(/\[[A-Z ]+\]/);
+    }
+  });
+
+  test("offers a link program a link and plan commission for its months, with no discount", () => {
+    const values = { ...common, "[BRAND]": "Omni", "[MONTHS]": "12" };
+    expect(missingWelcomeBlanks(inviteTemplate(omni), values)).toEqual([]);
+    const { text } = inviteEmail(omni, values);
+
+    expect(text).toContain("You'd get your own link to share.");
+    expect(text).toContain(
+      "you earn 10% of what they pay for Omni plans for 12 months from their first payment",
+    );
+    expect(text).toContain("statement listing its invoices");
+    expect(text).not.toMatch(/discount|% off|code/i);
+    expect(text).not.toMatch(/\[[A-Z ]+\]/);
+  });
+
+  test("asks for disclosure on every post about the brand, free product included", () => {
+    for (const [program, values, gift, share] of [
+      [shop, { ...common, "[BRAND]": "MatterForge", "[DISCOUNT]": "10%" }, "free products", "your code"],
+      [omni, { ...common, "[BRAND]": "Omni", "[MONTHS]": "12" }, "free access", "your link"],
+    ] as const) {
+      const { text } = inviteEmail(program, values);
+      expect(text).toContain(
+        `Anything you post about ${values["[BRAND]"]} has to say up front that you're a partner (#ad works), including posts about ${gift} and posts that don't share ${share}.`,
+      );
+      expect(text).not.toContain("only requirement");
+    }
+  });
+
+  test("names the blanks a program cannot fill", () => {
+    expect(
+      missingWelcomeBlanks(inviteTemplate(shop), {
+        ...common,
+        "[BRAND]": "MatterForge",
+        "[RATE]": null,
+      }),
+    ).toEqual(["[DISCOUNT]", "[RATE]"]);
+    expect(
+      missingWelcomeBlanks(inviteTemplate(omni), {
+        ...common,
+        "[BRAND]": "Omni",
+        "[DISCOUNT]": null,
+      }),
+    ).toEqual(["[MONTHS]"]);
   });
 });
