@@ -554,7 +554,7 @@ export const recordPayout = async (
       );
     if (partner.taxFormStatus !== "received")
       throw new PartnerLedgerError(
-        "Record their W-9 or W-8BEN before paying",
+        "Record their W-9 before paying",
         "TAX_FORM_MISSING",
       );
     if (!input.disclosureChecked)
