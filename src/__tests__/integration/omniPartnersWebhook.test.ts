@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, spyOn, test } from "bun:test";
-import { createHmac } from "node:crypto";
+import { createHash, createHmac } from "node:crypto";
 
 import { createIdpWebhook } from "lib/idp/idpWebhook";
 import { resolveConversion } from "lib/partners/ledger";
@@ -301,6 +301,175 @@ describe("POST /webhooks/omni-partners", () => {
       );
       await post(paid());
       expect(await conversions()).toMatchObject([{ state: "counted" }]);
+    });
+
+    /** A second approved partner in the program, holding `code` */
+    const seedPartner = async (code: string, emails: string[]) => {
+      const person = await one(
+        "insert into person (organization_id, first_name, emails) values ($1, 'Grace', $2) returning id",
+        [ORG, emails],
+      );
+      const partner = await one(
+        "insert into partner (organization_id, program_id, person_id, started_on) values ($1, $2, $3, '2026-01-01') returning id",
+        [ORG, programId, person],
+      );
+      const codeRow = await one(
+        "insert into referral_code (organization_id, partner_id, code) values ($1, $2, $3) returning id",
+        [ORG, partner, code],
+      );
+      return { partner, code: codeRow };
+    };
+
+    const sha256 = (value: string) =>
+      createHash("sha256").update(value).digest("hex");
+
+    test("a site's own newer tag does not push out the partner's code behind it", async () => {
+      expect(
+        (await post(referred({ code: "site-tag", codes: ["site-tag", "jane"] })))
+          .status,
+      ).toBe(200);
+
+      expect(await referrals()).toMatchObject([
+        {
+          user_id: USER,
+          partner_id: partnerId,
+          referral_code_id: codeId,
+          code: "jane",
+          uncredited_reason: null,
+        },
+      ]);
+
+      await post(paid());
+      expect(await conversions()).toMatchObject([
+        { partner_id: partnerId, code: "jane", state: "counted" },
+      ]);
+    });
+
+    test("the newest partner code is credited over an older partner's", async () => {
+      const grace = await seedPartner("GRACE", ["grace@example.com"]);
+      await post(
+        referred({ code: "site", codes: ["site", "grace", "jane"] }),
+      );
+
+      expect(await referrals()).toMatchObject([
+        { partner_id: grace.partner, code: "grace", uncredited_reason: null },
+      ]);
+    });
+
+    test("a switched-off newer code gives way to an active older one, and with none active the newest known is recorded", async () => {
+      const grace = await seedPartner("GRACE", ["grace@example.com"]);
+      await ctx.pool.query(
+        "update referral_code set active = false where id = $1",
+        [grace.code],
+      );
+      await post(referred({ userId: "user-1", codes: ["grace", "jane"] }));
+
+      await ctx.pool.query(
+        "update referral_code set active = false where id = $1",
+        [codeId],
+      );
+      await post(referred({ userId: "user-2", codes: ["grace", "jane"] }));
+
+      expect(
+        (await referrals()).map((r) => [
+          r.user_id,
+          r.partner_id,
+          r.uncredited_reason,
+        ]),
+      ).toEqual([
+        ["user-1", partnerId, null],
+        ["user-2", grace.partner, "code_inactive"],
+      ]);
+    });
+
+    test("when no recent code is a partner's, nothing is kept", async () => {
+      const log = spyOn(console, "log").mockImplementation(() => {});
+      try {
+        expect(
+          (await post(referred({ code: "site", codes: ["site", "nobody"] })))
+            .status,
+        ).toBe(200);
+        expect(log).toHaveBeenCalledWith(
+          "[Omni partners] referral: unknown_code",
+        );
+      } finally {
+        log.mockRestore();
+      }
+      expect(await referrals()).toEqual([]);
+    });
+
+    test("malformed entries in the codes are skipped, and an unusable list falls back to the code", async () => {
+      await post(
+        referred({ userId: "user-1", codes: ["UP CASE!", 7, "jane"] }),
+      );
+      await post(referred({ userId: "user-2", code: "jane", codes: "jane" }));
+      await post(referred({ userId: "user-3", code: "jane", codes: ["x"] }));
+
+      expect((await referrals()).map((r) => [r.user_id, r.code])).toEqual([
+        ["user-1", "jane"],
+        ["user-2", "jane"],
+        ["user-3", "jane"],
+      ]);
+    });
+
+    test("a plus-address of the partner's own email earns nothing", async () => {
+      await post(
+        referred({
+          emailSha256: hashEmail("jane+omni@example.com"),
+          emailCanonicalSha256: sha256("jane@example.com"),
+        }),
+      );
+
+      expect((await referrals())[0]).toMatchObject({
+        partner_id: partnerId,
+        uncredited_reason: "self_referral",
+        // the plain hash is what is kept, as before
+        email_sha256: hashEmail("jane+omni@example.com"),
+      });
+    });
+
+    test("a Gmail address with the dots moved is the partner's own", async () => {
+      await seedPartner("GRACE", ["Grace.Hopper@gmail.com"]);
+      await post(
+        referred({
+          code: "grace",
+          codes: ["grace"],
+          emailSha256: hashEmail("g.r.a.c.e.hopper+x@googlemail.com"),
+          emailCanonicalSha256: sha256("gracehopper@gmail.com"),
+        }),
+      );
+
+      expect((await referrals())[0]).toMatchObject({
+        code: "grace",
+        uncredited_reason: "self_referral",
+      });
+    });
+
+    test("a payload without the recent codes or the canonical hash still works", async () => {
+      // the original payload: one code and the plain hash
+      await post(referred({ userId: "user-1" }));
+      // a plus-address is caught only once the canonical hash is sent
+      await post(
+        referred({
+          userId: "user-2",
+          emailSha256: hashEmail("jane+omni@example.com"),
+        }),
+      );
+      // but an address that is the canonical form of a partner's own is
+      await ctx.pool.query(
+        "update person set emails = array['jane+shop@example.com']",
+      );
+      await post(
+        referred({ userId: "user-3", emailSha256: hashEmail("jane@example.com") }),
+      );
+
+      expect(
+        (await referrals()).map((r) => [r.user_id, r.code, r.uncredited_reason]),
+      ).toEqual([
+        ["user-1", "jane", null],
+        ["user-2", "jane", null],
+        ["user-3", "jane", "self_referral"],
+      ]);
     });
 
     test("a removed partner, a switched-off code, or a sign-up outside the partner's dates earns nothing", async () => {
