@@ -11,11 +11,14 @@ import {
 } from "lib/partners/codes";
 import { applyPartnerLifecycle } from "lib/partners/lifecycle";
 import { linkCodeRefusal, sharesReferralLink } from "lib/partners/links";
-import { termsVersionRefusal } from "lib/partners/termsVersion";
+import {
+  followSettingsChange,
+  termsVersionRefusal,
+} from "lib/partners/termsVersion";
 
 import type { CodeQuery } from "lib/partners/codes";
 import type { PgClient, PgExecutor } from "postgraphile/@dataplan/pg";
-import type { FieldArgs, Step } from "postgraphile/grafast";
+import type { FieldArgs, Multistep, Step } from "postgraphile/grafast";
 import type { PlanWrapperFn } from "postgraphile/utils";
 
 /** The request's database pool, which autocommits each statement */
@@ -339,6 +342,73 @@ const afterPartnerWrite: PlanWrapperFn = EXPORTABLE(
   [followPartnerStatus, sideEffectWithPgClient],
 );
 
+/** A generated create, update or delete payload, whose write can run inside a wrapper */
+interface WrappablePayload {
+  get: (key: "result") => {
+    wrap: (
+      $dependencies: Multistep,
+      attributes: readonly string[],
+      callback: (
+        run: (client: PgClient) => Promise<unknown>,
+        pgClient: PgClient,
+        input: unknown,
+      ) => Promise<unknown>,
+    ) => void;
+  };
+}
+
+/** The workspace a settings mutation writes, from its input, read in its transaction */
+const settingsWorkspace = async (
+  query: CodeQuery,
+  input: Record<string, unknown> | null,
+): Promise<string | null> => {
+  const created = input?.organizationSetting as
+    | Record<string, unknown>
+    | undefined;
+  if (created) return text(created.organizationId);
+  if (typeof input?.rowId !== "string") return null;
+
+  const [row] = await query(
+    "SELECT organization_id FROM organization_settings WHERE id = $1",
+    [input.rowId],
+  );
+  return text(row?.organization_id);
+};
+
+/**
+ * Run a workspace settings write and, in the same transaction, raise the
+ * terms version of each program whose agreement it changes while a partner
+ * holds the current version (lib/partners/termsVersion)
+ */
+const followSettingsWrite = async (
+  run: (client: PgClient) => Promise<unknown>,
+  pgClient: PgClient,
+  input: unknown,
+): Promise<unknown> => {
+  const query: CodeQuery = async (text, values) =>
+    (await pgClient.query<Record<string, unknown>>({ text, values })).rows;
+  const organizationId = await settingsWorkspace(
+    query,
+    input as Record<string, unknown> | null,
+  );
+  if (!organizationId) return run(pgClient);
+
+  return followSettingsChange(query, organizationId, () => run(pgClient));
+};
+
+const settingsWrite: PlanWrapperFn = EXPORTABLE(
+  (followSettingsWrite): PlanWrapperFn =>
+    (plan, _$source, fieldArgs: FieldArgs) => {
+      const $payload = plan();
+      ($payload as unknown as WrappablePayload)
+        .get("result")
+        .wrap(fieldArgs.getRaw(["input"]), [], followSettingsWrite);
+
+      return $payload;
+    },
+  [followSettingsWrite],
+);
+
 /**
  * Partners module: a partner's status change has the same effect whichever
  * client makes it (lib/partners/lifecycle). Removing a partner ends their
@@ -351,7 +421,9 @@ const afterPartnerWrite: PlanWrapperFn = EXPORTABLE(
  * which unlocks emailing and paying them.
  *
  * A program's agreement is versioned: once a partner was sent its current
- * version, a change to what it says must raise the version.
+ * version, a change to what it says must raise the version. A program edit
+ * is refused without it; a workspace legal setting the agreement states
+ * raises it on its own, in the same transaction.
  *
  * Referral codes are reserved for good once orders used them
  * (lib/partners/codes): a taken or reserved code is refused with the reason,
@@ -368,6 +440,9 @@ const PartnerLifecyclePlugin = wrapPlans({
     ),
     updatePartner: checkBefore(checkPartnerWrite, ["input"], afterPartnerWrite),
     updatePartnerProgram: checkBefore(checkProgramWrite, ["input"]),
+    createOrganizationSetting: settingsWrite,
+    updateOrganizationSetting: settingsWrite,
+    deleteOrganizationSetting: settingsWrite,
     createReferralCode: checkBefore(checkNewCode, ["input", "referralCode"]),
     deleteReferralCode: checkBefore(checkCodeDelete, ["input"]),
   },

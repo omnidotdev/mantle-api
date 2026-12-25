@@ -3,6 +3,8 @@
  * importing Etsy's Orders export and recording payments: commissions past
  * their hold are approved every day, in every workspace with Partners on,
  * and each such workspace's owner gets a digest at the start of the month.
+ * A default commission rate that took effect raises the program's terms
+ * version when partners hold the agreement it changes.
  * Each workspace's day is its own, in its time zone. Every hour, onboarding
  * requests still out are reconciled with Signet, so a missed event never
  * leaves an agreement unsigned in Mantle, and refunds and chargebacks kept
@@ -18,6 +20,7 @@ import { sendOwnerDigest } from "./notify";
 import { approveCommissions } from "./payouts";
 import { prunePendingAdjustments } from "./pendingStore";
 import { reconcileOnboarding } from "./reconcileOnboarding";
+import { followDefaultRates } from "./termsVersion";
 
 import type { ChannelDb } from "lib/channels/store";
 
@@ -158,6 +161,12 @@ const tick = async () => {
 
       try {
         await approveWorkspace(dbPool, workspace, day);
+        // A default rate scheduled for today changes the agreement from today
+        await followDefaultRates(
+          async (text, values) =>
+            (await dbPool.$client.query(text, values)).rows,
+          workspace.organizationId,
+        );
         await sendOwnerDigest(dbPool, workspace.organizationId, day);
         lastRunDays.set(workspace.organizationId, day);
       } catch (err) {

@@ -29,6 +29,7 @@ import {
 } from "./agreement";
 import { brandName } from "./emails";
 import { PartnerLedgerError } from "./store";
+import { followDefaultRates } from "./termsVersion";
 
 import type { dbPool } from "lib/db/db";
 import type {
@@ -272,7 +273,7 @@ export const sendPartnerOnboarding = async (
                  ${OUTSTANDING} AS outstanding,
                  coalesce(${personLegalNameSql}, co.name, '') AS name,
                  nullif(trim(coalesce(pe.emails[1], co.email, '')), '') AS email,
-                 prog.name AS program_name,
+                 p.program_id, prog.name AS program_name,
                  s.company_name, s.signer_title
             FROM partner p
             JOIN partner_program prog ON prog.id = p.program_id
@@ -319,6 +320,12 @@ export const sendPartnerOnboarding = async (
   if (unconfirmed) {
     text = partner.agreement_text as string;
   } else {
+    // A default rate that took effect since the version was sent makes a new one
+    await followDefaultRates(
+      async (text, values) => (await db.$client.query(text, values)).rows,
+      organizationId,
+      [String(partner.program_id)],
+    );
     const source = await loadAgreementSource(db, organizationId, partnerId);
     const terms = source?.terms?.trim() ?? "";
     if (!source || !terms)

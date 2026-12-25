@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { HttpResponse, http } from "msw";
 
 import { setModule } from "lib/modules";
+import { followDefaultRates } from "lib/partners/termsVersion";
 import { mswServer } from "test/setup/mswServer";
 import { setupTestContext } from "test/setup/testContext";
 
@@ -61,6 +62,29 @@ const UPDATE_PROGRAM = /* GraphQL */ `
     }
   }
 `;
+
+const UPDATE_SETTINGS = /* GraphQL */ `
+  mutation ($input: UpdateOrganizationSettingInput!) {
+    updateOrganizationSetting(input: $input) {
+      organizationSetting {
+        rowId
+      }
+    }
+  }
+`;
+
+const SET_RULE = /* GraphQL */ `
+  mutation ($input: SetCommissionRuleInput!) {
+    setCommissionRule(input: $input) {
+      commissionRule {
+        rowId
+      }
+    }
+  }
+`;
+
+/** Today in UTC, the day of a workspace without a time zone */
+const today = () => new Date().toISOString().slice(0, 10);
 
 /** A Signet that accepts every send, keeping each cover text */
 const mockSignet = () => {
@@ -280,5 +304,172 @@ describe("the partner agreement template", () => {
     // Nobody has version 2 yet, so it is still edited in place
     expect((await update({ terms: `${TEMPLATE}\nAnother line.` })).errors)
       .toBeUndefined();
+  });
+
+  /** The program's terms version and its date */
+  const version = async () =>
+    (
+      await ctx.pool.query<{ terms_version: number; terms_version_date: string }>(
+        "select terms_version, terms_version_date::text from partner_program where id = $1",
+        [programId],
+      )
+    ).rows[0]!;
+
+  const updateSettings = async (patch: Record<string, unknown>) => {
+    const { rows } = await ctx.pool.query<{ id: string }>(
+      "select id from organization_settings where organization_id = $1",
+      [ORG],
+    );
+    return asOwner().execute(UPDATE_SETTINGS, {
+      input: { rowId: rows[0]!.id, patch },
+    });
+  };
+
+  /** Jane holds the program's current version again, as if sent it now */
+  const holdCurrent = (id = partnerId) =>
+    ctx.pool.query(
+      "update partner set agreement_terms_version = (select terms_version from partner_program where id = $1), agreement_sent_at = now() where id = $2",
+      [programId, id],
+    );
+
+  test("a workspace legal setting the agreement states raises the version once a partner holds it", async () => {
+    mockSignet();
+    expect((await asOwner().execute(SEND, { input: { partnerId } })).errors)
+      .toBeUndefined();
+
+    const changes: Record<string, unknown>[] = [
+      { companyName: "Northwind Supply LLC" },
+      { stateOfFormation: "Wisconsin" },
+      { entityType: "corporation" },
+      { signerTitle: "Founder" },
+      { privacyUrl: "northwind.example/legal/privacy" },
+    ];
+    let expected = 1;
+    for (const patch of changes) {
+      expect((await updateSettings(patch)).errors).toBeUndefined();
+      expected += 1;
+      expect(await version()).toEqual({
+        terms_version: expected,
+        terms_version_date: today(),
+      });
+      await holdCurrent();
+    }
+
+    // Jane's copy keeps the version it was sent under
+    await ctx.pool.query(
+      "update partner set agreement_terms_version = 1 where id = $1",
+      [partnerId],
+    );
+    // Nobody holds the current version, so it is edited in place
+    expect((await updateSettings({ stateOfFormation: "Iowa" })).errors)
+      .toBeUndefined();
+    expect((await version()).terms_version).toBe(expected);
+  });
+
+  test("a setting the agreement does not state, or the same value again, keeps the version", async () => {
+    mockSignet();
+    expect((await asOwner().execute(SEND, { input: { partnerId } })).errors)
+      .toBeUndefined();
+
+    expect((await updateSettings({ contactName: "Olive" })).errors)
+      .toBeUndefined();
+    expect((await updateSettings({ stateOfFormation: "Minnesota" })).errors)
+      .toBeUndefined();
+    expect(await version()).toEqual({
+      terms_version: 1,
+      terms_version_date: "2026-12-17",
+    });
+  });
+
+  test("before any partner has the agreement, a legal setting changes it in place", async () => {
+    expect((await updateSettings({ companyName: "Northwind Supply LLC" })).errors)
+      .toBeUndefined();
+    expect((await version()).terms_version).toBe(1);
+  });
+
+  test("a program setting the agreement fills only through its text still needs a new version", async () => {
+    mockSignet();
+    expect((await asOwner().execute(SEND, { input: { partnerId } })).errors)
+      .toBeUndefined();
+
+    const changed = errorOf(
+      await asOwner().execute(UPDATE_PROGRAM, {
+        input: { rowId: programId, patch: { currency: "EUR" } },
+      }),
+    );
+    expect(changed.code).toBe("TERMS_VERSION_REQUIRED");
+  });
+
+  test("the program's default rate raises the version when it changes the agreement, a partner's own rate never does", async () => {
+    mockSignet();
+    expect((await asOwner().execute(SEND, { input: { partnerId } })).errors)
+      .toBeUndefined();
+    const setRule = (input: Record<string, unknown>) =>
+      asOwner().execute(SET_RULE, {
+        input: { organizationId: ORG, programId, ...input },
+      });
+
+    // A one-off rate for Jane is agreed with her, not a program change
+    expect((await setRule({ partnerId, rate: "0.15" })).errors).toBeUndefined();
+    expect((await version()).terms_version).toBe(1);
+
+    // A default change scheduled with notice leaves today's agreement alone
+    expect((await setRule({ rate: "0.12" })).errors).toBeUndefined();
+    expect((await version()).terms_version).toBe(1);
+
+    // A default change from today rewrites it
+    expect((await setRule({ rate: "0.12", effectiveOn: today() })).errors)
+      .toBeUndefined();
+    expect(await version()).toEqual({
+      terms_version: 2,
+      terms_version_date: today(),
+    });
+  });
+
+  test("a scheduled default rate raises the version on its day, once, before the next partner is sent it", async () => {
+    mockSignet();
+    expect((await asOwner().execute(SEND, { input: { partnerId } })).errors)
+      .toBeUndefined();
+    expect(
+      (
+        await asOwner().execute(SET_RULE, {
+          input: { organizationId: ORG, programId, rate: "0.12" },
+        })
+      ).errors,
+    ).toBeUndefined();
+    expect((await version()).terms_version).toBe(1);
+
+    const query = async (text: string, values: unknown[]) =>
+      (await ctx.pool.query(text, values)).rows;
+    expect(await followDefaultRates(query, ORG)).toEqual([]);
+
+    // Its day comes
+    await ctx.pool.query(
+      "update commission_rule set effective_on = $2 where program_id = $1 and partner_id is null and rate = 0.12",
+      [programId, today()],
+    );
+    const personId = await one(
+      "insert into person (organization_id, first_name, last_name, emails) values ($1, 'Bob', 'Roe', $2) returning id",
+      [ORG, ["bob@example.com"]],
+    );
+    const bobId = await one(
+      "insert into partner (organization_id, program_id, person_id, started_on, payout_method) values ($1, $2, $3, $4, 'Zelle') returning id",
+      [ORG, programId, personId, today()],
+    );
+    await ctx.pool.query(
+      "insert into referral_code (organization_id, partner_id, code) values ($1, $2, 'BOB')",
+      [ORG, bobId],
+    );
+
+    const sent = await asOwner().execute<{
+      sendPartnerOnboarding: { partner: { agreementTermsVersion: number } };
+    }>(SEND, { input: { partnerId: bobId } });
+    expect(sent.errors).toBeUndefined();
+    expect(sent.data?.sendPartnerOnboarding.partner.agreementTermsVersion).toBe(2);
+    expect((await version()).terms_version).toBe(2);
+
+    // Bob holds version 2 with the rate in force, so nothing more to raise
+    expect(await followDefaultRates(query, ORG)).toEqual([]);
+    expect((await version()).terms_version).toBe(2);
   });
 });
