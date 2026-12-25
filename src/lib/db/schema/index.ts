@@ -39,4 +39,5 @@ export * from "./referral.table";
 export * from "./referralCode.table";
 export * from "./savedView.table";
 export * from "./supplier.table";
+export * from "./unreferredInvoice.table";
 export * from "./usageEvent.table";

@@ -59,7 +59,9 @@ import { jsonPgSmartTags } from "postgraphile/utils";
  * read-only too, written by the referral webhook only, and the hash of the
  * customer's email kept to block self-referral is hidden (`-*`). Refunds and
  * chargebacks kept for a sale not recorded yet (`pending_adjustment`) are
- * hidden (`-*`): the partner ledger applies them when the sale arrives
+ * hidden (`-*`): the partner ledger applies them when the sale arrives. So
+ * are Omni invoices kept for a referral not recorded yet
+ * (`unreferred_invoice`), credited when the referral arrives
  *
  * Person activities (where a contact came from, e.g. a Keystone site form)
  * are read-only (`-insert -update -delete`): Mantle's event webhooks are their
@@ -166,6 +168,9 @@ const HideInternalDataPlugin = jsonPgSmartTags(
         // Refunds and chargebacks kept for a sale not recorded yet
         // (lib/partners/pendingStore)
         pending_adjustment: { tags: HIDDEN },
+        // Omni invoices kept for a referral not recorded yet
+        // (lib/partners/unreferredStore)
+        unreferred_invoice: { tags: HIDDEN },
         entitlement_snapshot: { tags: HIDDEN },
         credit_transaction: { tags: APPEND_ONLY },
         api_key: { tags: READ_ONLY },

@@ -8,7 +8,8 @@
  * Each workspace's day is its own, in its time zone. Every hour, onboarding
  * requests still out are reconciled with Signet, so a missed event never
  * leaves an agreement unsigned in Mantle, and refunds and chargebacks kept
- * for a sale that never arrived are pruned once they expire
+ * for a sale that never arrived, and Omni invoices kept for a referral that
+ * never arrived, are pruned once they expire
  */
 
 import { sql } from "drizzle-orm";
@@ -21,6 +22,7 @@ import { approveCommissions } from "./payouts";
 import { prunePendingAdjustments } from "./pendingStore";
 import { reconcileOnboarding } from "./reconcileOnboarding";
 import { followDefaultRates } from "./termsVersion";
+import { pruneUnreferredInvoices } from "./unreferredStore";
 
 import type { ChannelDb } from "lib/channels/store";
 
@@ -149,6 +151,14 @@ const tick = async () => {
   } catch (err) {
     console.warn(
       `[partners] pruning kept refunds failed (${err instanceof Error ? err.message : "unknown error"})`,
+    );
+  }
+
+  try {
+    await pruneUnreferredInvoices(dbPool);
+  } catch (err) {
+    console.warn(
+      `[partners] pruning kept invoices failed (${err instanceof Error ? err.message : "unknown error"})`,
     );
   }
 

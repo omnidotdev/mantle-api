@@ -59,7 +59,8 @@ interface IdpWebhookDeps {
  * referred through Omni's partner program is forgotten in the program's
  * workspace (OMNI_PARTNERS_ORGANIZATION_ID, see forgetReferredUser). A
  * referral that earned nothing is deleted, and one that did keeps its
- * commission records without the account's id or email hash.
+ * commission records without the account's id or email hash. Invoices kept
+ * for the user while their referral was on its way are deleted.
  *
  * Other events are acked without effect.
  *
@@ -117,14 +118,15 @@ export const createIdpWebhook = ({
         if (!omniPartnersOrganizationId) return { received: true };
 
         try {
-          const { deleted, anonymized } = await forgetReferredUser(
-            db,
-            omniPartnersOrganizationId,
-            userId.trim(),
-          );
+          const { deleted, anonymized, unreferredInvoices } =
+            await forgetReferredUser(
+              db,
+              omniPartnersOrganizationId,
+              userId.trim(),
+            );
           // biome-ignore lint/suspicious/noConsole: webhook observability
           console.log(
-            `[IDP Webhook] user.deleted: ${deleted} referrals deleted, ${anonymized} anonymized`,
+            `[IDP Webhook] user.deleted: ${deleted} referrals deleted, ${anonymized} anonymized, ${unreferredInvoices} kept invoices deleted`,
           );
         } catch (err) {
           console.error(

@@ -6,6 +6,10 @@ import { resolveConversion } from "lib/partners/ledger";
 import { createOmniPartnersWebhook } from "lib/partners/omniPartnersWebhook";
 import { partnerStatements } from "lib/partners/payouts";
 import { hashEmail } from "lib/partners/recurring";
+import {
+  pruneUnreferredInvoices,
+  userIdSha256,
+} from "lib/partners/unreferredStore";
 import { setupTestContext } from "test/setup/testContext";
 
 /**
@@ -183,6 +187,15 @@ describe("POST /webhooks/omni-partners", () => {
                 v.occurred_on::text, v.base_amount::text, v.currency, v.state,
                 v.review_reason
            from conversion v order by v.occurred_on, v.external_order_id`,
+      )
+    ).rows;
+
+  const kept = async () =>
+    (
+      await ctx.pool.query(
+        `select organization_id, owner_sha256, invoice_id,
+                commissionable_amount::int, currency, paid_at
+           from unreferred_invoice order by paid_at`,
       )
     ).rows;
 
@@ -450,9 +463,22 @@ describe("POST /webhooks/omni-partners", () => {
       }
     });
 
-    test("an invoice of a customer nobody referred is ignored", async () => {
+    test("an invoice of a customer nobody referred is kept for their referral, by a hash of their id", async () => {
       await post(paid({ ownerUserId: "someone-else" }));
       expect(await conversions()).toEqual([]);
+
+      const rows = await kept();
+      expect(rows).toEqual([
+        {
+          organization_id: ORG,
+          owner_sha256: userIdSha256("someone-else"),
+          invoice_id: "in_1",
+          commissionable_amount: 2900,
+          currency: "USD",
+          paid_at: expect.anything(),
+        },
+      ]);
+      expect(JSON.stringify(rows)).not.toContain("someone-else");
     });
 
     test("another currency waits for review, converted from its minor units", async () => {
@@ -778,6 +804,149 @@ describe("POST /webhooks/omni-partners", () => {
     });
   });
 
+  describe("an invoice paid before its referral", () => {
+    test("is credited when the referral arrives, starting the window at the first invoice", async () => {
+      await post(
+        paid({ invoiceId: "in_2", paidAt: "2026-03-03T15:00:00.000Z" }),
+      );
+      await post(paid());
+      expect(await conversions()).toEqual([]);
+      expect(await kept()).toHaveLength(2);
+
+      expect((await post(referred())).status).toBe(200);
+
+      expect(await conversions()).toMatchObject([
+        {
+          partner_id: partnerId,
+          external_order_id: "in_1",
+          occurred_on: "2026-02-03",
+          state: "counted",
+        },
+        {
+          partner_id: partnerId,
+          external_order_id: "in_2",
+          occurred_on: "2026-03-03",
+          state: "counted",
+        },
+      ]);
+      expect(await commissions()).toMatchObject([
+        { amount: "5.80", status: "pending", external_order_id: "in_1" },
+        { amount: "5.80", status: "pending", external_order_id: "in_2" },
+      ]);
+      expect(
+        new Date((await referrals())[0].first_paid_at).toISOString(),
+      ).toBe("2026-02-03T15:00:00.000Z");
+      expect(await kept()).toEqual([]);
+
+      // Redelivered afterwards, nothing more
+      await post(referred());
+      await post(paid());
+      expect(await conversions()).toHaveLength(2);
+      expect(await commissions()).toHaveLength(2);
+    });
+
+    test("is credited in paid order, whatever order the invoices arrived in", async () => {
+      await ctx.pool.query(
+        "update partner_program set recurring_months = null where id = $1",
+        [programId],
+      );
+      await post(
+        paid({ invoiceId: "in_2", paidAt: "2026-03-03T15:00:00.000Z" }),
+      );
+      await post(paid());
+
+      await post(referred());
+
+      expect((await conversions()).map((c) => c.external_order_id)).toEqual([
+        "in_1",
+      ]);
+    });
+
+    test("redelivered while kept, is kept once", async () => {
+      await post(paid());
+      await post(paid());
+      expect(await kept()).toHaveLength(1);
+
+      await post(referred());
+      expect(await conversions()).toHaveLength(1);
+      expect(await commissions()).toHaveLength(1);
+    });
+
+    test("kept past the retention earns nothing, and is pruned", async () => {
+      await post(paid());
+      await post(
+        paid({ invoiceId: "in_2", paidAt: "2026-03-03T15:00:00.000Z" }),
+      );
+      await ctx.pool.query(
+        "update unreferred_invoice set created_at = now() - interval '11 days' where invoice_id = 'in_1'",
+      );
+
+      expect(await pruneUnreferredInvoices(ctx.db)).toBe(1);
+      expect((await kept()).map((row) => row.invoice_id)).toEqual(["in_2"]);
+
+      // One that expired before the prune ran is ignored too
+      await ctx.pool.query(
+        "update unreferred_invoice set created_at = now() - interval '11 days'",
+      );
+      await post(referred());
+      expect(await conversions()).toEqual([]);
+      expect(await kept()).toEqual([]);
+      expect((await referrals())[0]?.first_paid_at).toBeNull();
+    });
+
+    test("is discarded when the referral earns nothing or names no partner", async () => {
+      await post(paid());
+      await post(referred({ emailSha256: hashEmail("jane.alt@example.com") }));
+      expect((await referrals())[0]).toMatchObject({
+        uncredited_reason: "self_referral",
+      });
+      expect(await conversions()).toEqual([]);
+      expect(await commissions()).toEqual([]);
+      expect(await kept()).toEqual([]);
+
+      await post(paid({ ownerUserId: "someone-else" }));
+      await post(referred({ userId: "someone-else", code: "nobody" }));
+      expect(await kept()).toEqual([]);
+    });
+
+    test("an excluded workspace's or a $0 invoice is not kept", async () => {
+      await post(paid(), { excluded: ["org-customer"] });
+      await post(paid({ invoiceId: "in_own", entityId: ORG }));
+      await post(paid({ invoiceId: "in_0", commissionableAmount: 0 }));
+      expect(await kept()).toEqual([]);
+    });
+
+    test("a refund or chargeback before the referral is applied when it is credited", async () => {
+      await post(paid());
+      await post(
+        paid({ invoiceId: "in_2", paidAt: "2026-03-03T15:00:00.000Z" }),
+      );
+      await post(refunded());
+      await post(disputed("needs_response", T1, { invoiceId: "in_2" }));
+      // Neither finds a conversion yet, so both wait for the sale
+      expect(
+        (
+          await ctx.pool.query(
+            "select external_order_id from pending_adjustment order by external_order_id",
+          )
+        ).rows,
+      ).toEqual([{ external_order_id: "in_1" }, { external_order_id: "in_2" }]);
+
+      await post(referred());
+
+      expect(await conversions()).toMatchObject([
+        { external_order_id: "in_1", state: "excluded", review_reason: "refunded" },
+        { external_order_id: "in_2", state: "review", review_reason: "disputed" },
+      ]);
+      expect(
+        (await commissions()).filter((c) => c.status !== "reversed"),
+      ).toEqual([]);
+      expect(
+        (await ctx.pool.query("select id from pending_adjustment")).rows,
+      ).toEqual([]);
+    });
+  });
+
   // Delivered to the IdP webhook, flattened by Vortex like organization.deleted
   describe("user.deleted on /webhooks/idp", () => {
     const IDP_SECRET = "test-idp-secret";
@@ -899,6 +1068,28 @@ describe("POST /webhooks/omni-partners", () => {
       await post(paid({ invoiceId: "in_2", paidAt: "2026-03-03T15:00:00.000Z" }));
       expect(await referrals()).toMatchObject([{ user_id: `deleted:${row.id}` }]);
       expect(await conversions()).toEqual(conversionsBefore);
+    });
+
+    test("deletes invoices kept for the account's referral, and keeps no more", async () => {
+      await post(paid());
+      await post(paid({ ownerUserId: "someone-else", invoiceId: "in_other" }));
+      expect(await kept()).toHaveLength(2);
+
+      expect((await postDeleted(deleted())).status).toBe(200);
+      expect((await kept()).map((row) => row.invoice_id)).toEqual([
+        "in_other",
+      ]);
+
+      // An invoice of the deleted account is not kept, and a late referral earns nothing
+      await post(
+        paid({ invoiceId: "in_2", paidAt: "2026-03-03T15:00:00.000Z" }),
+      );
+      await post(referred());
+      expect((await kept()).map((row) => row.invoice_id)).toEqual([
+        "in_other",
+      ]);
+      expect(await referrals()).toEqual([]);
+      expect(await conversions()).toEqual([]);
     });
 
     test("leaves another workspace's referral of the same account alone", async () => {
