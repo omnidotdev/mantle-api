@@ -66,3 +66,17 @@ export const eventTime = (value: unknown): string => {
   const time = typeof value === "string" ? Date.parse(value) : Number.NaN;
   return new Date(Number.isNaN(time) ? Date.now() : time).toISOString();
 };
+
+/**
+ * When an event's change happened, as an ISO time: the time its payload
+ * names, else the CloudEvents `time`, else now. A sender that queues events
+ * (Halo's outbox) may deliver one hours late, and Vortex stamps `time` on
+ * arrival, so only the payload's time dates the change itself
+ */
+export const occurredTime = (
+  payloadTime: unknown,
+  envelopeTime: unknown,
+): string =>
+  typeof payloadTime === "string" && !Number.isNaN(Date.parse(payloadTime))
+    ? eventTime(payloadTime)
+    : eventTime(envelopeTime);

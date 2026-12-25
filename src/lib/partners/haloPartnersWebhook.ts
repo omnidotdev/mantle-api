@@ -2,7 +2,11 @@ import { Elysia, t } from "elysia";
 
 import { HALO_PARTNERS_WEBHOOK_SECRET } from "lib/config/env.config";
 import { dbPool } from "lib/db/db";
-import { eventTime, readVortexEvent } from "lib/vortex/signedEvent";
+import {
+  eventTime,
+  occurredTime,
+  readVortexEvent,
+} from "lib/vortex/signedEvent";
 import { recordChannelDispute } from "./disputes";
 import {
   findHaloProgram,
@@ -112,7 +116,9 @@ interface HaloPartnersWebhookDeps {
  *
  * `halo.order.confirmed` credits an order that used a partner's code, on
  * the items the code covers (its lines' `discountApplied` and
- * `discountAmount`); one that does not say which waits for review,
+ * `discountAmount`), on the day it was confirmed (`confirmedAt`, falling
+ * back to the event's `time` for an event without it, since Halo may deliver
+ * it hours late); one that does not say which waits for review,
  * `halo.order.cancelled` and a full `halo.payment.refunded` undo it, and a
  * partial refund leaves it earning on what is left. A refund Halo sends
  * without its store (it could not read the order's store) is applied to the
@@ -247,7 +253,7 @@ export const createHaloPartnersWebhook = ({
               taxTotal,
               total,
               lines: coveredLinesOf(data.lines),
-              confirmedAt: eventTime(event.time),
+              confirmedAt: occurredTime(data.confirmedAt, event.time),
             },
           );
           emitCommissionEvents(events);
@@ -258,6 +264,7 @@ export const createHaloPartnersWebhook = ({
             db,
             organizationId,
             orderId,
+            occurredTime(data.cancelledAt, event.time),
           );
           emitCommissionEvents(events);
           // biome-ignore lint/suspicious/noConsole: webhook observability

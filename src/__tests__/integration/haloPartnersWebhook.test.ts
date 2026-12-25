@@ -378,6 +378,57 @@ describe("POST /webhooks/halo-partners", () => {
       expect(rows[0].late_uses).toEqual({ [ORDER]: "2026-12-21" });
     });
 
+    describe("dated by when Halo confirmed it", () => {
+      // Halo's outbox can deliver an order hours late, and Vortex stamps
+      // `time` on arrival: past midnight on the partner's last day here
+      const lateArrival = "2026-12-25T00:30:00.000Z";
+
+      beforeEach(async () => {
+        await ctx.pool.query(
+          "update partner set ended_on = '2026-12-24' where id = $1",
+          [partnerId],
+        );
+      });
+
+      test("an order confirmed on the partner's last day is credited however late it arrives", async () => {
+        await post({
+          ...confirmed({ confirmedAt: "2026-12-24T23:50:00.000Z" }),
+          time: lateArrival,
+        });
+
+        expect(await conversions()).toMatchObject([
+          { occurred_on: "2026-12-24", state: "counted" },
+        ]);
+        const { rows } = await ctx.pool.query(
+          "select late_uses from referral_code where id = $1",
+          [codeId],
+        );
+        expect(rows[0].late_uses).toEqual({});
+      });
+
+      test("an event without its confirmation time falls back to the event time", async () => {
+        await post({ ...confirmed(), time: lateArrival });
+        // An unreadable one too
+        await post({
+          ...confirmed({
+            orderId: "0e7d1d7a-0000-4000-8000-0000000000a2",
+            confirmedAt: "not a time",
+          }),
+          time: lateArrival,
+        });
+
+        expect(await conversions()).toEqual([]);
+        const { rows } = await ctx.pool.query(
+          "select late_uses from referral_code where id = $1",
+          [codeId],
+        );
+        expect(rows[0].late_uses).toEqual({
+          [ORDER]: "2026-12-25",
+          "0e7d1d7a-0000-4000-8000-0000000000a2": "2026-12-25",
+        });
+      });
+    });
+
     test("an order before the partner started, or while they only applied, earns nothing", async () => {
       await ctx.pool.query(
         "update partner set started_on = '2027-01-01' where id = $1",
@@ -407,6 +458,29 @@ describe("POST /webhooks/halo-partners", () => {
         ["review", "partner_paused"],
       ]);
       expect(await commissions()).toEqual([]);
+    });
+  });
+
+  describe("a cancel that arrives before its order", () => {
+    const keptCancel = async () =>
+      (
+        await ctx.pool.query<{ cancelled_at: Date }>(
+          "select cancelled_at from pending_adjustment where external_order_id = $1",
+          [ORDER],
+        )
+      ).rows[0]?.cancelled_at.toISOString();
+
+    test("is kept with the time Halo cancelled it", async () => {
+      await post({
+        ...cancelled({ cancelledAt: "2026-12-24T23:50:00.000Z" }),
+        time: "2026-12-25T03:00:00.000Z",
+      });
+      expect(await keptCancel()).toBe("2026-12-24T23:50:00.000Z");
+    });
+
+    test("is kept with the event time when it names none", async () => {
+      await post({ ...cancelled(), time: "2026-12-25T03:00:00.000Z" });
+      expect(await keptCancel()).toBe("2026-12-25T03:00:00.000Z");
     });
   });
 
