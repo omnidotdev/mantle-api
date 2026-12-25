@@ -6,6 +6,8 @@
 
 import { createHash } from "node:crypto";
 
+import { canonicalReferralEmail } from "@omnidotdev/providers/referral";
+
 /** Currencies billed in whole units (no minor unit) */
 const ZERO_DECIMAL = new Set([
   "BIF",
@@ -81,3 +83,11 @@ export const paidWithinWindow = (
 /** Hex SHA-256 of a lowercased, trimmed email, as the identity provider sends it */
 export const hashEmail = (email: string): string =>
   createHash("sha256").update(email.trim().toLowerCase()).digest("hex");
+
+/**
+ * Hex SHA-256 of an email's canonical address (plus tag dropped, and for
+ * Gmail the dots), as the identity provider sends `emailCanonicalSha256`. The
+ * canonical form is the shared helper's, so both sides hash it alike
+ */
+export const hashCanonicalEmail = (email: string): string =>
+  hashEmail(canonicalReferralEmail(email));

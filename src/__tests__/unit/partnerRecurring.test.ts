@@ -1,7 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 
+import { referralEmailSha256 } from "@omnidotdev/providers/referral";
+
 import {
+  hashCanonicalEmail,
   hashEmail,
   minorToCents,
   paidWithinWindow,
@@ -63,5 +66,42 @@ describe("hashEmail", () => {
       .update("jane@example.com")
       .digest("hex");
     expect(hashEmail("  Jane@Example.COM ")).toBe(expected);
+  });
+
+  test("matches the identity provider's plain hash", async () => {
+    expect(hashEmail(" Jane+Omni@Example.com")).toBe(
+      await referralEmailSha256(" Jane+Omni@Example.com"),
+    );
+  });
+});
+
+describe("hashCanonicalEmail", () => {
+  const sha256 = (value: string) =>
+    createHash("sha256").update(value).digest("hex");
+
+  // The same vectors the shared referral helper is tested with, so Mantle
+  // and Gatekeeper hash a canonical address alike
+  const VECTORS: [string, string][] = [
+    ["  Jane@Example.COM ", "jane@example.com"],
+    ["jane+omni@x.com", "jane@x.com"],
+    ["Jane+A+B@X.com", "jane@x.com"],
+    ["jane.doe+x@x.com", "jane.doe@x.com"],
+    ["J.a.n.e+omni@gmail.com", "jane@gmail.com"],
+    ["jane.doe@GoogleMail.com", "janedoe@gmail.com"],
+    ["  J.ane+Omni@GoogleMail.com ", "jane@gmail.com"],
+    ["+tag@x.com", "+tag@x.com"],
+    ["...@gmail.com", "...@gmail.com"],
+  ];
+
+  test("hashes the canonical address", () => {
+    for (const [email, canonical] of VECTORS)
+      expect(hashCanonicalEmail(email)).toBe(sha256(canonical));
+  });
+
+  test("matches the identity provider's canonical hash", async () => {
+    for (const [email] of VECTORS)
+      expect(hashCanonicalEmail(email)).toBe(
+        await referralEmailSha256(email, { canonical: true }),
+      );
   });
 });

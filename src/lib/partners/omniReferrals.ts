@@ -22,7 +22,7 @@
  * idempotent: one referral per user, one conversion per invoice
  */
 
-import { and, eq, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
 
 import {
   conversionTable,
@@ -37,7 +37,12 @@ import { localDay } from "lib/time/localDay";
 import { workspaceDay } from "lib/time/workspaceTimeZone";
 import { applyPendingAdjustment } from "./pendingApply";
 import { loadPendingAdjustment, savePendingAdjustment } from "./pendingStore";
-import { hashEmail, minorToCents, paidWithinWindow } from "./recurring";
+import {
+  hashCanonicalEmail,
+  hashEmail,
+  minorToCents,
+  paidWithinWindow,
+} from "./recurring";
 import { applyRefund, refundSupersedes } from "./refunds";
 import {
   fromCents,
@@ -65,10 +70,19 @@ const CHANNEL = "omni";
 
 export interface ReferralInput {
   userId: string;
-  /** Lowercased, as the link carried it */
-  code: string;
+  /**
+   * The codes the user's recent links carried, lowercased, newest first and
+   * never empty. Outside sites tag their own links with `?ref=` too, so the
+   * newest is not always a partner's
+   */
+  codes: readonly string[];
   /** Hex SHA-256 of the user's lowercased, trimmed email, null when unknown */
   emailSha256: string | null;
+  /**
+   * Hex SHA-256 of the user's canonical email (plus tag dropped, and for
+   * Gmail the dots), null when unknown (sent by newer identity providers)
+   */
+  emailCanonicalSha256?: string | null;
   /** ISO time */
   referredAt: string;
 }
@@ -107,16 +121,19 @@ type ReferralOutcome =
   | "deleted_user";
 
 /**
- * Record a sign-up through a partner's link. A code no partner in the
- * workspace holds is skipped and nothing is kept, as is a sign-up of an
- * account already deleted. A known code is recorded
- * with its partner, earning nothing (with the reason) when the user's email
- * is one of the partner's own, the code is switched off, or they were not an
- * approved partner on the day (not approved yet, removed, or outside their
- * dates). A sign-up while the partner is paused is credited to them: a pause
- * only holds commissions while it is looked into, so the invoices it brings
- * wait for review while the partner stays paused (recordInvoicePaid). The
- * first referral of a user stands.
+ * Record a sign-up through a partner's link. Of the user's recent codes,
+ * newest first, the newest one a partner in the workspace holds that is
+ * switched on is the referral's; when none is on, the newest one a partner
+ * holds. A code no partner holds is skipped, and when no code is known
+ * nothing is kept, as for a sign-up of an account already deleted. The code
+ * is recorded with its partner, earning nothing (with the reason) when the
+ * user's email is one of the partner's own (the plain or the canonical hash,
+ * so a plus-address or Gmail dots count as the partner's), the code is
+ * switched off, or they were not an approved partner on the day (not
+ * approved yet, removed, or outside their dates). A sign-up while the partner
+ * is paused is credited to them: a pause only holds commissions while it is
+ * looked into, so the invoices it brings wait for review while the partner
+ * stays paused (recordInvoicePaid). The first referral of a user stands.
  *
  * Invoices of the user paid before the referral arrived (./unreferredStore)
  * are credited, oldest first, through the same path as an invoice paid
@@ -160,6 +177,31 @@ export const recordReferral = (
     return { outcome, replayed: invoices.length, events };
   });
 
+/**
+ * Whether the referred user's email is one of the partner's own: the plain
+ * hashes match, or the canonical ones do (a plus-address or Gmail dots of a
+ * partner's address), or the user's plain address is a partner address's
+ * canonical form. An event without the canonical hash (an older identity
+ * provider) misses a plus-address or Gmail dots on the user's side
+ */
+const isOwnEmail = (
+  partnerEmails: readonly string[],
+  {
+    emailSha256,
+    emailCanonicalSha256,
+  }: Pick<ReferralInput, "emailSha256" | "emailCanonicalSha256">,
+): boolean =>
+  partnerEmails.some((email) => {
+    const plain = hashEmail(email);
+    const canonical = hashCanonicalEmail(email);
+
+    return (
+      (emailSha256 != null &&
+        (emailSha256 === plain || emailSha256 === canonical)) ||
+      (emailCanonicalSha256 != null && emailCanonicalSha256 === canonical)
+    );
+  });
+
 /** Record the referral itself (see recordReferral), inside the ledger lock */
 const insertReferral = async (
   tx: LedgerTx,
@@ -169,9 +211,13 @@ const insertReferral = async (
   if (await isDeletedUser(tx, organizationId, input.userId))
     return "deleted_user";
 
-  const [match] = await tx
+  const codes = [...new Set(input.codes.map((code) => code.toUpperCase()))];
+  if (!codes.length) return "unknown_code";
+
+  const known = await tx
     .select({
       referralCodeId: referralCodeTable.id,
+      code: referralCodeTable.code,
       active: referralCodeTable.active,
       partnerId: partnerTable.id,
       status: partnerTable.status,
@@ -185,10 +231,15 @@ const insertReferral = async (
     .where(
       and(
         eq(referralCodeTable.organizationId, organizationId),
-        eq(referralCodeTable.code, input.code.toUpperCase()),
+        inArray(referralCodeTable.code, codes),
       ),
     );
 
+  // newest first, as the link history ran
+  const byAge = codes.flatMap((code) =>
+    known.filter((match) => match.code === code),
+  );
+  const match = byAge.find((candidate) => candidate.active) ?? byAge[0];
   if (!match) return "unknown_code";
 
   const day = await workspaceDay(
@@ -196,11 +247,7 @@ const insertReferral = async (
     organizationId,
     new Date(input.referredAt),
   );
-  const ownEmail =
-    input.emailSha256 !== null &&
-    (match.emails ?? []).some(
-      (email) => hashEmail(email) === input.emailSha256,
-    );
+  const ownEmail = isOwnEmail(match.emails ?? [], input);
 
   let reason: UncreditedReason | null = null;
   if (ownEmail) reason = "self_referral";
@@ -219,7 +266,7 @@ const insertReferral = async (
       userId: input.userId,
       partnerId: match.partnerId,
       referralCodeId: match.referralCodeId,
-      code: input.code,
+      code: match.code.toLowerCase(),
       emailSha256: input.emailSha256,
       referredAt: input.referredAt,
       uncreditedReason: reason,
