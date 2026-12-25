@@ -734,36 +734,38 @@ describe("POST /webhooks/omni-partners", () => {
       ]);
     });
 
-    test("a partial refund earns on what is left, whatever order the refunds arrive in", async () => {
-      // $10.00 of the $31.90 charge (tax included) refunded: the $29.00 base
-      // keeps 2190/3190 of itself
-      expect(
-        (await post(refunded({ amountRefunded: 1000, fullyRefunded: false })))
-          .status,
-      ).toBe(200);
+    // An invoice for its plan lines alone: the $29.00 base is the whole charge
+    const pureRefund = (data: Record<string, unknown>) =>
+      refunded({ amountCharged: 2900, fullyRefunded: false, ...data });
+
+    test("a partial refund of an invoice for its plan lines alone earns on what is left, whatever order the refunds arrive in", async () => {
+      // $10.00 of the $29.00 charge refunded: $19.00 of the base is left
+      expect((await post(pureRefund({ amountRefunded: 1000 }))).status).toBe(
+        200,
+      );
       expect(await conversions()).toMatchObject([
-        { state: "counted", review_reason: null, base_amount: "19.91" },
+        { state: "counted", review_reason: null, base_amount: "19.00" },
       ]);
       expect(await commissions()).toMatchObject([
-        { status: "pending", amount: "3.98", reversal_reason: null },
+        { status: "pending", amount: "3.80", reversal_reason: null },
       ]);
 
       // Redelivered, or an older refund after it: nothing more
-      await post(refunded({ amountRefunded: 1000, fullyRefunded: false }));
-      await post(refunded({ amountRefunded: 500, fullyRefunded: false }));
-      expect(await conversions()).toMatchObject([{ base_amount: "19.91" }]);
+      await post(pureRefund({ amountRefunded: 1000 }));
+      await post(pureRefund({ amountRefunded: 500 }));
+      expect(await conversions()).toMatchObject([{ base_amount: "19.00" }]);
 
       // A further refund is worked out from the credited base, not the reduced one
-      await post(refunded({ amountRefunded: 1500, fullyRefunded: false }));
+      await post(pureRefund({ amountRefunded: 1500 }));
       expect(await conversions()).toMatchObject([
-        { state: "counted", base_amount: "15.36" },
+        { state: "counted", base_amount: "14.00" },
       ]);
       expect(await commissions()).toMatchObject([
-        { status: "pending", amount: "3.07" },
+        { status: "pending", amount: "2.80" },
       ]);
 
       // Refunded down to nothing: excluded as a full refund
-      await post(refunded({ amountRefunded: 3190, fullyRefunded: false }));
+      await post(pureRefund({ amountRefunded: 2900 }));
       expect(await conversions()).toMatchObject([
         { state: "excluded", review_reason: "refunded" },
       ]);
@@ -775,37 +777,37 @@ describe("POST /webhooks/omni-partners", () => {
     test("a partial refund after payout claws back just the difference, netted from the next payout", async () => {
       await payAll();
 
-      await post(refunded({ amountRefunded: 1000, fullyRefunded: false }));
+      await post(pureRefund({ amountRefunded: 1000 }));
       expect(await commissions()).toEqual([
-        expect.objectContaining({ status: "paid", amount: "3.98" }),
+        expect.objectContaining({ status: "paid", amount: "3.80" }),
         expect.objectContaining({
           status: "reversed",
-          amount: "1.82",
+          amount: "2.00",
           reversal_reason: "refund",
         }),
       ]);
       expect(await statement()).toMatchObject({
-        earned: "3.98",
+        earned: "3.80",
         paid: "5.80",
-        owed: "-1.82",
-        clawedBack: "1.82",
+        owed: "-2.00",
+        clawedBack: "2.00",
       });
 
       // Redelivered: nothing more is taken back
-      await post(refunded({ amountRefunded: 1000, fullyRefunded: false }));
+      await post(pureRefund({ amountRefunded: 1000 }));
       expect(await commissions()).toHaveLength(2);
 
       // A second partial refund takes the next difference
-      await post(refunded({ amountRefunded: 1500, fullyRefunded: false }));
+      await post(pureRefund({ amountRefunded: 1500 }));
       expect(await commissions()).toEqual([
-        expect.objectContaining({ status: "paid", amount: "3.07" }),
-        expect.objectContaining({ status: "reversed", amount: "1.82" }),
-        expect.objectContaining({ status: "reversed", amount: "0.91" }),
+        expect.objectContaining({ status: "paid", amount: "2.80" }),
+        expect.objectContaining({ status: "reversed", amount: "2.00" }),
+        expect.objectContaining({ status: "reversed", amount: "1.00" }),
       ]);
-      expect((await statement()).owed).toBe("-2.73");
+      expect((await statement()).owed).toBe("-3.00");
 
       // Then the rest: the whole payment comes back
-      await post(refunded({ amountRefunded: 3190, fullyRefunded: true }));
+      await post(pureRefund({ amountRefunded: 2900, fullyRefunded: true }));
       expect(await statement()).toMatchObject({
         earned: "0.00",
         owed: "-5.80",
@@ -817,15 +819,108 @@ describe("POST /webhooks/omni-partners", () => {
       await ctx.pool.query(
         "update commission set status = 'approved', approved_at = now()",
       );
-      await post(refunded({ amountRefunded: 1000, fullyRefunded: false }));
+      await post(pureRefund({ amountRefunded: 1000 }));
       expect(await commissions()).toEqual([
-        expect.objectContaining({ status: "approved", amount: "3.98" }),
-        expect.objectContaining({ status: "reversed", amount: "1.82" }),
+        expect.objectContaining({ status: "approved", amount: "3.80" }),
+        expect.objectContaining({ status: "reversed", amount: "2.00" }),
       ]);
       expect(await statement()).toMatchObject({
-        earned: "3.98",
-        owed: "3.98",
+        earned: "3.80",
+        owed: "3.80",
         clawedBack: "0.00",
+      });
+    });
+
+    describe("on an invoice with more than its plan lines", () => {
+      // The $31.90 charge also paid for tax (or an overage line), so the
+      // refund may not have come off the $29.00 plan base
+      const conversionId = async () =>
+        (await ctx.pool.query<{ id: string }>("select id from conversion"))
+          .rows[0]!.id;
+
+      const count = async (baseAmount?: string) =>
+        resolveConversion(ctx.db, ORG, {
+          conversionId: await conversionId(),
+          decision: "COUNT",
+          baseAmount,
+          decidedBy: "user-owner",
+        });
+
+      test("a partial refund holds the sale for review instead of spreading it across the charge", async () => {
+        await post(refunded({ amountRefunded: 1000, fullyRefunded: false }));
+        expect(await conversions()).toMatchObject([
+          { state: "review", review_reason: "refunded", base_amount: "29.00" },
+        ]);
+        expect(await commissions()).toMatchObject([
+          { status: "reversed", amount: "5.80", reversal_reason: "refund" },
+        ]);
+
+        // Redelivered: nothing more
+        await post(refunded({ amountRefunded: 1000, fullyRefunded: false }));
+        expect(await commissions()).toHaveLength(1);
+
+        // A full refund still excludes it outright
+        await post(refunded());
+        expect(await conversions()).toMatchObject([
+          { state: "excluded", review_reason: "refunded" },
+        ]);
+      });
+
+      test("the owner counts it on the base left after the refund", async () => {
+        await post(refunded({ amountRefunded: 1000, fullyRefunded: false }));
+
+        // Counting it as credited could pay on what was refunded
+        await expect(count()).rejects.toMatchObject({
+          code: "INVALID_AMOUNT",
+          message: expect.stringContaining("partly refunded"),
+        });
+
+        await count("20.00");
+        expect(await conversions()).toMatchObject([
+          { state: "counted", review_reason: "refunded", base_amount: "20.00" },
+        ]);
+        expect(await commissions()).toMatchObject([
+          { status: "pending", amount: "4.00", reversal_reason: null },
+        ]);
+
+        // A later partial refund is held again, not spread over the owner's base
+        await post(refunded({ amountRefunded: 1500, fullyRefunded: false }));
+        expect(await conversions()).toMatchObject([
+          { state: "review", review_reason: "refunded", base_amount: "20.00" },
+        ]);
+      });
+
+      test("a paid commission is lowered to the owner's base, the difference netted from the next payout", async () => {
+        await payAll();
+        await post(refunded({ amountRefunded: 1000, fullyRefunded: false }));
+        expect(await conversions()).toMatchObject([
+          { state: "review", review_reason: "refunded" },
+        ]);
+        // Paid stays paid until the owner says what is left
+        expect(await commissions()).toMatchObject([
+          { status: "paid", amount: "5.80" },
+        ]);
+
+        const events = await count("20.00");
+        expect(events.map((e) => [e.type, e.data.amount])).toEqual([
+          ["mantle.commission.reversed", "1.80"],
+        ]);
+        expect(await commissions()).toEqual([
+          expect.objectContaining({ status: "paid", amount: "4.00" }),
+          expect.objectContaining({
+            status: "reversed",
+            amount: "1.80",
+            reversal_reason: "refund",
+          }),
+        ]);
+        expect(await statement()).toMatchObject({
+          earned: "4.00",
+          owed: "-1.80",
+          clawedBack: "1.80",
+        });
+
+        // Counting it the same way again changes nothing
+        expect(await count("20.00")).toEqual([]);
       });
     });
 

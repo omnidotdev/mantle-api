@@ -120,7 +120,9 @@ interface HaloPartnersWebhookDeps {
  * back to the event's `time` for an event without it, since Halo may deliver
  * it hours late); one that does not say which waits for review,
  * `halo.order.cancelled` and a full `halo.payment.refunded` undo it, and a
- * partial refund leaves it earning on what is left. A refund Halo sends
+ * partial refund leaves it earning on what is left when the order paid for
+ * nothing but the covered items, and holds it for review otherwise (shipping,
+ * tax or other items may be what was refunded). A refund Halo sends
  * without its store (it could not read the order's store) is applied to the
  * sale with its order id, in the workspace it names or, naming none, the one
  * that recorded the sale. Every other event, and one missing what it needs,

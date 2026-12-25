@@ -66,14 +66,19 @@ const invoiceRefunded = (
   invoiceId: string,
   amountRefunded: number,
   fullyRefunded = amountRefunded >= 3190,
+  amountCharged = 3190,
 ) =>
   event("aether.invoice.refunded", {
     invoiceId,
     amountRefunded,
-    amountCharged: 3190,
+    amountCharged,
     currency: "USD",
     fullyRefunded,
   });
+
+// A refund on a $29.00 charge: the invoice paid for its plan lines alone
+const pureInvoiceRefunded = (invoiceId: string, amountRefunded: number) =>
+  invoiceRefunded(invoiceId, amountRefunded, amountRefunded >= 2900, 2900);
 
 const invoiceDisputed = (
   invoiceId: string,
@@ -275,16 +280,31 @@ describe("refunds and chargebacks that arrive before their sale", () => {
 
     test("a partial refund before the paid invoice earns on what is left", async () => {
       const { inOrder, outOfOrder } = await both(
+        (id) => ({ sale: invoicePaid(id), reports: [pureInvoiceRefunded(id, 1000)] }),
+        ids,
+      );
+
+      expect(outOfOrder).toEqual(inOrder);
+      // $10.00 of the $29.00 charge refunded: the base earns on $19.00
+      expect(outOfOrder).toMatchObject({
+        state: "counted",
+        base_amount: "19.00",
+        commissions: [{ amount: "3.80", status: "pending" }],
+      });
+    });
+
+    test("a partial refund before the paid invoice for more than its plan lines holds it for review", async () => {
+      const { inOrder, outOfOrder } = await both(
         (id) => ({ sale: invoicePaid(id), reports: [invoiceRefunded(id, 1000)] }),
         ids,
       );
 
       expect(outOfOrder).toEqual(inOrder);
-      // 2190 of 3190 kept: the $29.00 base earns on $19.91
       expect(outOfOrder).toMatchObject({
-        state: "counted",
-        base_amount: "19.91",
-        commissions: [{ amount: "3.98", status: "pending" }],
+        state: "review",
+        review_reason: "refunded",
+        base_amount: "29.00",
+        commissions: [{ amount: "5.80", status: "reversed", reversal_reason: "refund" }],
       });
     });
 
@@ -292,13 +312,13 @@ describe("refunds and chargebacks that arrive before their sale", () => {
       const { inOrder, outOfOrder } = await both(
         (id) => ({
           sale: invoicePaid(id),
-          reports: [invoiceRefunded(id, 2000), invoiceRefunded(id, 1000)],
+          reports: [pureInvoiceRefunded(id, 2000), pureInvoiceRefunded(id, 1000)],
         }),
         ids,
       );
 
       expect(outOfOrder).toEqual(inOrder);
-      expect(outOfOrder).toMatchObject({ base_amount: "10.82" });
+      expect(outOfOrder).toMatchObject({ base_amount: "9.00" });
     });
 
     test("a full refund kept stays full when an older partial one follows", async () => {
@@ -426,7 +446,7 @@ describe("refunds and chargebacks that arrive before their sale", () => {
         (id) => ({
           sale: invoicePaid(id),
           reports: [
-            invoiceRefunded(id, 1000),
+            pureInvoiceRefunded(id, 1000),
             invoiceDisputed(id, "needs_response", T1),
           ],
         }),
@@ -436,7 +456,7 @@ describe("refunds and chargebacks that arrive before their sale", () => {
       expect(outOfOrder).toEqual(inOrder);
       expect(outOfOrder).toMatchObject({
         state: "review",
-        base_amount: "19.91",
+        base_amount: "19.00",
       });
     });
 
@@ -547,14 +567,18 @@ describe("refunds and chargebacks that arrive before their sale", () => {
       expect(outOfOrder).toMatchObject({ state: "excluded", review_reason: "refunded" });
     });
 
-    test("a partial refund before the confirmation earns on what is left", async () => {
+    test("a partial refund before the confirmation of an order with shipping and tax holds it for review", async () => {
       const { inOrder, outOfOrder } = await both(
         (id) => ({ sale: orderConfirmed(id), reports: [orderRefunded(id, 1000)] }),
         ids,
       );
 
       expect(outOfOrder).toEqual(inOrder);
-      expect(outOfOrder).toMatchObject({ state: "counted", base_amount: "36.84" });
+      expect(outOfOrder).toMatchObject({
+        state: "review",
+        review_reason: "refunded",
+        base_amount: "45.00",
+      });
     });
 
     test("a chargeback before the confirmation holds, then excludes, the order", async () => {

@@ -783,7 +783,10 @@ const PartnersPlugin = makeExtendSchemaPlugin((build) => {
 			input ResolvePartnerConversionInput {
 				conversionId: UUID!
 				decision: PartnerConversionDecision!
-				"""Corrected base for COUNT, required for an order in another currency"""
+				"""
+				Corrected base for COUNT, required for an order in another currency
+				and for one held after a partial refund (the base left after it)
+				"""
 				baseAmount: BigFloat
 				note: String
 			}

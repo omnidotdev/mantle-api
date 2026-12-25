@@ -22,6 +22,7 @@ import {
   loadExistingConversions,
   loadProgramContext,
   loadSyncedOrders,
+  rebaseFrozenCommission,
   recordLateUses,
   reopenCommission,
   reratePartner,
@@ -313,7 +314,11 @@ const parseBase = (value: string | null | undefined): number | null => {
  * partner's pending commissions. COUNT counts it,
  * optionally with a corrected base, reopens a reversed commission that was
  * never paid, and re-rates the partner; a sale with a chargeback still open
- * or lost cannot be counted. Deciding the same way again changes nothing
+ * or lost cannot be counted. A corrected base also reaches an approved or
+ * paid commission (see rebaseFrozenCommission), so a sale held after a
+ * partial refund (reason `refunded`) is counted on the base the owner says
+ * is left, any difference already paid netted from the next payout. Deciding
+ * the same way again changes nothing
  */
 export const resolveConversion = (
   db: ChannelDb,
@@ -394,6 +399,18 @@ export const resolveConversion = (
         "INVALID_AMOUNT",
       );
 
+    // A partial refund that could not be priced leaves the base it was
+    // credited with, which may include what was refunded
+    const partlyRefunded =
+      conversion.state === "review" &&
+      conversion.reviewReason === "refunded" &&
+      (conversion.facts.refunded ?? 0) > 0;
+    if (partlyRefunded && corrected === null)
+      throw new PartnerLedgerError(
+        "This sale was partly refunded. Enter the base left after the refund (the covered items or plan, without shipping or tax) to count it",
+        "INVALID_AMOUNT",
+      );
+
     const baseCents = corrected ?? toCents(conversion.baseAmount);
     const unchanged =
       conversion.state === "counted" &&
@@ -416,7 +433,22 @@ export const resolveConversion = (
       })
       .where(eq(conversionTable.id, conversion.id));
 
+    // A frozen commission keeps its amount through re-rating, so a corrected
+    // base is applied to it here
+    const rebased =
+      corrected !== null && corrected !== toCents(conversion.baseAmount)
+        ? await rebaseFrozenCommission(
+            tx,
+            conversion.id,
+            corrected,
+            conversion.reviewReason
+              ? REVERSAL_REASON[conversion.reviewReason]
+              : "other",
+          )
+        : [];
+
     return [
+      ...rebased,
       ...(await reopenCommission(tx, conversion.id)),
       ...(await reratePartner(tx, context, conversion.partnerId)),
     ];
