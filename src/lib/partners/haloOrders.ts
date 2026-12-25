@@ -39,7 +39,6 @@ import { applyCancel } from "./refunds";
 import {
   fromCents,
   loadProgramContext,
-  now,
   recordLateUses,
   reratePartner,
   withPartnersLock,
@@ -125,7 +124,7 @@ export interface HaloOrderInput {
    * channel)
    */
   lines: HaloOrderLine[] | null;
-  /** ISO time */
+  /** When Halo confirmed the order (not when the event arrived), ISO time */
   confirmedAt: string;
 }
 
@@ -315,6 +314,8 @@ export const recordHaloOrderCancelled = (
   db: ChannelDb,
   organizationId: string,
   orderId: string,
+  /** When the order was cancelled, ISO time */
+  cancelledAt: string,
 ): Promise<{ outcome: RefundOutcome; events: CommissionEvent[] }> =>
   withPartnersLock(db, organizationId, async (tx) => {
     const [conversion] = await tx
@@ -337,7 +338,7 @@ export const recordHaloOrderCancelled = (
     } as const;
     const kept = await loadPendingAdjustment(tx, key);
     if (!kept.cancelledAt)
-      await savePendingAdjustment(tx, key, { ...kept, cancelledAt: now() });
+      await savePendingAdjustment(tx, key, { ...kept, cancelledAt });
 
     return { outcome: "pending", events: [] };
   });

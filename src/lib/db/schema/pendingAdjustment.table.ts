@@ -67,7 +67,7 @@ export const pendingAdjustmentTable = pgTable(
       .$type<Record<string, PendingDispute>>()
       .notNull()
       .default(sql`'{}'::jsonb`),
-    /** Halo orders only: when the order's cancellation arrived */
+    /** Halo orders only: when the order was cancelled */
     cancelledAt: timestamptz("cancelled_at"),
     createdAt: generateDefaultDate(),
     updatedAt: generateDefaultDate(),
