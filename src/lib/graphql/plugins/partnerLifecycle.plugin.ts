@@ -10,7 +10,11 @@ import {
   codeUndeletableReason,
 } from "lib/partners/codes";
 import { applyPartnerLifecycle } from "lib/partners/lifecycle";
-import { linkCodeRefusal, sharesReferralLink } from "lib/partners/links";
+import {
+  linkCodeRefusal,
+  linkProgramMonthsRefusal,
+  sharesReferralLink,
+} from "lib/partners/links";
 import {
   followSettingsChange,
   termsVersionRefusal,
@@ -148,6 +152,74 @@ const checkLinkCodes = async (
     );
 };
 
+const number = (value: unknown) =>
+  value === null || value === undefined ? null : Number(value);
+
+const monthsRefused = (reason: string) =>
+  new GraphQLError(reason, {
+    extensions: { code: "RECURRING_MONTHS_REQUIRED" },
+  });
+
+/**
+ * Before a program is created: refuse a program whose partners share a
+ * referral link without recurring months, which its agreement states
+ */
+const checkNewProgram = async (
+  _db: Db,
+  caller: Caller,
+  values: Record<string, unknown> | null,
+): Promise<void> => {
+  if (!values || !writesIn(caller.organizationIds, values.organizationId))
+    return;
+
+  const reason = linkProgramMonthsRefusal({
+    etsyShop: text(values.etsyShop),
+    haloStoreId: text(values.haloStoreId),
+    linkSite: text(values.linkSite),
+    recurringMonths: number(values.recurringMonths),
+  });
+  if (reason) throw monthsRefused(reason);
+};
+
+/**
+ * Before a program is edited: refuse making it one whose partners share a
+ * referral link without recurring months, or clearing the months on one. An
+ * edit that touches neither its channels nor its months is left alone
+ */
+const checkLinkMonths = async (
+  db: Db,
+  caller: Caller,
+  input: Record<string, unknown> | null,
+): Promise<void> => {
+  const patch = input?.patch as Record<string, unknown> | null | undefined;
+  if (!patch || typeof input?.rowId !== "string") return;
+  if (
+    !("linkSite" in patch) &&
+    !("etsyShop" in patch) &&
+    !("haloStoreId" in patch) &&
+    !("recurringMonths" in patch)
+  )
+    return;
+
+  const [row] = await queryOf(db)(
+    `SELECT organization_id, etsy_shop, halo_store_id::text AS halo_store_id,
+            link_site, recurring_months
+       FROM partner_program WHERE id = $1`,
+    [input.rowId],
+  );
+  if (!row || !writesIn(caller.organizationIds, row.organization_id)) return;
+
+  const after = (key: string, column: string) =>
+    key in patch ? patch[key] : row[column];
+  const reason = linkProgramMonthsRefusal({
+    etsyShop: text(after("etsyShop", "etsy_shop")),
+    haloStoreId: text(after("haloStoreId", "halo_store_id")),
+    linkSite: text(after("linkSite", "link_site")),
+    recurringMonths: number(after("recurringMonths", "recurring_months")),
+  });
+  if (reason) throw monthsRefused(reason);
+};
+
 /** Before a code is deleted: refuse one orders used, saying why */
 const checkCodeDelete = async (
   db: Db,
@@ -260,7 +332,7 @@ const checkTermsVersion = async (
     });
 };
 
-/** Before a program is edited: the terms version and referral link checks */
+/** Before a program is edited: the terms version, referral link and recurring months checks */
 const checkProgramWrite = async (
   db: Db,
   caller: Caller,
@@ -268,6 +340,7 @@ const checkProgramWrite = async (
 ): Promise<void> => {
   await checkTermsVersion(db, caller, input);
   await checkLinkCodes(db, caller, input);
+  await checkLinkMonths(db, caller, input);
 };
 
 /** Before a partner is created or edited: the agreement writer and pause checks */
@@ -440,7 +513,9 @@ const settingsWrite: PlanWrapperFn = EXPORTABLE(
  * (lib/partners/codes): a taken or reserved code is refused with the reason,
  * and a used code cannot be deleted, only switched off. In a program whose
  * partners share a referral link, a code the link cannot carry (a single
- * character) is refused, and so is adding a link site while one is active
+ * character) is refused, and so is adding a link site while one is active.
+ * Such a program needs recurring months, which its agreement states: a
+ * program saved as one without them is refused
  */
 const PartnerLifecyclePlugin = wrapPlans({
   Mutation: {
@@ -450,6 +525,10 @@ const PartnerLifecyclePlugin = wrapPlans({
       afterPartnerWrite,
     ),
     updatePartner: checkBefore(checkPartnerWrite, ["input"], afterPartnerWrite),
+    createPartnerProgram: checkBefore(checkNewProgram, [
+      "input",
+      "partnerProgram",
+    ]),
     updatePartnerProgram: checkBefore(checkProgramWrite, ["input"]),
     createOrganizationSetting: settingsWrite,
     updateOrganizationSetting: settingsWrite,

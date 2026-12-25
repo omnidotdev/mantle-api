@@ -113,3 +113,16 @@ export const linkSiteHost = (
     return null;
   }
 };
+
+/**
+ * Why a program cannot be saved as it stands, or null when it can: one whose
+ * partners share a referral link needs recurring months, since its agreement
+ * states how many months a referred customer's invoices earn
+ */
+export const linkProgramMonthsRefusal = (
+  program: ProgramChannels & { recurringMonths?: number | null },
+): string | null =>
+  sharesReferralLink(program) &&
+  !(typeof program.recurringMonths === "number" && program.recurringMonths >= 1)
+    ? "A program whose partners share a link needs Recurring months: how many months a referred customer earns commission"
+    : null;

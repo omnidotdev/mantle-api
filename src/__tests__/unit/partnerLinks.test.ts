@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 import {
   etsyCouponLink,
   linkCodeRefusal,
+  linkProgramMonthsRefusal,
   linkSiteHost,
   partnerLink,
   sharesReferralLink,
@@ -81,5 +82,20 @@ describe("partner links", () => {
     expect(sharesReferralLink(halo)).toBe(false);
     expect(linkCodeRefusal(halo, "J")).toBeNull();
     expect(sharesReferralLink({ ...halo, haloStoreId: " " })).toBe(true);
+  });
+
+  test("a program whose partners share a link needs recurring months", () => {
+    const site = { linkSite: "https://omni.dev" };
+    expect(linkProgramMonthsRefusal(site)).toBe(
+      "A program whose partners share a link needs Recurring months: how many months a referred customer earns commission",
+    );
+    expect(linkProgramMonthsRefusal({ ...site, recurringMonths: null })).not.toBeNull();
+    expect(linkProgramMonthsRefusal({ ...site, recurringMonths: 0 })).not.toBeNull();
+    expect(linkProgramMonthsRefusal({ ...site, recurringMonths: 12 })).toBeNull();
+
+    // A code program states no months
+    expect(linkProgramMonthsRefusal({ ...site, etsyShop: "matterforgeco" })).toBeNull();
+    expect(linkProgramMonthsRefusal({ ...site, haloStoreId: "store-1" })).toBeNull();
+    expect(linkProgramMonthsRefusal({})).toBeNull();
   });
 });

@@ -217,8 +217,101 @@ describe("partner codes", () => {
     // Switched off, it no longer stands in the way
     await ctx.pool.query("update referral_code set active = false where code = 'A'");
     expect(
-      (await updateProgram(programId, { linkSite: "https://omni.dev" })).errors,
+      (
+        await updateProgram(programId, {
+          linkSite: "https://omni.dev",
+          recurringMonths: 12,
+        })
+      ).errors,
     ).toBeUndefined();
+  });
+
+  const MONTHS_REFUSAL =
+    "A program whose partners share a link needs Recurring months: how many months a referred customer earns commission";
+
+  const createProgram = (values: Record<string, unknown>) =>
+    ctx.graphqlAs(owner, [ORG]).execute(
+      /* GraphQL */ `
+        mutation ($input: CreatePartnerProgramInput!) {
+          createPartnerProgram(input: $input) { clientMutationId }
+        }
+      `,
+      {
+        input: {
+          partnerProgram: { organizationId: ORG, name: "Referrals", ...values },
+        },
+      },
+    );
+
+  test("a link program is not created without recurring months", async () => {
+    await setModule(ctx.db, ORG, "partners", true);
+
+    const refused = await createProgram({ linkSite: "https://omni.dev" });
+    expect(errorCode(refused)).toBe("RECURRING_MONTHS_REQUIRED");
+    expect(refused.errors?.[0]?.message).toBe(MONTHS_REFUSAL);
+
+    expect(
+      (await createProgram({ linkSite: "https://omni.dev", recurringMonths: 12 }))
+        .errors,
+    ).toBeUndefined();
+  });
+
+  test("a code program is created without recurring months", async () => {
+    await setModule(ctx.db, ORG, "partners", true);
+
+    expect(
+      (
+        await createProgram({
+          etsyShop: "matterforgeco",
+          linkSite: "https://omni.dev",
+        })
+      ).errors,
+    ).toBeUndefined();
+  });
+
+  test("a program does not become a link program without recurring months, nor clear them as one", async () => {
+    const { programId } = await seed();
+
+    const becoming = await updateProgram(programId, {
+      linkSite: "https://omni.dev",
+    });
+    expect(errorCode(becoming)).toBe("RECURRING_MONTHS_REQUIRED");
+    expect(becoming.errors?.[0]?.message).toBe(MONTHS_REFUSAL);
+
+    expect(
+      (
+        await updateProgram(programId, {
+          linkSite: "https://omni.dev",
+          recurringMonths: 6,
+        })
+      ).errors,
+    ).toBeUndefined();
+
+    const clearing = await updateProgram(programId, { recurringMonths: null });
+    expect(errorCode(clearing)).toBe("RECURRING_MONTHS_REQUIRED");
+
+    // Losing its link site makes it a program without a referral link, which needs no months
+    expect(
+      (await updateProgram(programId, { linkSite: null, recurringMonths: null }))
+        .errors,
+    ).toBeUndefined();
+  });
+
+  test("a link program saved without months before still takes an edit that leaves its link and months alone", async () => {
+    const { programId } = await seed();
+    await ctx.pool.query(
+      "update partner_program set link_site = 'https://omni.dev' where id = $1",
+      [programId],
+    );
+
+    expect(
+      (await updateProgram(programId, { name: "Referrers" })).errors,
+    ).toBeUndefined();
+    expect(
+      errorCode(
+        await updateProgram(programId, { linkSite: "https://www.omni.dev" }),
+      ),
+    ).toBe("RECURRING_MONTHS_REQUIRED");
   });
 
   test("a used code cannot be deleted or given away, even switched off; an unused one can be deleted", async () => {
