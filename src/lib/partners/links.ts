@@ -4,6 +4,15 @@
  * everywhere
  */
 
+import { haloStoreLink } from "./haloLink";
+
+/** Where a program's partner codes can live: its Etsy shop, Halo store and link site */
+export interface ProgramChannels {
+  etsyShop?: string | null;
+  haloStoreId?: string | null;
+  linkSite?: string | null;
+}
+
 /**
  * A partner's Etsy link that applies their code at checkout, e.g.
  * `https://matterforgeco.etsy.com?coupon=AUDREY`, or null without a shop or
@@ -44,16 +53,25 @@ export const siteReferralLink = (
 };
 
 /**
- * The link a partner shares: the Etsy coupon link when the program names an
- * Etsy shop, else the link site's referral link
+ * The link a partner shares, as their code's channel reads the program (see
+ * mantle-app `features/partners/codeChannel`): the Etsy coupon link when it
+ * names an Etsy shop, else the Halo storefront link when it names a Halo
+ * store, else the link site's referral link, else the storefront link. Null
+ * when none can be made
  */
 export const partnerLink = (
-  program: { etsyShop?: string | null; linkSite?: string | null },
+  program: ProgramChannels & { haloStoreUrl?: string | null },
   code: string | null | undefined,
-): string | null =>
-  program.etsyShop?.trim()
-    ? etsyCouponLink(program.etsyShop, code)
-    : siteReferralLink(program.linkSite, code);
+): string | null => {
+  if (program.etsyShop?.trim()) return etsyCouponLink(program.etsyShop, code);
+  if (program.haloStoreId?.trim())
+    return haloStoreLink(program.haloStoreUrl, code);
+
+  return (
+    siteReferralLink(program.linkSite, code) ??
+    haloStoreLink(program.haloStoreUrl, code)
+  );
+};
 
 /**
  * What a referral link's `ref` carries, as the link site, the identity
@@ -61,13 +79,6 @@ export const partnerLink = (
  * letters, digits and dashes. A longer or shorter one is dropped on the way
  */
 const REF = /^[a-z0-9-]{2,40}$/;
-
-/** Where a program's partner codes can live: its Etsy shop, Halo store and link site */
-export interface ProgramChannels {
-  etsyShop?: string | null;
-  haloStoreId?: string | null;
-  linkSite?: string | null;
-}
 
 /**
  * Whether a program's partner link carries the code as `ref`: a link site and

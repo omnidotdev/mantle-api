@@ -26,7 +26,6 @@ import {
   missingWelcomeBlanks,
   welcomeEmail,
 } from "./emails";
-import { haloStoreLink } from "./haloLink";
 import { partnerLink } from "./links";
 import { fromOf, workspaceSender } from "./notify";
 import { sendPartnerOnboarding } from "./onboarding";
@@ -202,21 +201,22 @@ export const dispatchPartner = async (
     "[NAME]": firstName,
     "[FULL NAME]": fullName,
     "[CODE]": code.code,
-    "[LINK]":
-      partnerLink(
-        {
-          etsyShop,
-          linkSite:
-            typeof partner.link_site === "string" ? partner.link_site : null,
-        },
-        code.code,
-      ) ??
-      haloStoreLink(
-        typeof partner.halo_store_url === "string"
-          ? partner.halo_store_url
-          : null,
-        code.code,
-      ),
+    "[LINK]": partnerLink(
+      {
+        etsyShop,
+        haloStoreId:
+          typeof partner.halo_store_id === "string"
+            ? partner.halo_store_id
+            : null,
+        haloStoreUrl:
+          typeof partner.halo_store_url === "string"
+            ? partner.halo_store_url
+            : null,
+        linkSite:
+          typeof partner.link_site === "string" ? partner.link_site : null,
+      },
+      code.code,
+    ),
     "[DISCOUNT]":
       partner.buyer_discount_percent == null
         ? null

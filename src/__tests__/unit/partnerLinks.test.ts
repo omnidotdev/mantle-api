@@ -38,6 +38,26 @@ describe("partner links", () => {
     );
   });
 
+  test("a Halo store's program links to its storefront, even with a link site", () => {
+    const halo = {
+      haloStoreId: "store-1",
+      haloStoreUrl: "https://aerialbiotechnics.com",
+      linkSite: "https://omni.dev",
+    };
+    expect(partnerLink(halo, "MIA")).toBe(
+      "https://aerialbiotechnics.com/?code=mia",
+    );
+    expect(partnerLink({ ...halo, haloStoreUrl: null }, "MIA")).toBeNull();
+    expect(partnerLink({ ...halo, etsyShop: "shop" }, "MIA")).toBe(
+      "https://shop.etsy.com?coupon=MIA",
+    );
+
+    // A storefront without a store yet is the fallback when no link site is set
+    expect(
+      partnerLink({ haloStoreUrl: "https://aerialbiotechnics.com" }, "MIA"),
+    ).toBe("https://aerialbiotechnics.com/?code=mia");
+  });
+
   test("the site's host reads without the scheme", () => {
     expect(linkSiteHost("https://omni.dev")).toBe("omni.dev");
     expect(linkSiteHost("not a url")).toBeNull();

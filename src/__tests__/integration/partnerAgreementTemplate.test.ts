@@ -306,6 +306,26 @@ describe("the partner agreement template", () => {
       .toBeUndefined();
   });
 
+  test("naming a Halo store beside a link site changes the agreement's link, so it needs a new version", async () => {
+    await ctx.pool.query(
+      "update partner_program set etsy_shop = null, link_site = 'https://omni.dev', halo_store_url = 'https://aerialbiotechnics.com' where id = $1",
+      [programId],
+    );
+    mockSignet();
+    expect((await asOwner().execute(SEND, { input: { partnerId } })).errors)
+      .toBeUndefined();
+
+    const refused = errorOf(
+      await asOwner().execute(UPDATE_PROGRAM, {
+        input: {
+          rowId: programId,
+          patch: { haloStoreId: "7b1e3c1a-4d6f-4a8e-9b2c-1f0a2b3c4d5e" },
+        },
+      }),
+    );
+    expect(refused.code).toBe("TERMS_VERSION_REQUIRED");
+  });
+
   /** The program's terms version and its date */
   const version = async () =>
     (
