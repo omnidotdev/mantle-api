@@ -326,8 +326,11 @@ export interface StatementFacts {
     orderNumber: string;
     channel?: SaleChannel;
     commissionCents: number;
-    /** Reversed for a chargeback, which comes back if decided in their favor */
-    chargeback?: boolean;
+    /**
+     * Why it was taken back: a refund, a chargeback, or anything else (held
+     * for review, or reversed by hand); a refund when omitted
+     */
+    reason?: "refund" | "chargeback" | "other";
   }[];
 }
 
@@ -363,8 +366,11 @@ export const payoutStatement = (facts: StatementFacts): Email => {
 
   const takenOff = (c: StatementFacts["clawbacks"][number]) =>
     `${formatDay(c.occurredOn)}, ${saleNoun(c.channel)} ${c.orderNumber}: -${money(c.commissionCents)}`;
-  const refunds = facts.clawbacks.filter((c) => !c.chargeback);
-  const chargebacks = facts.clawbacks.filter((c) => c.chargeback);
+  const takenBack = (reason: "refund" | "chargeback" | "other") =>
+    facts.clawbacks.filter((c) => (c.reason ?? "refund") === reason);
+  const refunds = takenBack("refund");
+  const chargebacks = takenBack("chargeback");
+  const others = takenBack("other");
 
   if (refunds.length)
     sections.push({
@@ -378,6 +384,13 @@ export const payoutStatement = (facts: StatementFacts): Email => {
       title: "Charged back after an earlier payment",
       lines: chargebacks.map(takenOff),
       note: `These ${salesNoun(chargebacks)} were charged back after their commission was paid, so it is taken off this payment. If a chargeback is won, its commission is paid again on a later payment.`,
+    });
+
+  if (others.length)
+    sections.push({
+      title: "Taken back after an earlier payment",
+      lines: others.map(takenOff),
+      note: `The commission on these ${salesNoun(others)} was taken back after it was paid, for example while one is reviewed, so it is taken off this payment. If one counts again, its commission is paid again on a later payment.`,
     });
 
   const how = [

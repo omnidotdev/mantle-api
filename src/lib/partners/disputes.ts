@@ -16,19 +16,16 @@
  * and applied when the sale is (./pendingApply)
  */
 
-import { and, desc, eq, ne, sql } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 
-import { commissionTable, conversionTable } from "lib/db/schema";
-import { commissionCents } from "./engine";
+import { conversionTable } from "lib/db/schema";
 import { loadPendingAdjustment, savePendingAdjustment } from "./pendingStore";
 import { minorToCents } from "./recurring";
 import {
-  commissionEvent,
-  fromCents,
   loadProgramContext,
   now,
-  reopenCommission,
   reratePartner,
+  restoreCommission,
   reverseCommission,
   toCents,
   withPartnersLock,
@@ -107,70 +104,6 @@ const disputeSupersedes = (
   );
 
 /**
- * Give a sale held for a chargeback its commission back once every dispute
- * on it closed in the partner's favor. One reversed before it was paid is
- * reopened (pending, ./store reopenCommission). One reversed after it was
- * paid already came off the partner's balance, so it was or will be taken
- * off a payment once: the sale earns a fresh approved commission at the
- * same rate, which the next payment covers like any other, so nothing is
- * netted twice and nothing is paid twice
- */
-const releaseCommission = async (
-  tx: LedgerTx,
-  conversion: SelectConversion,
-): Promise<CommissionEvent[]> => {
-  const [live] = await tx
-    .select({ id: commissionTable.id })
-    .from(commissionTable)
-    .where(
-      and(
-        eq(commissionTable.conversionId, conversion.id),
-        ne(commissionTable.status, "reversed"),
-      ),
-    );
-  if (live) return [];
-
-  const [latest] = await tx
-    .select()
-    .from(commissionTable)
-    .where(
-      and(
-        eq(commissionTable.conversionId, conversion.id),
-        eq(commissionTable.status, "reversed"),
-      ),
-    )
-    .orderBy(
-      sql`${commissionTable.reversedAt} desc nulls last`,
-      desc(commissionTable.createdAt),
-    )
-    .limit(1);
-
-  if (!latest?.paidAt || latest.reversalReason !== "chargeback")
-    return reopenCommission(tx, conversion.id);
-
-  const approvedAt = now();
-  const [issued] = await tx
-    .insert(commissionTable)
-    .values({
-      organizationId: latest.organizationId,
-      conversionId: conversion.id,
-      partnerId: latest.partnerId,
-      amount: fromCents(
-        commissionCents(toCents(conversion.baseAmount), Number(latest.rate)),
-      ),
-      rate: latest.rate,
-      currency: latest.currency,
-      status: "approved",
-      holdUntil: latest.holdUntil,
-      approvedAt,
-      updatedAt: approvedAt,
-    })
-    .returning();
-
-  return issued ? [commissionEvent("mantle.commission.approved", issued)] : [];
-};
-
-/**
  * Apply a chargeback report to a recorded sale (see recordChannelDispute for
  * the rules)
  */
@@ -227,7 +160,11 @@ export const applyDispute = async (
   // A paid one too: reversed once, when the hold starts, whatever follows
   const changed =
     target.state === "counted"
-      ? await releaseCommission(tx, conversion)
+      ? await restoreCommission(
+          tx,
+          conversion.id,
+          toCents(conversion.baseAmount),
+        )
       : await reverseCommission(tx, conversion.id, "chargeback", [
           "pending",
           "approved",

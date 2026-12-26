@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 
 import { setModule } from "lib/modules";
 import { importEtsyOrders, resolveConversion } from "lib/partners/ledger";
+import { payoutStatementLines } from "lib/partners/notify";
 import {
   approveCommissions,
   partnerStatements,
@@ -233,6 +234,47 @@ describe("partner ledger edge cases", () => {
     ]);
   });
 
+  test("a paid sale an import sends to review is taken off the next payment once, and paid again when counted", async () => {
+    const { programId, partnerId } = await seed();
+    await run(programId, [{ date: "11/02/26", id: "a", value: 100 }]);
+    await approve(programId);
+    await pay(partnerId);
+
+    // A higher total on a paid order waits for the owner
+    const reimport = await run(programId, [
+      { date: "11/02/26", id: "a", value: 120 },
+    ]);
+    expect(reimport.result.review.map((r) => r.reason)).toEqual(["adjusted"]);
+    expect(await commissions()).toEqual([
+      expect.objectContaining({ status: "reversed", amount: "10.00", reversal_reason: "adjusted" }),
+    ]);
+    expect(await statement(programId)).toMatchObject({ earned: "0.00", owed: "-10.00" });
+
+    // Importing it again changes nothing
+    expect(
+      (await run(programId, [{ date: "11/02/26", id: "a", value: 120 }])).events,
+    ).toEqual([]);
+
+    const { id } = (await conversion("a")) as { id: string };
+    await resolveConversion(ctx.db, ORG, {
+      conversionId: id,
+      decision: "COUNT",
+      decidedBy: owner.id,
+    });
+    expect(await statement(programId)).toMatchObject({ earned: "12.00", owed: "2.00" });
+
+    // The next payment covers it again and takes the earlier payment off, once
+    const { payoutId } = await pay(partnerId, "2.00");
+    const lines = await payoutStatementLines(ctx.db, payoutId);
+    expect(lines.orders.map((o) => [o.orderNumber, o.commissionCents])).toEqual([
+      ["a", 1200],
+    ]);
+    expect(
+      lines.clawbacks.map((c) => [c.orderNumber, c.commissionCents, c.reason]),
+    ).toEqual([["a", 1000, "other"]]);
+    expect(await statement(programId)).toMatchObject({ owed: "0.00" });
+  });
+
   test("a partial refund of a paid sale takes just the difference out of the next payout", async () => {
     const { programId, partnerId } = await seed();
     await run(programId, [{ date: "11/02/26", id: "a", value: 100 }]);
@@ -264,7 +306,7 @@ describe("partner ledger edge cases", () => {
     ).toEqual(["6.00", "10.00"]);
   });
 
-  test("a paid sale excluded and then counted again earns a fresh pending commission", async () => {
+  test("a paid sale excluded and then counted again earns again, approved at the rate it was paid at", async () => {
     const { programId, partnerId } = await seed();
     await run(programId, [{ date: "11/02/26", id: "a", value: 100 }]);
     await approve(programId);
@@ -282,10 +324,10 @@ describe("partner ledger edge cases", () => {
       decidedBy: owner.id,
     });
 
-    expect(counted.map((e) => e.type)).toEqual(["mantle.commission.created"]);
+    expect(counted.map((e) => e.type)).toEqual(["mantle.commission.approved"]);
     expect(await commissions()).toEqual([
       expect.objectContaining({ status: "reversed", amount: "10.00" }),
-      expect.objectContaining({ status: "pending", amount: "10.00" }),
+      expect.objectContaining({ status: "approved", amount: "10.00" }),
     ]);
   });
 
