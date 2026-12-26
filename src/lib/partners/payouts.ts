@@ -293,8 +293,8 @@ export interface PartnerStatement {
    */
   owed: string;
   /**
-   * Paid commissions reversed later (refunds, fraud), already taken out of
-   * earned: each nets against the partner's next payout
+   * Paid commissions reversed later (refunds, chargebacks, fraud), already
+   * taken out of earned: each nets against the partner's next payout once
    */
   clawedBack: string;
   /** A removed partner's negative balance, written off rather than asked back */
@@ -516,10 +516,10 @@ interface RecordPayoutInput {
  * owed. Without an amount it pays the whole amount owed, which must reach the
  * program's minimum (a smaller balance carries over) unless it is an ended
  * partner's final payment; an amount entered by
- * hand may be smaller, never more than owed. Approved commissions are then
- * marked paid, oldest first, while they fit in this payout plus any earlier
- * payment not yet matched to a commission (e.g. one whose commission was
- * reversed after it was paid)
+ * hand may be smaller, never more than owed. Approved commissions on counted
+ * sales are then marked paid, oldest first, while they fit in this payout
+ * plus any earlier payment not yet matched to a commission (one whose
+ * commission was reversed after it was paid, by a refund or a chargeback)
  */
 export const recordPayout = async (
   db: ChannelDb,
@@ -625,6 +625,10 @@ export const recordPayout = async (
         note: trimmed(input.note),
         recordedBy: input.recordedBy,
         origin: "mantle",
+        // Once the lock is held, not when the transaction began: a reversal
+        // committed while this waited is in what it pays, so its statement
+        // (./notify) lists it here and never again on the next one
+        createdAt: now(),
         disclosureChecked: true,
       })
       .returning({ id: payoutTable.id });
@@ -641,6 +645,8 @@ export const recordPayout = async (
         and(
           eq(commissionTable.partnerId, partner.id),
           eq(commissionTable.status, "approved"),
+          // What the statement counts as earned, so the two agree
+          eq(conversionTable.state, "counted"),
         ),
       )
       .orderBy(

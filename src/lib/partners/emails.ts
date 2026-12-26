@@ -317,12 +317,17 @@ export interface StatementFacts {
     rate: number;
     commissionCents: number;
   }[];
-  /** Commissions paid earlier and reversed since (refunds), taken off this payment */
+  /**
+   * Commissions paid earlier and reversed since (refunds, chargebacks), taken
+   * off this payment
+   */
   clawbacks: {
     occurredOn: string;
     orderNumber: string;
     channel?: SaleChannel;
     commissionCents: number;
+    /** Reversed for a chargeback, which comes back if decided in their favor */
+    chargeback?: boolean;
   }[];
 }
 
@@ -356,14 +361,23 @@ export const payoutStatement = (facts: StatementFacts): Email => {
       ),
     });
 
-  if (facts.clawbacks.length)
+  const takenOff = (c: StatementFacts["clawbacks"][number]) =>
+    `${formatDay(c.occurredOn)}, ${saleNoun(c.channel)} ${c.orderNumber}: -${money(c.commissionCents)}`;
+  const refunds = facts.clawbacks.filter((c) => !c.chargeback);
+  const chargebacks = facts.clawbacks.filter((c) => c.chargeback);
+
+  if (refunds.length)
     sections.push({
       title: "Refunded after an earlier payment",
-      lines: facts.clawbacks.map(
-        (c) =>
-          `${formatDay(c.occurredOn)}, ${saleNoun(c.channel)} ${c.orderNumber}: -${money(c.commissionCents)}`,
-      ),
-      note: `These ${salesNoun(facts.clawbacks)} were refunded after their commission was paid, so it is taken off this payment.`,
+      lines: refunds.map(takenOff),
+      note: `These ${salesNoun(refunds)} were refunded after their commission was paid, so it is taken off this payment.`,
+    });
+
+  if (chargebacks.length)
+    sections.push({
+      title: "Charged back after an earlier payment",
+      lines: chargebacks.map(takenOff),
+      note: `These ${salesNoun(chargebacks)} were charged back after their commission was paid, so it is taken off this payment. If a chargeback is won, its commission is paid again on a later payment.`,
     });
 
   const how = [

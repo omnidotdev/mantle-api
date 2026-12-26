@@ -22,7 +22,7 @@ import { form1099ThresholdCents } from "./taxForms";
 
 import type { dbPool } from "lib/db/db";
 import type { HeraldEmail } from "lib/herald/client";
-import type { DigestFacts, SaleChannel } from "./emails";
+import type { DigestFacts, SaleChannel, StatementFacts } from "./emails";
 
 /** The database, with its pool for plain queries */
 type Db = typeof dbPool;
@@ -338,6 +338,64 @@ export const sendOwnerDigests = async (
   return sent;
 };
 
+/**
+ * The lines of a payment's statement: the commissions it paid, and the paid
+ * commissions reversed (refunds, chargebacks) after the partner's previous
+ * payment and by the time this one was recorded, which its amount nets. Each reversal falls
+ * between exactly one pair of payments, so it is taken off one statement
+ * only, and covered less taken off is what the payment sent
+ */
+export const payoutStatementLines = async (
+  db: Db,
+  payoutId: string,
+): Promise<Pick<StatementFacts, "orders" | "clawbacks">> => {
+  const orders = await rowsOf(
+    db,
+    sql`SELECT v.occurred_on::text AS occurred_on, v.external_order_id, v.channel, v.base_amount, c.rate, c.amount
+          FROM commission c JOIN conversion v ON v.id = c.conversion_id
+         WHERE c.payout_id = ${payoutId} AND c.status = 'paid'
+         ORDER BY v.occurred_on, v.external_order_id`,
+  );
+  const clawbacks = await rowsOf(
+    db,
+    sql`WITH this AS (SELECT id, partner_id, created_at FROM payout WHERE id = ${payoutId})
+        SELECT v.occurred_on::text AS occurred_on, v.external_order_id, v.channel, c.amount, c.reversal_reason
+          FROM this, commission c
+          JOIN conversion v ON v.id = c.conversion_id
+          JOIN payout earlier ON earlier.id = c.payout_id
+         WHERE c.partner_id = this.partner_id
+           AND c.status = 'reversed'
+           AND earlier.voided_at IS NULL
+           AND earlier.id <> this.id
+           AND c.reversed_at <= this.created_at
+           AND c.reversed_at > coalesce(
+             (SELECT max(p.created_at) FROM payout p
+               WHERE p.partner_id = this.partner_id
+                 AND p.voided_at IS NULL AND p.id <> this.id
+                 AND p.created_at < this.created_at),
+             '-infinity')
+         ORDER BY v.occurred_on, v.external_order_id`,
+  );
+
+  return {
+    orders: orders.map((o) => ({
+      occurredOn: String(o.occurred_on),
+      orderNumber: String(o.external_order_id),
+      channel: o.channel as SaleChannel,
+      saleCents: toCents(String(o.base_amount)),
+      rate: Number(o.rate),
+      commissionCents: toCents(String(o.amount)),
+    })),
+    clawbacks: clawbacks.map((c) => ({
+      occurredOn: String(c.occurred_on),
+      orderNumber: String(c.external_order_id),
+      channel: c.channel as SaleChannel,
+      commissionCents: toCents(String(c.amount)),
+      chargeback: c.reversal_reason === "chargeback",
+    })),
+  };
+};
+
 /** Whether a payment's statement was sent, or why not */
 type StatementOutcome =
   | "sent"
@@ -349,7 +407,8 @@ type StatementOutcome =
 
 /**
  * Email a partner the statement of a payment: the orders (or subscription
- * invoices) it covers and any refunds taken off it. Only when they signed
+ * invoices) it covers and any refunds or chargebacks taken off it
+ * (payoutStatementLines). Only when they signed
  * the partner agreement and their contact has an email. Once sent, the
  * payment records when, so one not sent shows in the owner's digest and can
  * be sent again. Never throws; returns whether it was sent, or why not
@@ -364,7 +423,7 @@ export const sendPayoutStatement = async (
     const [payout] = await rowsOf(
       db,
       sql`SELECT po.id, po.partner_id, po.amount, po.currency, po.paid_on::text AS paid_on,
-                 po.method, po.reference, po.created_at, p.agreement_signed_on,
+                 po.method, po.reference, p.agreement_signed_on,
                  prog.partner_sender_email,
                  coalesce(nullif(trim(concat_ws(' ', pe.first_name, pe.last_name)), ''), co.name, '') AS name,
                  coalesce(pe.emails[1], co.email) AS email
@@ -388,32 +447,7 @@ export const sendPayoutStatement = async (
     );
     if (!sender) return "no_sender";
 
-    const orders = await rowsOf(
-      db,
-      sql`SELECT v.occurred_on::text AS occurred_on, v.external_order_id, v.channel, v.base_amount, c.rate, c.amount
-            FROM commission c JOIN conversion v ON v.id = c.conversion_id
-           WHERE c.payout_id = ${payoutId} AND c.status = 'paid'
-           ORDER BY v.occurred_on, v.external_order_id`,
-    );
-    // Paid commissions reversed since the partner's previous payment
-    const clawbacks = await rowsOf(
-      db,
-      sql`SELECT v.occurred_on::text AS occurred_on, v.external_order_id, v.channel, c.amount
-            FROM commission c
-            JOIN conversion v ON v.id = c.conversion_id
-            JOIN payout earlier ON earlier.id = c.payout_id
-           WHERE c.partner_id = ${String(payout.partner_id)}
-             AND c.status = 'reversed'
-             AND earlier.voided_at IS NULL
-             AND earlier.id <> ${payoutId}
-             AND c.reversed_at > coalesce(
-               (SELECT max(created_at) FROM payout
-                 WHERE partner_id = ${String(payout.partner_id)}
-                   AND voided_at IS NULL AND id <> ${payoutId}
-                   AND created_at < ${payout.created_at}),
-               '-infinity')
-           ORDER BY v.occurred_on, v.external_order_id`,
-    );
+    const { orders, clawbacks } = await payoutStatementLines(db, payoutId);
 
     const email = payoutStatement({
       partnerName: String(payout.name),
@@ -423,20 +457,8 @@ export const sendPayoutStatement = async (
       amountCents: toCents(String(payout.amount)),
       method: (payout.method as string | null) ?? null,
       reference: (payout.reference as string | null) ?? null,
-      orders: orders.map((o) => ({
-        occurredOn: String(o.occurred_on),
-        orderNumber: String(o.external_order_id),
-        channel: o.channel as SaleChannel,
-        saleCents: toCents(String(o.base_amount)),
-        rate: Number(o.rate),
-        commissionCents: toCents(String(o.amount)),
-      })),
-      clawbacks: clawbacks.map((c) => ({
-        occurredOn: String(c.occurred_on),
-        orderNumber: String(c.external_order_id),
-        channel: c.channel as SaleChannel,
-        commissionCents: toCents(String(c.amount)),
-      })),
+      orders,
+      clawbacks,
     });
 
     await send(sender.apiKey, {
