@@ -34,6 +34,8 @@ import {
 } from "./store";
 
 import type { ChannelDb } from "lib/channels/store";
+import type { PayoutStatementLines } from "lib/db/schema";
+import type { SaleChannel } from "./emails";
 import type { CheckOrders, OrderState } from "./orderChecks";
 import type { CommissionEvent, LedgerTx, ProgramContext } from "./store";
 
@@ -501,6 +503,72 @@ export const recordOrganization = async (
   return row?.organizationId ?? null;
 };
 
+/**
+ * The lines of a payment's statement from its commissions as they stand: the
+ * commissions it paid, and the paid commissions reversed (refunds,
+ * chargebacks) after the partner's previous payment and by the time this one
+ * was recorded, which its amount nets. Each reversal falls between exactly
+ * one pair of payments, so it is taken off one statement only, and covered
+ * less taken off is what the payment sent. Kept on the payout when it is
+ * recorded; built again only for a payment recorded before that
+ */
+export const statementLinesOf = async (
+  db: Pick<ChannelDb, "execute">,
+  payoutId: string,
+): Promise<PayoutStatementLines> => {
+  const rowsOf = async (query: ReturnType<typeof sql>) =>
+    (await db.execute(query)).rows as Record<string, unknown>[];
+
+  const orders = await rowsOf(
+    sql`SELECT c.id, v.occurred_on::text AS occurred_on, v.external_order_id, v.channel, v.base_amount, c.rate, c.amount
+          FROM commission c JOIN conversion v ON v.id = c.conversion_id
+         WHERE c.payout_id = ${payoutId} AND c.status = 'paid'
+         ORDER BY v.occurred_on, v.external_order_id`,
+  );
+  const clawbacks = await rowsOf(
+    sql`WITH this AS (SELECT id, partner_id, created_at FROM payout WHERE id = ${payoutId})
+        SELECT c.id, v.occurred_on::text AS occurred_on, v.external_order_id, v.channel, c.amount, c.reversal_reason
+          FROM this, commission c
+          JOIN conversion v ON v.id = c.conversion_id
+          JOIN payout earlier ON earlier.id = c.payout_id
+         WHERE c.partner_id = this.partner_id
+           AND c.status = 'reversed'
+           AND earlier.voided_at IS NULL
+           AND earlier.id <> this.id
+           AND c.reversed_at <= this.created_at
+           AND c.reversed_at > coalesce(
+             (SELECT max(p.created_at) FROM payout p
+               WHERE p.partner_id = this.partner_id
+                 AND p.voided_at IS NULL AND p.id <> this.id
+                 AND p.created_at < this.created_at),
+             '-infinity')
+         ORDER BY v.occurred_on, v.external_order_id`,
+  );
+
+  return {
+    orders: orders.map((o) => ({
+      commissionId: String(o.id),
+      occurredOn: String(o.occurred_on),
+      orderNumber: String(o.external_order_id),
+      channel: o.channel as SaleChannel,
+      saleCents: toCents(String(o.base_amount)),
+      rate: Number(o.rate),
+      commissionCents: toCents(String(o.amount)),
+    })),
+    clawbacks: clawbacks.map((c) => ({
+      commissionId: String(c.id),
+      occurredOn: String(c.occurred_on),
+      orderNumber: String(c.external_order_id),
+      channel: c.channel as SaleChannel,
+      commissionCents: toCents(String(c.amount)),
+      reason:
+        c.reversal_reason === "chargeback" || c.reversal_reason === "refund"
+          ? c.reversal_reason
+          : "other",
+    })),
+  };
+};
+
 interface RecordPayoutInput {
   partnerId: string;
   /** YYYY-MM-DD; the workspace's today (in its time zone) when omitted */
@@ -523,11 +591,15 @@ interface RecordPayoutInput {
  * disclosure is checked, and when nothing is
  * owed. Without an amount it pays the whole amount owed, which must reach the
  * program's minimum (a smaller balance carries over) unless it is an ended
- * partner's final payment; an amount entered by
- * hand may be smaller, never more than owed. Approved commissions on counted
- * sales are then marked paid, oldest first, while they fit in this payout
- * plus any earlier payment not yet matched to a commission (one whose
- * commission was reversed after it was paid, by a refund or a chargeback)
+ * partner's final payment; an amount entered by hand may be smaller (below
+ * the minimum too), never more than owed, and must pay whole commissions:
+ * approved commissions on counted sales are marked paid, oldest first, while
+ * they fit in this payout plus any earlier payment not yet matched to a
+ * commission (one whose commission was reversed after it was paid, by a
+ * refund or a chargeback), so an amount that would leave part of one unpaid
+ * is refused with the whole amounts around it. The statement's lines are
+ * kept on the payout as they stand now (statementLinesOf), so the partner's
+ * statement never changes after it is recorded
  */
 export const recordPayout = async (
   db: ChannelDb,
@@ -603,8 +675,6 @@ export const recordPayout = async (
         "INVALID_AMOUNT",
       );
 
-    const amountCents = entered ?? owedCents;
-
     // Earlier payments not matched to a paid commission count toward this one
     const [matched] = await tx
       .select({
@@ -613,34 +683,10 @@ export const recordPayout = async (
       })
       .from(partnerTable)
       .where(eq(partnerTable.id, partner.id));
-    let funds =
-      amountCents +
-      Math.max(
-        0,
-        toCents(matched?.paid ?? 0) - toCents(matched?.allocated ?? 0),
-      );
-
-    const [payout] = await tx
-      .insert(payoutTable)
-      .values({
-        organizationId,
-        partnerId: partner.id,
-        amount: fromCents(amountCents),
-        currency,
-        paidOn,
-        method: trimmed(input.method) ?? partner.payoutMethod,
-        reference: trimmed(input.reference),
-        note: trimmed(input.note),
-        recordedBy: input.recordedBy,
-        origin: "mantle",
-        // Once the lock is held, not when the transaction began: a reversal
-        // committed while this waited is in what it pays, so its statement
-        // (./notify) lists it here and never again on the next one
-        createdAt: now(),
-        disclosureChecked: true,
-      })
-      .returning({ id: payoutTable.id });
-    if (!payout) throw new Error("payout insert returned no row");
+    const creditCents = Math.max(
+      0,
+      toCents(matched?.paid ?? 0) - toCents(matched?.allocated ?? 0),
+    );
 
     const approved = await tx
       .select({ id: commissionTable.id, amount: commissionTable.amount })
@@ -661,6 +707,58 @@ export const recordPayout = async (
         asc(conversionTable.occurredOn),
         asc(conversionTable.externalOrderId),
       );
+
+    // An amount typed in must pay whole commissions, oldest first, or its
+    // statement would list less than it says was sent
+    if (entered !== null && entered !== owedCents) {
+      const whole: number[] = [];
+      let coveredCents = 0;
+      for (const commission of approved) {
+        coveredCents += toCents(commission.amount);
+        if (coveredCents - creditCents > 0)
+          whole.push(coveredCents - creditCents);
+      }
+      whole.push(owedCents);
+
+      if (!whole.includes(entered)) {
+        const below = whole.filter((cents) => cents < entered);
+        const above = whole.filter((cents) => cents > entered);
+        const choices = [
+          below.length ? Math.max(...below) : null,
+          above.length ? Math.min(...above) : null,
+        ].filter((cents): cents is number => cents !== null);
+
+        throw new PartnerLedgerError(
+          `Pay ${choices.map((cents) => money(cents, currency)).join(" or ")} so every commission is paid whole`,
+          "SPLITS_COMMISSION",
+        );
+      }
+    }
+
+    const amountCents = entered ?? owedCents;
+    let funds = amountCents + creditCents;
+
+    const [payout] = await tx
+      .insert(payoutTable)
+      .values({
+        organizationId,
+        partnerId: partner.id,
+        amount: fromCents(amountCents),
+        currency,
+        paidOn,
+        method: trimmed(input.method) ?? partner.payoutMethod,
+        reference: trimmed(input.reference),
+        note: trimmed(input.note),
+        recordedBy: input.recordedBy,
+        origin: "mantle",
+        // Once the lock is held, not when the transaction began: a reversal
+        // committed while this waited is in what it pays, so its statement
+        // (statementLinesOf) lists it here and never again on the next one
+        createdAt: now(),
+        disclosureChecked: true,
+      })
+      .returning({ id: payoutTable.id });
+    if (!payout) throw new Error("payout insert returned no row");
 
     const fits: string[] = [];
     for (const commission of approved) {
@@ -690,6 +788,12 @@ export const recordPayout = async (
       : [];
     const order = new Map(fits.map((id, index) => [id, index]));
     paid.sort((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0));
+
+    // Kept as it stands now, so a later refund never changes what it says
+    await tx
+      .update(payoutTable)
+      .set({ statementLines: await statementLinesOf(tx, payout.id) })
+      .where(eq(payoutTable.id, payout.id));
 
     return {
       payoutId: payout.id,

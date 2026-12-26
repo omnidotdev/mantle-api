@@ -540,20 +540,13 @@ describe("partner payouts", () => {
       await importFiles(programId, [ETSY_CSV]);
       await approve(programId, "2027-01-15");
 
-      // $1.00 covers neither commission, so both stay approved
-      await pay(partnerId, { amount: "1.00" });
-      expect((await paidRows()).map((r) => r.status)).toEqual([
-        "approved",
-        "approved",
-      ]);
-      expect(await owed(programId)).toBe("6.20");
-
       await expect(pay(partnerId)).rejects.toThrow(
-        "Owed $6.20 is below the $25.00 minimum; it carries over",
+        "Owed $7.20 is below the $25.00 minimum; it carries over",
       );
+      expect((await ctx.pool.query("select 1 from payout")).rowCount).toBe(0);
 
-      // Entered by hand, the rest is paid, and the earlier $1.00 counts toward it
-      await pay(partnerId, { amount: "6.20" });
+      // Entered by hand, it is paid
+      await pay(partnerId, { amount: "7.20" });
       expect((await paidRows()).map((r) => r.status)).toEqual(["paid", "paid"]);
       expect(await owed(programId)).toBe("0.00");
     });
@@ -608,6 +601,41 @@ describe("partner payouts", () => {
       await expect(pay(partnerId, { amount: "3.01" })).rejects.toThrow(
         "more than the $3.00 owed",
       );
+    });
+
+    test("an amount typed in must pay whole commissions", async () => {
+      const { programId, partnerId } = await seedOwed();
+
+      // $20.00 would pay a's $15.00 and part of b's $12.00
+      await expect(pay(partnerId, { amount: "20.00" })).rejects.toMatchObject({
+        code: "SPLITS_COMMISSION",
+        message: "Pay $15.00 or $27.00 so every commission is paid whole",
+      });
+      await expect(pay(partnerId, { amount: "10.00" })).rejects.toMatchObject({
+        code: "SPLITS_COMMISSION",
+        message: "Pay $15.00 so every commission is paid whole",
+      });
+      expect((await ctx.pool.query("select 1 from payout")).rowCount).toBe(0);
+
+      // Whole, it is paid even below the minimum
+      await pay(partnerId, { amount: "15.00" });
+      expect((await paidRows()).map((r) => [r.external_order_id, r.status])).toEqual([
+        ["a", "paid"],
+        ["b", "approved"],
+        ["c", "approved"],
+      ]);
+      expect(await owed(programId)).toBe("15.00");
+
+      await expect(pay(partnerId, { amount: "14.00" })).rejects.toMatchObject({
+        code: "SPLITS_COMMISSION",
+        message: "Pay $12.00 or $15.00 so every commission is paid whole",
+      });
+      await pay(partnerId, { amount: "15.00" });
+      expect((await paidRows()).map((r) => r.status)).toEqual([
+        "paid",
+        "paid",
+        "paid",
+      ]);
     });
 
     test("voiding returns its commissions to approved, once", async () => {
