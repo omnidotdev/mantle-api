@@ -55,7 +55,8 @@ import { jsonPgSmartTags } from "postgraphile/utils";
  * (`referral_code.late_uses`, kept by the import). Conversions, commissions
  * and payouts (the money ledger) are read-only (`-insert -update -delete`): the partner
  * ledger (lib/partners/store) is their only writer, through the Partners
- * mutations. Referrals (customers who signed up through a partner's link) are
+ * mutations, and the statement lines kept on a payout are hidden (`-*`).
+ * Referrals (customers who signed up through a partner's link) are
  * read-only too, written by the referral webhook only, and the hash of the
  * customer's email kept to block self-referral is hidden (`-*`). Refunds and
  * chargebacks kept for a sale not recorded yet (`pending_adjustment`) are
@@ -242,6 +243,8 @@ const HideInternalDataPlugin = jsonPgSmartTags(
         "referral_code.code": { tags: CREATE_ONLY },
         "referral_code.late_uses": { tags: SERVER_ONLY },
         "referral.email_sha256": { tags: HIDDEN },
+        // Read only by the partner's statement email (lib/partners/notify)
+        "payout.statement_lines": { tags: HIDDEN },
         "commission_rule.program_id": { tags: CREATE_ONLY },
         "commission_rule.partner_id": { tags: CREATE_ONLY },
         ...Object.fromEntries(

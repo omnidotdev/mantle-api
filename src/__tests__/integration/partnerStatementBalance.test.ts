@@ -19,10 +19,12 @@ import { setupTestContext } from "test/setup/testContext";
 
 /**
  * Every payment comes with a statement listing what it covers and what it
- * takes off, and those lines add up to the amount sent. Checked on a worked
- * example of a chargeback on a paid commission, then across random
- * sequences of sales, approvals, payments, chargebacks (open, won, lost)
- * and refunds against a model of what the partner has earned
+ * takes off, and those lines add up to the amount sent, then and on every
+ * resend. Checked on worked examples of a chargeback on a paid commission
+ * and a refund after a payment, then across random sequences of sales,
+ * approvals, payments (whole balances and amounts typed in), chargebacks
+ * (open, won, lost) and refunds against a model of what the partner has
+ * earned
  */
 
 const ORG = "org-partner-statement-balance";
@@ -89,12 +91,14 @@ describe("partner statements add up", () => {
           programId,
           asOf: "2027-06-01",
         }),
-      pay: () =>
+      /** The whole balance, or an amount typed in */
+      pay: (amount?: string) =>
         recordPayout(ctx.db, ORG, {
           partnerId,
           paidOn: "2027-06-01",
           disclosureChecked: true,
           recordedBy: null,
+          ...(amount === undefined ? {} : { amount }),
         }),
       dispute: (invoiceId: string, disputeId: string, status: string) =>
         recordChannelDispute(ctx.db, ORG, {
@@ -114,6 +118,20 @@ describe("partner statements add up", () => {
           amountCharged: chargedCents,
           currency: "USD",
           fullyRefunded: true,
+        }),
+      /** Partly refunded when what was charged is known: the base left still earns */
+      knownPartialRefund: (
+        invoiceId: string,
+        refundedCents: number,
+        chargedCents: number,
+      ) =>
+        recordChannelRefund(ctx.db, ORG, {
+          channel: "omni",
+          externalOrderId: invoiceId,
+          amountRefunded: refundedCents,
+          amountCharged: chargedCents,
+          currency: "USD",
+          fullyRefunded: false,
         }),
       /** Partly refunded when what was charged is unknown: held for review */
       partialRefund: (invoiceId: string, refundedCents: number) =>
@@ -248,6 +266,73 @@ describe("partner statements add up", () => {
     });
   });
 
+  describe("a refund after a payment", () => {
+    // A earns $10 (a $50 invoice), B $20 (a $100 invoice), paid together
+    const paidThenRefunded = async () => {
+      const l = ledger(await seedProgram());
+      await l.sale("in_a", 1, 5000);
+      await l.sale("in_b", 2, 10000);
+      await l.approve();
+      const p1 = await l.pay();
+      const sent = await statementOf(p1.payoutId);
+
+      // A refunded whole, B down to $60 of the $100 charged ($12 now)
+      expect((await l.refund("in_a", 5000)).outcome).not.toBe("unchanged");
+      expect((await l.knownPartialRefund("in_b", 4000, 10000)).outcome).toBe(
+        "reduced",
+      );
+      expect(await l.owedCents()).toBe(-1800);
+
+      return { l, p1, sent };
+    };
+
+    test("never changes the statement of that payment when it is sent again", async () => {
+      const { p1, sent } = await paidThenRefunded();
+
+      expect(sent.orders.map((o) => [o.orderNumber, o.commissionCents])).toEqual([
+        ["in_a", 1000],
+        ["in_b", 2000],
+      ]);
+      expect(await statementOf(p1.payoutId)).toEqual(sent);
+    });
+
+    test("is taken off the next payment instead", async () => {
+      const { l, p1, sent } = await paidThenRefunded();
+
+      await l.sale("in_c", 3, 15000);
+      await l.approve();
+      const p2 = await l.pay();
+      expect(await amountCents(p2.payoutId)).toBe(1200);
+      const lines = await statementOf(p2.payoutId);
+      expect(lines.orders.map((o) => [o.orderNumber, o.commissionCents])).toEqual([
+        ["in_c", 3000],
+      ]);
+      expect(
+        lines.clawbacks.map((c) => [c.orderNumber, c.commissionCents, c.reason]),
+      ).toEqual([
+        ["in_a", 1000, "refund"],
+        ["in_b", 800, "refund"],
+      ]);
+      expect(await statementOf(p1.payoutId)).toEqual(sent);
+    });
+
+    test("a payment recorded before statements were kept is built from its commissions", async () => {
+      const l = ledger(await seedProgram());
+      await l.sale("in_a", 1, 5000);
+      await l.approve();
+      const { payoutId } = await l.pay();
+      await ctx.pool.query(
+        "update payout set statement_lines = null where id = $1",
+        [payoutId],
+      );
+
+      const lines = await statementOf(payoutId);
+      expect(lines.orders.map((o) => [o.orderNumber, o.commissionCents])).toEqual([
+        ["in_a", 1000],
+      ]);
+    });
+  });
+
   describe("a paid commission whose sale goes to review", () => {
     test("is taken off the next payment once, and paid again on its new base when counted", async () => {
       const l = ledger(await seedProgram());
@@ -324,6 +409,12 @@ describe("partner statements add up", () => {
       const net = new Map<string, number>();
       let sentCents = 0;
       let payments = 0;
+      // Each payment's statement as first sent, which a resend must match
+      const sent = new Map<string, Awaited<ReturnType<typeof statementOf>>>();
+      const checkSentStatements = async () => {
+        for (const [payoutId, lines] of sent)
+          expect(await statementOf(payoutId)).toEqual(lines);
+      };
 
       const earnedCents = () =>
         sales.filter(earning).reduce((sum, s) => sum + s.commissionCents, 0);
@@ -333,32 +424,67 @@ describe("partner statements add up", () => {
         for (const s of sales) if (counted(s)) s.approved = true;
       };
 
-      const pay = async () => {
+      const dollarsOf = (cents: number) => (cents / 100).toFixed(2);
+
+      /**
+       * Pay the whole balance, or with `typed` an amount typed in: a random
+       * one, and when that would split a commission, the whole amount below
+       * it the refusal names (or the one above when there is none)
+       */
+      const pay = async (typed = false) => {
         const owed = earnedCents() - sentCents;
         if (owed <= 0) {
           await expect(l.pay()).rejects.toMatchObject({ code: "NOTHING_OWED" });
           return;
         }
 
-        const { payoutId } = await l.pay();
-        expect(await amountCents(payoutId)).toBe(owed);
-        sentCents += owed;
+        let amount = owed;
+        let payoutId: string;
+        if (typed) {
+          const tried = 1 + Math.floor(next() * owed);
+          const attempt = await l.pay(dollarsOf(tried)).catch((err) => err);
+          if (attempt instanceof Error) {
+            expect(attempt).toMatchObject({ code: "SPLITS_COMMISSION" });
+            const named = [...attempt.message.matchAll(/\$([\d,]+\.\d{2})/g)].map(
+              (m) => Math.round(Number(m[1]!.replaceAll(",", "")) * 100),
+            );
+            const below = named.filter((cents) => cents < tried);
+            const above = named.filter((cents) => cents > tried);
+            expect(below.length + above.length).toBe(named.length);
+            expect(below.length).toBeLessThanOrEqual(1);
+            expect(above.length).toBe(1);
+            amount = below[0] ?? above[0]!;
+            payoutId = (await l.pay(dollarsOf(amount))).payoutId;
+          } else {
+            amount = tried;
+            payoutId = attempt.payoutId;
+          }
+        } else payoutId = (await l.pay()).payoutId;
+
+        expect(await amountCents(payoutId)).toBe(amount);
+        sentCents += amount;
         payments++;
 
         const lines = await statementOf(payoutId);
+        sent.set(payoutId, lines);
+        const covered = new Set(lines.orders.map((o) => o.orderNumber));
         for (const o of lines.orders)
           net.set(o.orderNumber, (net.get(o.orderNumber) ?? 0) + o.commissionCents);
         for (const c of lines.clawbacks)
           net.set(c.orderNumber, (net.get(c.orderNumber) ?? 0) - c.commissionCents);
-        for (const s of sales) if (earning(s)) s.paid = true;
+        for (const s of sales)
+          if (earning(s) && (amount === owed || covered.has(s.id))) s.paid = true;
 
         // Once paid up, each sale has been paid for exactly once if it still
         // earns, and not at all otherwise: nothing netted twice
-        for (const s of sales)
-          expect([s.id, net.get(s.id) ?? 0]).toEqual([
-            s.id,
-            earning(s) ? s.commissionCents : 0,
-          ]);
+        if (amount === owed)
+          for (const s of sales)
+            expect([s.id, net.get(s.id) ?? 0]).toEqual([
+              s.id,
+              earning(s) ? s.commissionCents : 0,
+            ]);
+
+        await checkSentStatements();
       };
 
       // The running balance: what it has earned less what was sent
@@ -391,8 +517,10 @@ describe("partner statements add up", () => {
           sales.push(sale);
         } else if (roll < 0.35) {
           await approve();
-        } else if (roll < 0.53) {
+        } else if (roll < 0.46) {
           await pay();
+        } else if (roll < 0.53) {
+          await pay(true);
         } else if (roll < 0.65) {
           const s = pick(disputable);
           if (s) {
@@ -464,6 +592,7 @@ describe("partner statements add up", () => {
       await approve();
       await pay();
       await checkBalance();
+      await checkSentStatements();
       expect(payments).toBeGreaterThan(0);
     },
   );

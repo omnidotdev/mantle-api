@@ -1,0 +1,1 @@
+ALTER TABLE "payout" ADD COLUMN "statement_lines" jsonb;
