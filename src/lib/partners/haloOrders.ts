@@ -354,8 +354,9 @@ export interface HaloRefundInput {
 
 /**
  * Undo a refunded Halo order's credit: a full refund excludes it and
- * reverses its commission, a partial one earns on what is left of the
- * order total the buyer paid (see recordChannelRefund)
+ * reverses its commission, a partial one earns on what is left when the
+ * order paid for nothing but the covered items, and otherwise waits for
+ * review (see recordChannelRefund)
  */
 export const recordHaloRefund = (
   db: ChannelDb,

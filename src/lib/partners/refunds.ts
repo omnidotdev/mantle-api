@@ -37,21 +37,22 @@ export type RefundOutcome =
   | "review";
 
 /**
- * The base a partly refunded order earns on, in cents: its credited base in
- * the share of the charge not refunded (the refund taken evenly across the
- * items, shipping and tax it paid for), or null when what was charged is
- * unknown
+ * The base a partly refunded order earns on, in cents, or null when it
+ * cannot be known from the refund alone. Only a charge that paid for nothing
+ * but the credited base (no items the code leaves out, no other invoice
+ * lines, no shipping or tax) splits exactly: whatever was refunded came off
+ * the base. Anything else on the charge may be what was refunded, so the
+ * refund is never spread across it; the sale waits for a human to enter the
+ * base that is left. Also null when what was charged is unknown
  */
 const remainingBaseCents = (
   creditedBaseCents: number,
   chargedCents: number,
   refundedCents: number,
 ): number | null => {
-  if (chargedCents <= 0) return null;
+  if (chargedCents <= 0 || creditedBaseCents !== chargedCents) return null;
 
-  const kept = Math.max(0, chargedCents - refundedCents);
-
-  return Math.round((creditedBaseCents * kept) / chargedCents);
+  return Math.max(0, chargedCents - refundedCents);
 };
 
 /**
@@ -154,7 +155,9 @@ export const applyRefund = async (
     .set({
       state,
       reviewReason: "refunded",
-      facts,
+      // Kept so a later refund is still judged against the base as credited,
+      // not a base a human entered on review
+      facts: { ...facts, creditedBase: creditedBaseCents / 100 },
       decidedBy: null,
       decidedAt: null,
       updatedAt: now(),

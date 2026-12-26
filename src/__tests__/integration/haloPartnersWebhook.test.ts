@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, test } from "bun:test";
 import { createHmac } from "node:crypto";
 
 import { createHaloPartnersWebhook } from "lib/partners/haloPartnersWebhook";
+import { resolveConversion } from "lib/partners/ledger";
 import { approveCommissions } from "lib/partners/payouts";
 import { setupTestContext } from "test/setup/testContext";
 
@@ -62,6 +63,10 @@ const confirmed = (data: Record<string, unknown> = {}) =>
     discountCode: "jane ",
     ...data,
   });
+
+// An order for one covered item and nothing else: $45.00 paid, all of it the base
+const pureOrder = () =>
+  confirmed({ shippingTotal: 0, taxTotal: 0, total: 4500 });
 
 const cancelled = (data: Record<string, unknown> = {}) =>
   event("halo.order.cancelled", {
@@ -507,6 +512,9 @@ describe("POST /webhooks/halo-partners", () => {
     });
 
     test("a partial refund of a paid commission reverses just the difference", async () => {
+      await ctx.pool.query("delete from commission");
+      await ctx.pool.query("delete from conversion");
+      await post(pureOrder());
       const payout = await one(
         "insert into payout (organization_id, partner_id, amount, currency, paid_on) values ($1, $2, 9.00, 'USD', '2027-01-25') returning id",
         [ORG, partnerId],
@@ -516,10 +524,11 @@ describe("POST /webhooks/halo-partners", () => {
         [payout],
       );
 
+      // $10.00 of the $45.00 paid for the covered item alone refunded
       await post(refunded({ refundedAmount: 1000, full: false }));
       expect(await commissions()).toMatchObject([
-        { amount: "7.37", status: "paid" },
-        { amount: "1.63", status: "reversed", reversal_reason: "refund" },
+        { amount: "7.00", status: "paid" },
+        { amount: "2.00", status: "reversed", reversal_reason: "refund" },
       ]);
     });
 
@@ -542,26 +551,120 @@ describe("POST /webhooks/halo-partners", () => {
       ]);
     });
 
-    test("a partial refund earns on what is left of the order, and the full one excludes it", async () => {
-      // $10.00 of the $55.12 paid refunded: the $45.00 base keeps 4512/5512 of itself
+    test("a partial refund of an order for covered items alone earns on what is left, and the full one excludes it", async () => {
+      await ctx.pool.query("delete from commission");
+      await ctx.pool.query("delete from conversion");
+      await post(pureOrder());
+
+      // $10.00 of the $45.00 paid refunded: $35.00 of the base is left
       await post(refunded({ refundedAmount: 1000, full: false }));
       await post(refunded({ refundedAmount: 1000, full: false }));
       expect(await conversions()).toMatchObject([
-        { state: "counted", review_reason: null, base_amount: "36.84" },
+        { state: "counted", review_reason: null, base_amount: "35.00" },
       ]);
       expect(await commissions()).toEqual([
         {
-          amount: "7.37",
+          amount: "7.00",
           status: "pending",
           hold_until: "2027-01-20",
           reversal_reason: null,
         },
       ]);
 
-      await post(refunded({ refundedAmount: 5512, full: true }));
+      await post(refunded({ refundedAmount: 4500, full: true }));
       expect(await conversions()).toMatchObject([
         { state: "excluded", review_reason: "refunded" },
       ]);
+    });
+
+    test("a partial refund of an order with shipping and tax waits for review", async () => {
+      // $10.00 of the $55.12 paid refunded: it may have been shipping or tax
+      await post(refunded({ refundedAmount: 1000, full: false }));
+      expect(await conversions()).toMatchObject([
+        { state: "review", review_reason: "refunded", base_amount: "45.00" },
+      ]);
+      expect(await commissions()).toMatchObject([
+        { amount: "9.00", status: "reversed", reversal_reason: "refund" },
+      ]);
+    });
+
+    describe("on an order with items the code does not cover", () => {
+      // $40.00 covered, $60.00 not, $100.00 paid, nothing else on it
+      const mixedOrder = () =>
+        confirmed({
+          subtotal: 10000,
+          discountTotal: 0,
+          shippingTotal: 0,
+          taxTotal: 0,
+          total: 10000,
+          lines: [
+            {
+              productId: "a3c0e3f1-0000-4000-8000-0000000000c1",
+              quantity: 1,
+              total: 4000,
+              discountApplied: true,
+              discountAmount: 0,
+            },
+            {
+              productId: "a3c0e3f1-0000-4000-8000-0000000000c2",
+              quantity: 1,
+              total: 6000,
+              discountApplied: false,
+              discountAmount: 0,
+            },
+          ],
+        });
+
+      beforeEach(async () => {
+        await ctx.pool.query("delete from commission");
+        await ctx.pool.query("delete from conversion");
+        await post(mixedOrder());
+      });
+
+      for (const [item, refundedAmount] of [
+        ["uncovered", 6000],
+        ["covered", 4000],
+      ] as const)
+        test(`refunding the ${item} item holds the sale for review instead of spreading the refund`, async () => {
+          await post(refunded({ refundedAmount, full: false }));
+          expect(await conversions()).toMatchObject([
+            {
+              state: "review",
+              review_reason: "refunded",
+              base_amount: "40.00",
+            },
+          ]);
+          expect(await commissions()).toMatchObject([
+            { amount: "8.00", status: "reversed", reversal_reason: "refund" },
+          ]);
+        });
+
+      test("the owner counts it on the covered total left after the refund", async () => {
+        await post(refunded({ refundedAmount: 6000, full: false }));
+        const [{ id }] = (
+          await ctx.pool.query<{ id: string }>("select id from conversion")
+        ).rows as [{ id: string }];
+
+        await resolveConversion(ctx.db, ORG, {
+          conversionId: id,
+          decision: "COUNT",
+          baseAmount: "40.00",
+          decidedBy: "user-owner",
+        });
+        expect(await conversions()).toMatchObject([
+          { state: "counted", base_amount: "40.00" },
+        ]);
+        expect(await commissions()).toMatchObject([
+          { amount: "8.00", status: "pending", reversal_reason: null },
+        ]);
+      });
+
+      test("a full refund still excludes it", async () => {
+        await post(refunded({ refundedAmount: 10000, full: true }));
+        expect(await conversions()).toMatchObject([
+          { state: "excluded", review_reason: "refunded" },
+        ]);
+      });
     });
 
     test("past its hold, the commission is approved without asking Etsy", async () => {
@@ -595,7 +698,7 @@ describe("POST /webhooks/halo-partners", () => {
         }),
       );
       expect(await conversions()).toMatchObject([
-        { state: "counted", base_amount: "36.84" },
+        { state: "review", review_reason: "refunded" },
       ]);
 
       // Naming its workspace, the sale is looked up there

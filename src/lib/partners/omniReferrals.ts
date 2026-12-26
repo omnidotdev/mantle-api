@@ -6,7 +6,9 @@
  * partner's rate, held for the program's hold days. Refunds undo it: a full
  * refund excludes the conversion and reverses its commission (a paid one
  * too, netted from the next payout), and a partial one earns on what is
- * left, any difference already paid netted the same way. Amounts arrive in
+ * left, any difference already paid netted the same way, when the invoice
+ * was for its commissionable lines alone (otherwise it waits for review).
+ * Amounts arrive in
  * the currency's minor units.
  *
  * A customer's invoice paid before their referral arrives is kept for a
@@ -592,14 +594,17 @@ export interface ChannelRefundInput {
  * Undo a refunded order's credit on a channel that reports refunds as events
  * (Omni invoices, Halo orders). A full refund excludes the conversion and
  * reverses its commission, a paid one too (it nets against the partner's
- * next payout), clearing a human's earlier decision. A partial refund
- * rebases the conversion on what is left (the refund taken evenly across
- * the items, shipping and tax the charge paid for) and keeps its state: a
- * pending commission is re-rated on the smaller base, and an approved or
- * paid one is lowered with just the difference reversed, a paid one netted
- * from the partner's next payout. One refunded down to nothing counts as a
- * full refund, and one whose charge is unknown waits for review (reason
- * `refunded`) with its pending or approved commission reversed. Refunded
+ * next payout), clearing a human's earlier decision. A partial refund of a
+ * charge that paid for nothing but the credited base rebases the conversion
+ * on what is left and keeps its state: a pending commission is re-rated on
+ * the smaller base, and an approved or paid one is lowered with just the
+ * difference reversed, a paid one netted from the partner's next payout.
+ * One refunded down to nothing counts as a full refund. A partial refund of
+ * a charge that also paid for something else (items the code does not
+ * cover, other invoice lines, shipping, tax), or whose charge is unknown,
+ * cannot say how much came off the base, so the sale waits for review
+ * (reason `refunded`) with its pending or approved commission reversed,
+ * until the owner counts it on the base that is left. Refunded
  * amounts are cumulative, so each partial refund is worked out from the
  * credited base: the same refund delivered again, or an older one after a
  * newer, changes nothing, and a conversion a human excluded stays excluded.
@@ -639,7 +644,8 @@ export const recordChannelRefund = (
 /**
  * Undo a refunded invoice's credit (see recordChannelRefund): a full refund
  * excludes the conversion and reverses its commission, a partial one earns
- * on what is left
+ * on what is left or, on an invoice with more than its commissionable lines,
+ * waits for review
  */
 export const recordInvoiceRefunded = (
   db: ChannelDb,
