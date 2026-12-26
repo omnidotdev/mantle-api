@@ -5,7 +5,7 @@
  * decided
  */
 
-import { and, eq, inArray, isNull, ne, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 
 import {
   channelOrderTable,
@@ -440,7 +440,8 @@ const importedAdjustedCents = (facts: ConversionFacts) =>
 
 /**
  * The workspace's Etsy conversions for these orders, in any program, by
- * external order id, each with its live commission's status
+ * external order id, each with its live commission's status and whether one
+ * was paid and taken back
  */
 export const loadExistingConversions = async (
   tx: LedgerTx,
@@ -461,6 +462,7 @@ export const loadExistingConversions = async (
         reviewReason: conversionTable.reviewReason,
         decidedAt: conversionTable.decidedAt,
         commissionStatus: commissionTable.status,
+        paidTakenBack: sql<boolean>`exists (select 1 from commission taken where taken.conversion_id = ${conversionTable.id} and taken.status = 'reversed' and taken.paid_at is not null)`,
       })
       .from(conversionTable)
       .leftJoin(commissionTable, liveCommissionOf(conversionTable.id))
@@ -484,6 +486,7 @@ export const loadExistingConversions = async (
         reviewReason: row.reviewReason,
         decidedAt: row.decidedAt,
         commissionStatus: status === "reversed" ? null : status,
+        paidTakenBack: row.paidTakenBack === true,
       });
     }
   }
@@ -586,7 +589,9 @@ export const applyImportPlan = async (
         )),
       );
     else if (u.commission.action === "reopen")
-      events.push(...(await reopenCommission(tx, u.conversionId)));
+      events.push(
+        ...(await restoreCommission(tx, u.conversionId, u.baseCents)),
+      );
   }
 
   return { insertedIds, events };
@@ -686,9 +691,9 @@ export const rebaseFrozenCommission = async (
  * Reopen a conversion's latest reversed, never paid commission as pending,
  * unless it already has a live one; re-rating then sets its amount. A
  * reversed paid one stays as it is (its reversal nets against the partner's
- * payouts), and re-rating gives the conversion a fresh pending commission
+ * payouts); see restoreCommission for a sale counted again after one
  */
-export const reopenCommission = async (
+const reopenCommission = async (
   tx: LedgerTx,
   conversionId: string,
 ): Promise<CommissionEvent[]> => {
@@ -730,6 +735,65 @@ export const reopenCommission = async (
     .returning();
 
   return rows.map((row) => commissionEvent("mantle.commission.created", row));
+};
+
+/**
+ * Give a conversion counted again (a dispute won, a review counted, an
+ * import that clears its doubt) its commission back, on a base of
+ * `baseCents`. One reversed before it was paid is reopened as pending
+ * (reopenCommission). One reversed after it was paid already came off the
+ * partner's balance, so it was or will be taken off one payment and listed
+ * on its statement: the sale earns a fresh approved commission at the rate
+ * it was paid at, which the next payment covers like any other, so nothing
+ * is netted twice and nothing is paid twice. Nothing changes while the
+ * conversion has a live commission
+ */
+export const restoreCommission = async (
+  tx: LedgerTx,
+  conversionId: string,
+  baseCents: number,
+): Promise<CommissionEvent[]> => {
+  const [live] = await tx
+    .select({ id: commissionTable.id })
+    .from(commissionTable)
+    .where(liveCommissionOf(conversionId));
+  if (live) return [];
+
+  const [latest] = await tx
+    .select()
+    .from(commissionTable)
+    .where(
+      and(
+        eq(commissionTable.conversionId, conversionId),
+        eq(commissionTable.status, "reversed"),
+      ),
+    )
+    .orderBy(
+      sql`${commissionTable.reversedAt} desc nulls last`,
+      desc(commissionTable.createdAt),
+    )
+    .limit(1);
+
+  if (!latest?.paidAt) return reopenCommission(tx, conversionId);
+
+  const approvedAt = now();
+  const [issued] = await tx
+    .insert(commissionTable)
+    .values({
+      organizationId: latest.organizationId,
+      conversionId,
+      partnerId: latest.partnerId,
+      amount: fromCents(commissionCents(baseCents, Number(latest.rate))),
+      rate: latest.rate,
+      currency: latest.currency,
+      status: "approved",
+      holdUntil: latest.holdUntil,
+      approvedAt,
+      updatedAt: approvedAt,
+    })
+    .returning();
+
+  return issued ? [commissionEvent("mantle.commission.approved", issued)] : [];
 };
 
 /**

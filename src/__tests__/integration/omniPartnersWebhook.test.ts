@@ -890,33 +890,34 @@ describe("POST /webhooks/omni-partners", () => {
         ]);
       });
 
-      test("a paid commission is lowered to the owner's base, the difference netted from the next payout", async () => {
+      test("a paid commission is taken back while held, and paid again on the owner's base", async () => {
         await payAll();
         await post(refunded({ amountRefunded: 1000, fullyRefunded: false }));
         expect(await conversions()).toMatchObject([
           { state: "review", review_reason: "refunded" },
         ]);
-        // Paid stays paid until the owner says what is left
+        // Taken back once, when the hold starts: the next payout nets it
         expect(await commissions()).toMatchObject([
-          { status: "paid", amount: "5.80" },
+          { status: "reversed", amount: "5.80", reversal_reason: "refund" },
         ]);
+        expect(await statement()).toMatchObject({ earned: "0.00", owed: "-5.80" });
 
         const events = await count("20.00");
         expect(events.map((e) => [e.type, e.data.amount])).toEqual([
-          ["mantle.commission.reversed", "1.80"],
+          ["mantle.commission.approved", "4.00"],
         ]);
         expect(await commissions()).toEqual([
-          expect.objectContaining({ status: "paid", amount: "4.00" }),
           expect.objectContaining({
             status: "reversed",
-            amount: "1.80",
+            amount: "5.80",
             reversal_reason: "refund",
           }),
+          expect.objectContaining({ status: "approved", amount: "4.00", rate: "0.2000" }),
         ]);
         expect(await statement()).toMatchObject({
           earned: "4.00",
           owed: "-1.80",
-          clawedBack: "1.80",
+          clawedBack: "5.80",
         });
 
         // Counting it the same way again changes nothing

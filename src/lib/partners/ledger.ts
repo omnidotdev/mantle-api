@@ -24,8 +24,8 @@ import {
   loadSyncedOrders,
   rebaseFrozenCommission,
   recordLateUses,
-  reopenCommission,
   reratePartner,
+  restoreCommission,
   reverseCommission,
   toCents,
   withPartnersLock,
@@ -449,7 +449,7 @@ export const resolveConversion = (
 
     return [
       ...rebased,
-      ...(await reopenCommission(tx, conversion.id)),
+      ...(await restoreCommission(tx, conversion.id, baseCents)),
       ...(await reratePartner(tx, context, conversion.partnerId)),
     ];
   });

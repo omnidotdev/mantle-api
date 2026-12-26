@@ -271,6 +271,7 @@ describe("Etsy import planner", () => {
     expect(result.updates[0]?.commission).toEqual({
       action: "reverse",
       reason: "adjusted",
+      includePaid: true,
     });
   });
 
@@ -469,7 +470,7 @@ describe("Etsy import planner", () => {
     expect(result.reduced).toEqual(["3002"]);
   });
 
-  test("a paid commission's order that turns adjusted goes to review and stays paid", () => {
+  test("a paid commission's order that turns adjusted goes to review and is taken back, for the next payout to net", () => {
     const result = plan({
       orders: partial,
       existing: new Map([
@@ -478,7 +479,33 @@ describe("Etsy import planner", () => {
     });
     expect(result.updates[0]?.state).toBe("review");
     expect(result.updates[0]?.reviewReason).toBe("adjusted");
-    expect(result.updates[0]?.commission).toEqual({ action: "keep" });
+    expect(result.updates[0]?.commission).toEqual({
+      action: "reverse",
+      reason: "adjusted",
+      includePaid: true,
+    });
+  });
+
+  test("an order whose paid commission was taken back for review stays in review until a human counts it", () => {
+    const result = plan({
+      existing: new Map([
+        [
+          "1001",
+          existing("1001", {
+            importedBaseCents: 2500,
+            state: "review",
+            reviewReason: "adjusted",
+            commissionStatus: null,
+            paidTakenBack: true,
+          }),
+        ],
+      ]),
+    });
+    expect(result.updates[0]).toMatchObject({
+      state: "review",
+      reviewReason: "adjusted",
+      commission: { action: "keep" },
+    });
   });
 
   test("a partial refund on an order with no shipping or tax counts on the reduced item total", () => {

@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 
 import { recordChannelDispute } from "lib/partners/disputes";
 import { commissionCents } from "lib/partners/engine";
+import { resolveConversion } from "lib/partners/ledger";
 import { payoutStatementLines } from "lib/partners/notify";
 import {
   recordChannelRefund,
@@ -114,6 +115,29 @@ describe("partner statements add up", () => {
           currency: "USD",
           fullyRefunded: true,
         }),
+      /** Partly refunded when what was charged is unknown: held for review */
+      partialRefund: (invoiceId: string, refundedCents: number) =>
+        recordChannelRefund(ctx.db, ORG, {
+          channel: "omni",
+          externalOrderId: invoiceId,
+          amountRefunded: refundedCents,
+          amountCharged: 0,
+          currency: "USD",
+          fullyRefunded: false,
+        }),
+      /** The owner counts a sale held for review on the base left */
+      count: async (invoiceId: string, baseCents: number) => {
+        const { rows } = await ctx.pool.query<{ id: string }>(
+          "select id from conversion where external_order_id = $1",
+          [invoiceId],
+        );
+        return resolveConversion(ctx.db, ORG, {
+          conversionId: rows[0]!.id,
+          decision: "COUNT",
+          baseAmount: (baseCents / 100).toFixed(2),
+          decidedBy: "user-owner",
+        });
+      },
       owedCents: async () =>
         Math.round(
           Number(
@@ -173,8 +197,8 @@ describe("partner statements add up", () => {
         ["in_b", 3000],
       ]);
       expect(
-        lines.clawbacks.map((c) => [c.orderNumber, c.commissionCents, c.chargeback]),
-      ).toEqual([["in_a", 1000, true]]);
+        lines.clawbacks.map((c) => [c.orderNumber, c.commissionCents, c.reason]),
+      ).toEqual([["in_a", 1000, "chargeback"]]);
     });
 
     test("lost later, it is not taken off again", async () => {
@@ -224,6 +248,39 @@ describe("partner statements add up", () => {
     });
   });
 
+  describe("a paid commission whose sale goes to review", () => {
+    test("is taken off the next payment once, and paid again on its new base when counted", async () => {
+      const l = ledger(await seedProgram());
+      await l.sale("in_a", 1, 5000);
+      await l.approve();
+      await l.pay();
+
+      // What was charged is unknown, so the owner decides what is left
+      expect((await l.partialRefund("in_a", 2000)).outcome).toBe("review");
+      expect(await l.owedCents()).toBe(-1000);
+
+      await l.sale("in_b", 2, 15000);
+      await l.approve();
+      const p2 = await l.pay();
+      expect(await amountCents(p2.payoutId)).toBe(2000);
+      const held = await statementOf(p2.payoutId);
+      expect(held.orders.map((o) => o.orderNumber)).toEqual(["in_b"]);
+      expect(
+        held.clawbacks.map((c) => [c.orderNumber, c.commissionCents, c.reason]),
+      ).toEqual([["in_a", 1000, "refund"]]);
+
+      // Counted on $30 left: earns $6 again at the rate it was paid at
+      await l.count("in_a", 3000);
+      expect(await l.owedCents()).toBe(600);
+      const p3 = await l.pay();
+      const counted = await statementOf(p3.payoutId);
+      expect(counted.orders.map((o) => [o.orderNumber, o.commissionCents])).toEqual([
+        ["in_a", 600],
+      ]);
+      expect(counted.clawbacks).toEqual([]);
+    });
+  });
+
   /** Deterministic pseudo-random numbers in [0, 1), from a seed */
   const random = (seed: number) => {
     let t = seed >>> 0;
@@ -247,9 +304,13 @@ describe("partner statements add up", () => {
     open: boolean;
     lost: boolean;
     refunded: boolean;
+    /** Held for review after a partial refund of an unknown charge */
+    review: boolean;
+    partlyRefunded: boolean;
   }
 
-  const counted = (s: Sale) => !s.open && !s.lost && !s.refunded;
+  const counted = (s: Sale) =>
+    !s.open && !s.lost && !s.refunded && !s.review;
   const earning = (s: Sale) => counted(s) && s.approved;
 
   test.each([1, 2, 3, 4, 5, 6, 7, 8])(
@@ -307,9 +368,9 @@ describe("partner statements add up", () => {
       for (let step = 0; step < 45; step++) {
         const roll = next();
         const open = sales.filter((s) => s.open);
-        const disputable = sales.filter((s) => !s.open && !s.lost && !s.refunded);
+        const disputable = sales.filter(counted);
 
-        if (roll < 0.25 || !sales.length) {
+        if (roll < 0.22 || !sales.length) {
           const baseCents = 500 + Math.floor(next() * 9500);
           const sale: Sale = {
             id: `in_${sales.length + 1}`,
@@ -321,16 +382,18 @@ describe("partner statements add up", () => {
             open: false,
             lost: false,
             refunded: false,
+            review: false,
+            partlyRefunded: false,
           };
           expect((await l.sale(sale.id, sales.length + 1, baseCents)).outcome).toBe(
             "credited",
           );
           sales.push(sale);
-        } else if (roll < 0.4) {
+        } else if (roll < 0.35) {
           await approve();
-        } else if (roll < 0.6) {
+        } else if (roll < 0.53) {
           await pay();
-        } else if (roll < 0.75) {
+        } else if (roll < 0.65) {
           const s = pick(disputable);
           if (s) {
             s.disputes++;
@@ -340,35 +403,63 @@ describe("partner statements add up", () => {
             s.approved = s.paid;
             s.paid = false;
           }
-        } else if (roll < 0.85) {
+        } else if (roll < 0.73) {
           const s = pick(open);
           if (s) {
             await l.dispute(s.id, `dp_${s.id}_${s.disputes}`, "won");
             s.open = false;
           }
-        } else if (roll < 0.93) {
+        } else if (roll < 0.79) {
           const s = pick(open);
           if (s) {
             await l.dispute(s.id, `dp_${s.id}_${s.disputes}`, "lost");
             s.open = false;
             s.lost = true;
           }
-        } else {
+        } else if (roll < 0.85) {
           const s = pick(sales.filter((x) => !x.lost && !x.refunded));
           if (s) {
             await l.refund(s.id, s.baseCents);
             s.refunded = true;
             s.paid = false;
           }
+        } else if (roll < 0.93) {
+          const s = pick(sales.filter((x) => counted(x) && !x.partlyRefunded));
+          if (s) {
+            await l.partialRefund(s.id, Math.floor(s.baseCents / 2));
+            s.partlyRefunded = true;
+            s.review = true;
+            // Like a dispute: a paid commission comes back approved once
+            // counted again; any other reopens pending
+            s.approved = s.paid;
+            s.paid = false;
+          }
+        } else {
+          const s = pick(sales.filter((x) => x.review && !x.refunded));
+          if (s) {
+            const baseCents = s.baseCents - Math.floor(s.baseCents / 2);
+            await l.count(s.id, baseCents);
+            s.review = false;
+            s.baseCents = baseCents;
+            s.commissionCents = commissionCents(baseCents, RATE);
+          }
         }
 
         await checkBalance();
       }
 
-      // Settle up: every open dispute won, everything approved and paid
+      // Settle up: every open dispute won, every review counted, everything
+      // approved and paid
       for (const s of sales.filter((x) => x.open)) {
         await l.dispute(s.id, `dp_${s.id}_${s.disputes}`, "won");
         s.open = false;
+      }
+      for (const s of sales.filter((x) => x.review && !x.refunded)) {
+        const baseCents = s.baseCents - Math.floor(s.baseCents / 2);
+        await l.count(s.id, baseCents);
+        s.review = false;
+        s.baseCents = baseCents;
+        s.commissionCents = commissionCents(baseCents, RATE);
       }
       await approve();
       await pay();

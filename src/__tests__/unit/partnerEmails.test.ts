@@ -266,12 +266,13 @@ describe("payoutStatement", () => {
     );
   });
 
-  test("lists chargebacks apart from refunds", () => {
+  test("lists chargebacks and other take-backs apart from refunds", () => {
     const email = payoutStatement({
       ...facts,
       clawbacks: [
         { occurredOn: "2026-10-10", orderNumber: "0990", commissionCents: 300 },
-        { occurredOn: "2026-10-12", orderNumber: "0991", commissionCents: 150, chargeback: true },
+        { occurredOn: "2026-10-12", orderNumber: "0991", commissionCents: 150, reason: "chargeback" },
+        { occurredOn: "2026-10-14", orderNumber: "0992", commissionCents: 200, reason: "other" },
       ],
     });
 
@@ -284,7 +285,11 @@ describe("payoutStatement", () => {
     expect(email.text).toContain(
       "If a chargeback is won, its commission is paid again on a later payment.",
     );
+    expect(email.text).toContain(
+      "Taken back after an earlier payment\n- Oct 14, 2026, order 0992: -$2.00",
+    );
     expect(email.text).not.toContain("order 0990: -$3.00\n- ");
+    expect(email.text).not.toContain("order 0991: -$1.50\n- ");
   });
 });
 

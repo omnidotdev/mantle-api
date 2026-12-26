@@ -164,14 +164,13 @@ export const applyRefund = async (
     })
     .where(eq(conversionTable.id, conversion.id));
 
-  const reversed = await reverseCommission(
-    tx,
-    conversion.id,
-    "refund",
-    state === "excluded"
-      ? ["pending", "approved", "paid"]
-      : ["pending", "approved"],
-  );
+  // A paid one too: taken off the next payment once, and listed on its
+  // statement; counted again later, it is paid again (./store restoreCommission)
+  const reversed = await reverseCommission(tx, conversion.id, "refund", [
+    "pending",
+    "approved",
+    "paid",
+  ]);
 
   return {
     outcome: state,

@@ -391,7 +391,10 @@ export const payoutStatementLines = async (
       orderNumber: String(c.external_order_id),
       channel: c.channel as SaleChannel,
       commissionCents: toCents(String(c.amount)),
-      chargeback: c.reversal_reason === "chargeback",
+      reason:
+        c.reversal_reason === "chargeback" || c.reversal_reason === "refund"
+          ? c.reversal_reason
+          : "other",
     })),
   };
 };

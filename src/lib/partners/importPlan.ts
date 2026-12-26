@@ -68,6 +68,11 @@ export interface ExistingConversion {
   decidedAt: string | null;
   /** Its live (not reversed) commission's status, null when it has none */
   commissionStatus: Exclude<CommissionStatus, "reversed"> | null;
+  /**
+   * A commission of it was paid and then taken back (held for review, or
+   * reversed), so its amounts are as settled as a paid one's
+   */
+  paidTakenBack?: boolean;
 }
 
 /** A synced `channel_order` for the same receipt */
@@ -112,7 +117,8 @@ type CommissionAction =
   | { action: "keep" }
   /**
    * Reverse a pending or approved commission; a paid one too when
-   * `includePaid` (a full refund), which the partner's next payout nets
+   * `includePaid` (a full refund, or a sale held for review), which the
+   * partner's next payout nets
    */
   | { action: "reverse"; reason: ReversalReason; includePaid?: true }
   /**
@@ -354,7 +360,11 @@ const planUpdate = (
   if (!changed) return null;
 
   const status = existing.commissionStatus;
-  const frozen = status === "approved" || status === "paid";
+  // One paid and taken back while held is settled too: only a human counts it again
+  const frozen =
+    status === "approved" ||
+    status === "paid" ||
+    (status === null && existing.paidTakenBack === true);
 
   let target: Pick<Outcome, "state" | "reviewReason" | "baseCents"> = outcome;
   if (outcome.state === "counted" && !outcome.reduced && (decided || frozen))
@@ -369,10 +379,13 @@ const planUpdate = (
   if (target.state === "excluded" && status)
     commission = { action: "reverse", reason: "refund", includePaid: true };
   else if (target.state === "review" && target.reviewReason) {
-    if (status === "pending" || status === "approved")
+    // A paid one too: taken off the next payment once, and listed on its
+    // statement; counted again later, it is paid again
+    if (status)
       commission = {
         action: "reverse",
         reason: REVERSAL_REASON[target.reviewReason],
+        includePaid: true,
       };
   } else if (target.state === "counted") {
     if (frozen && amountsChanged)
