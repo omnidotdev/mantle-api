@@ -19,7 +19,7 @@ import type { CheckOrders, OrderState } from "lib/partners/orderChecks";
  * What the partner agreement promises, kept by the ledger: rate changes
  * apply only to orders made after they take effect, an ended partner's last
  * balance is paid even below the minimum, refunds are caught before
- * approval, and a paused partner's commissions are held
+ * approval, and a pause holds the commissions on sales from its first day on
  */
 
 const ORG = "org-partner-terms";
@@ -543,21 +543,90 @@ describe("partner agreement terms", () => {
   });
 
   describe("pausing", () => {
-    test("a paused partner's commissions are held until the owner resumes them", async () => {
-      const { programId, partnerId } = await seed();
-      await importRows(programId, [{ date: "11/02/26", id: "a", value: 100 }]);
-      await ctx.pool.query(
-        "update partner set status = 'paused', paused_on = '2026-12-01', pause_reason = 'A post did not disclose the partnership' where id = $1",
+    const pause = (partnerId: string, pausedOn: string | null = "2026-12-01") =>
+      ctx.pool.query(
+        "update partner set status = 'paused', paused_on = $2, pause_reason = 'A post did not disclose the partnership' where id = $1",
+        [partnerId, pausedOn],
+      );
+
+    const resume = (partnerId: string) =>
+      ctx.pool.query(
+        "update partner set status = 'approved', paused_on = null, pause_reason = null where id = $1",
         [partnerId],
       );
+
+    test("a pause holds only the commissions on sales from its first day on", async () => {
+      const { programId, partnerId } = await seed();
+      await importRows(programId, [
+        { date: "11/02/26", id: "a", value: 100 },
+        // On the pause's first day, recorded before the pause began
+        { date: "12/01/26", id: "b", value: 100 },
+      ]);
+      await pause(partnerId);
+
+      // Before the pause, and imported while paused: earns as usual
+      await importRows(programId, [{ date: "11/20/26", id: "c", value: 50 }]);
+
+      const first = await approve(programId, "2027-01-05");
+      expect(first.result).toEqual({ approvedCount: 2, approvedAmount: "15.00" });
+      expect((await ledger()).map((r) => [r.id, r.status])).toEqual([
+        ["a", "approved"],
+        ["b", "pending"],
+        ["c", "approved"],
+      ]);
+
+      // The pause reason stays on the partner while it lasts
+      const { rows } = await ctx.pool.query(
+        "select status, paused_on::text, pause_reason from partner where id = $1",
+        [partnerId],
+      );
+      expect(rows[0]).toEqual({
+        status: "paused",
+        paused_on: "2026-12-01",
+        pause_reason: "A post did not disclose the partnership",
+      });
+
+      await resume(partnerId);
+      const second = await approve(programId, "2027-01-05");
+      expect(second.result.approvedCount).toBe(1);
+      expect((await ledger()).map((r) => [r.id, r.status])).toEqual([
+        ["a", "approved"],
+        ["b", "approved"],
+        ["c", "approved"],
+      ]);
+    });
+
+    test("a sale during the pause waits for review and is never approved while paused", async () => {
+      const { programId, partnerId } = await seed();
+      await pause(partnerId);
+      await importRows(programId, [
+        { date: "11/02/26", id: "a", value: 100 },
+        { date: "12/05/26", id: "b", value: 100 },
+      ]);
+
+      const { rows } = await ctx.pool.query(
+        "select external_order_id as id, state, review_reason from conversion order by external_order_id",
+      );
+      expect(rows).toEqual([
+        { id: "a", state: "counted", review_reason: null },
+        { id: "b", state: "review", review_reason: "partner_paused" },
+      ]);
+
+      expect((await approve(programId, "2027-01-05")).result.approvedCount).toBe(1);
+      expect((await ledger()).map((r) => [r.id, r.status])).toEqual([
+        ["a", "approved"],
+      ]);
+    });
+
+    test("without a first day of the pause, every commission is held", async () => {
+      const { programId, partnerId } = await seed();
+      await importRows(programId, [{ date: "11/02/26", id: "a", value: 100 }]);
+      await pause(partnerId, null);
 
       expect((await approve(programId, "2027-01-05")).result.approvedCount).toBe(0);
       expect((await ledger()).map((r) => r.status)).toEqual(["pending"]);
 
-      await ctx.pool.query(
-        "update partner set status = 'approved', paused_on = null, pause_reason = null where id = $1",
-        [partnerId],
-      );
+      await resume(partnerId);
       expect((await approve(programId, "2027-01-05")).result.approvedCount).toBe(1);
     });
   });
