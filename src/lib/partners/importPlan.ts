@@ -133,7 +133,10 @@ interface ConversionUpdate {
   /** Etsy's base (after a partial refund, the reduced item total), replacing any human correction */
   baseCents: number;
   facts: EtsyOrder["facts"];
-  /** A human's earlier decision no longer stands */
+  /**
+   * A human's earlier decision no longer stands. False on a human's
+   * exclusion, which only has its facts refreshed
+   */
   clearsDecision: boolean;
   commission: CommissionAction;
 }
@@ -301,8 +304,11 @@ const adjustedCents = (order: EtsyOrder) =>
 
 /**
  * Decide what an import changes on an existing conversion, or null when
- * nothing does. A human's decision stands until Etsy reports something new (a
- * changed amount, or a new reason to doubt it from the synced order or the
+ * nothing does. A human's exclusion (fraud, a paused partner under
+ * investigation) always stands, as it does on Omni and Halo refunds: a
+ * changed export only refreshes its facts, and its reversed commission stays
+ * reversed. Any other human decision stands until Etsy reports something new
+ * (a changed amount, or a new reason to doubt it from the synced order or the
  * partner). Facts that settle an order on
  * their own (a full refund, or a partial one with the reduced item total) are
  * applied without a human, a paid commission included: a full refund
@@ -320,6 +326,22 @@ const planUpdate = (
     order.baseCents !== existing.importedBaseCents ||
     adjustedCents(order) !== existing.importedAdjustedCents;
   const decided = existing.decidedAt !== null;
+
+  if (decided && existing.state === "excluded")
+    return amountsChanged
+      ? {
+          conversionId: existing.id,
+          externalOrderId: order.externalOrderId,
+          partnerId: existing.partnerId,
+          state: "excluded",
+          reviewReason: existing.reviewReason,
+          baseCents: outcome.baseCents,
+          facts: order.facts,
+          clearsDecision: false,
+          commission: { action: "keep" },
+        }
+      : null;
+
   const newDoubt =
     outcome.reviewReason !== null &&
     outcome.reviewReason !== existing.reviewReason;
@@ -441,6 +463,8 @@ export const planEtsyImport = (input: ImportInput): ImportPlan => {
       }
 
       plan.updates.push(update);
+      // A human's exclusion kept with fresh facts is neither newly refunded nor held
+      if (existing.decidedAt !== null && !update.clearsDecision) continue;
       track(
         order.externalOrderId,
         existing.partnerId,
