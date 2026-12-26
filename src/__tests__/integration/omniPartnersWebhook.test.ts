@@ -917,9 +917,15 @@ describe("POST /webhooks/omni-partners", () => {
     test("a lost dispute after payout excludes the invoice and claws the commission back", async () => {
       await payAll();
       await post(disputed("needs_response", T1));
-      // Held while open: the paid commission stays paid but is not owed
-      expect(await commissions()).toMatchObject([{ status: "paid" }]);
-      expect(await statement()).toMatchObject({ earned: "0.00", owed: "-5.80" });
+      // Taken back once, when the hold starts: the next payout nets it
+      expect(await commissions()).toMatchObject([
+        { status: "reversed", reversal_reason: "chargeback" },
+      ]);
+      expect(await statement()).toMatchObject({
+        earned: "0.00",
+        owed: "-5.80",
+        clawedBack: "5.80",
+      });
 
       await post(disputed("lost", T2));
       expect(await conversions()).toMatchObject([
@@ -938,12 +944,20 @@ describe("POST /webhooks/omni-partners", () => {
       expect(await commissions()).toHaveLength(1);
     });
 
-    test("a paid invoice held and then won is owed again", async () => {
+    test("a paid invoice held and then won earns again at its rate, for the next payout", async () => {
       await payAll();
       await post(disputed("needs_response", T1));
       await post(disputed("won", T2));
-      expect(await commissions()).toMatchObject([{ status: "paid" }]);
+      expect(await commissions()).toMatchObject([
+        { status: "reversed", reversal_reason: "chargeback", amount: "5.80" },
+        { status: "approved", reversal_reason: null, amount: "5.80", rate: "0.2000" },
+      ]);
+      // Paid once, taken back once, earned again: nothing more is owed
       expect(await statement()).toMatchObject({ earned: "5.80", owed: "0.00" });
+
+      // Redelivered: nothing more
+      await post(disputed("won", T2));
+      expect(await commissions()).toHaveLength(2);
     });
 
     test("a held invoice cannot be counted by hand while the dispute is open", async () => {

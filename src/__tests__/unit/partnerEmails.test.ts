@@ -265,6 +265,27 @@ describe("payoutStatement", () => {
       "Refunded after an earlier payment\n- Oct 10, 2026, order 0990: -$3.00",
     );
   });
+
+  test("lists chargebacks apart from refunds", () => {
+    const email = payoutStatement({
+      ...facts,
+      clawbacks: [
+        { occurredOn: "2026-10-10", orderNumber: "0990", commissionCents: 300 },
+        { occurredOn: "2026-10-12", orderNumber: "0991", commissionCents: 150, chargeback: true },
+      ],
+    });
+
+    expect(email.text).toContain(
+      "Refunded after an earlier payment\n- Oct 10, 2026, order 0990: -$3.00",
+    );
+    expect(email.text).toContain(
+      "Charged back after an earlier payment\n- Oct 12, 2026, order 0991: -$1.50",
+    );
+    expect(email.text).toContain(
+      "If a chargeback is won, its commission is paid again on a later payment.",
+    );
+    expect(email.text).not.toContain("order 0990: -$3.00\n- ");
+  });
 });
 
 test("formatMoney writes the currency", () => {

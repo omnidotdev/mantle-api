@@ -2,10 +2,11 @@
  * Chargebacks on payments the partner ledger credited (Omni invoices, Halo
  * orders), as the payment processor reports them. The agreements promise a
  * charged-back sale earns nothing: while a dispute is open the sale waits in
- * review (reason `disputed`), so its commission is neither approved nor
- * paid; a lost dispute excludes it like a full refund; one closed in the
- * partner's favor counts it again. Statuses are the processor's dispute
- * statuses as it names them.
+ * review (reason `disputed`) and its commission is reversed, so it is
+ * neither approved nor paid, and one already paid comes off the partner's
+ * next payment once, listed on its statement; a lost dispute excludes the
+ * sale like a full refund; one closed in the partner's favor counts it
+ * again. Statuses are the processor's dispute statuses as it names them.
  *
  * The processor reports a dispute when it opens, changes and closes, so the
  * same report can arrive twice and reports can arrive out of order: each
@@ -15,17 +16,21 @@
  * and applied when the sale is (./pendingApply)
  */
 
-import { and, eq } from "drizzle-orm";
+import { and, desc, eq, ne, sql } from "drizzle-orm";
 
-import { conversionTable } from "lib/db/schema";
+import { commissionTable, conversionTable } from "lib/db/schema";
+import { commissionCents } from "./engine";
 import { loadPendingAdjustment, savePendingAdjustment } from "./pendingStore";
 import { minorToCents } from "./recurring";
 import {
+  commissionEvent,
+  fromCents,
   loadProgramContext,
   now,
   reopenCommission,
   reratePartner,
   reverseCommission,
+  toCents,
   withPartnersLock,
 } from "./store";
 
@@ -102,6 +107,70 @@ const disputeSupersedes = (
   );
 
 /**
+ * Give a sale held for a chargeback its commission back once every dispute
+ * on it closed in the partner's favor. One reversed before it was paid is
+ * reopened (pending, ./store reopenCommission). One reversed after it was
+ * paid already came off the partner's balance, so it was or will be taken
+ * off a payment once: the sale earns a fresh approved commission at the
+ * same rate, which the next payment covers like any other, so nothing is
+ * netted twice and nothing is paid twice
+ */
+const releaseCommission = async (
+  tx: LedgerTx,
+  conversion: SelectConversion,
+): Promise<CommissionEvent[]> => {
+  const [live] = await tx
+    .select({ id: commissionTable.id })
+    .from(commissionTable)
+    .where(
+      and(
+        eq(commissionTable.conversionId, conversion.id),
+        ne(commissionTable.status, "reversed"),
+      ),
+    );
+  if (live) return [];
+
+  const [latest] = await tx
+    .select()
+    .from(commissionTable)
+    .where(
+      and(
+        eq(commissionTable.conversionId, conversion.id),
+        eq(commissionTable.status, "reversed"),
+      ),
+    )
+    .orderBy(
+      sql`${commissionTable.reversedAt} desc nulls last`,
+      desc(commissionTable.createdAt),
+    )
+    .limit(1);
+
+  if (!latest?.paidAt || latest.reversalReason !== "chargeback")
+    return reopenCommission(tx, conversion.id);
+
+  const approvedAt = now();
+  const [issued] = await tx
+    .insert(commissionTable)
+    .values({
+      organizationId: latest.organizationId,
+      conversionId: conversion.id,
+      partnerId: latest.partnerId,
+      amount: fromCents(
+        commissionCents(toCents(conversion.baseAmount), Number(latest.rate)),
+      ),
+      rate: latest.rate,
+      currency: latest.currency,
+      status: "approved",
+      holdUntil: latest.holdUntil,
+      approvedAt,
+      updatedAt: approvedAt,
+    })
+    .returning();
+
+  return issued ? [commissionEvent("mantle.commission.approved", issued)] : [];
+};
+
+/**
  * Apply a chargeback report to a recorded sale (see recordChannelDispute for
  * the rules)
  */
@@ -155,17 +224,15 @@ export const applyDispute = async (
       events: [],
     };
 
+  // A paid one too: reversed once, when the hold starts, whatever follows
   const changed =
     target.state === "counted"
-      ? await reopenCommission(tx, conversion.id)
-      : await reverseCommission(
-          tx,
-          conversion.id,
-          "chargeback",
-          target.state === "excluded"
-            ? ["pending", "approved", "paid"]
-            : ["pending", "approved"],
-        );
+      ? await releaseCommission(tx, conversion)
+      : await reverseCommission(tx, conversion.id, "chargeback", [
+          "pending",
+          "approved",
+          "paid",
+        ]);
   const context = await loadProgramContext(
     tx,
     organizationId,
@@ -187,18 +254,21 @@ export const applyDispute = async (
 };
 
 /**
- * Apply a chargeback report to the conversion of the order it disputes. A
- * lost dispute excludes the conversion (reason `disputed`) and reverses its
- * commission, a paid one too (it nets against the partner's next payout).
- * An open one moves a counted conversion to review (reason `disputed`) and
- * reverses a pending or approved commission; a paid one stays paid and is
- * left out of what the partner is owed while the conversion is in review.
- * Once every dispute on it closed in the partner's favor, a conversion held
- * only for a dispute is counted again and its commission reopened. A
- * conversion already in review for another reason keeps that reason, and
- * an excluded one stays excluded. Either change clears a human's earlier
- * decision. A report older than the one kept for the dispute, or one
- * reopening a closed dispute, changes nothing.
+ * Apply a chargeback report to the conversion of the order it disputes. An
+ * open one moves a counted conversion to review (reason `disputed`) and
+ * reverses its commission, a paid one too: a paid commission under an open
+ * dispute is a clawback from the start, netted against the partner's next
+ * payout and listed on that payment's statement, so the payout and the
+ * statement agree on it. A lost dispute excludes the conversion (reason
+ * `disputed`) and reverses its commission if it still has one, so a
+ * commission is never taken back twice. Once every dispute on it closed in
+ * the partner's favor, a conversion held only for a dispute is counted
+ * again: a commission reversed before it was paid is reopened, and one
+ * reversed after it was paid is issued again, approved at the same rate,
+ * for the next payout to cover. A conversion already in review for another
+ * reason keeps that reason, and an excluded one stays excluded. Either
+ * change clears a human's earlier decision. A report older than the one kept
+ * for the dispute, or one reopening a closed dispute, changes nothing.
  *
  * A report on an order not recorded as a sale yet (its paid or confirmed
  * event still on its way) is kept for it by the same rules (outcome
