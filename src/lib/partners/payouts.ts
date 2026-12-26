@@ -90,9 +90,12 @@ const NOT_APPROVED: Record<
  * sale date, at the level reached by the sales approved before it (those
  * approved earlier in this run too), never below the partner's level sales;
  * then it is frozen. The partner's level sales rise to their approved sales
- * and never drop. A partner with no commission rule waits for one, and a
- * paused partner's commissions are held until the owner resumes or reverses
- * them
+ * and never drop. A partner with no commission rule waits for one. A pause
+ * holds only the commissions involved, as the partner agreement says: those
+ * on sales from the pause's first day on wait until the owner resumes or
+ * reverses them, while sales made before it are approved as usual (a sale
+ * under review never is). A paused partner with no first day of the pause
+ * recorded has every commission held
  */
 const approvePartner = async (
   tx: LedgerTx,
@@ -103,7 +106,11 @@ const approvePartner = async (
 ): Promise<CommissionEvent[]> => {
   const rules = rulesFor(context, partnerId);
   const partner = context.partners.find((p) => p.id === partnerId);
-  if (!rules || !partner || partner.status === "paused") return [];
+  if (!rules || !partner) return [];
+
+  // Sales from the pause's first day on are the ones a pause holds
+  const heldFrom =
+    partner.status === "paused" ? (partner.pausedOn ?? "") : null;
 
   const { organizationId, holdDays } = context.program;
   const { rows, input, frozenRates, levelSalesCents } = await loadPartnerLedger(
@@ -121,7 +128,8 @@ const approvePartner = async (
     if (
       row.state !== "counted" ||
       row.commission?.status !== "pending" ||
-      !isDue(row.occurredOn, asOf, holdDays)
+      !isDue(row.occurredOn, asOf, holdDays) ||
+      (heldFrom !== null && row.occurredOn >= heldFrom)
     )
       continue;
 
