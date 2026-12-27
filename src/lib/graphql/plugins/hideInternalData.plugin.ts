@@ -187,7 +187,7 @@ const HideInternalDataPlugin = jsonPgSmartTags(
         referral: { tags: READ_ONLY },
         partner_application: { tags: APPLICATION_HISTORY },
         // Asked for on the partner dashboard, reviewed through
-        // approvePartnerCodeRequest and declinePartnerCodeRequest only
+        // reviewPartnerCodeRequest only
         partner_code_request: { tags: READ_ONLY },
         // Dashboard sign-in codes and sessions (lib/partners/portal)
         partner_portal_code: { tags: HIDDEN },

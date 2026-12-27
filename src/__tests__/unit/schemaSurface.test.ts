@@ -55,6 +55,8 @@ const POLICY: SchemaSurfacePolicy = {
       "member of the workspace (assertWorkspaceAccess); read from Herald with that workspace's key",
     partnerFeed:
       "a partner's site key reads its own partner only; else member of the partner's workspace (assertWorkspaceAccess)",
+    partnerGuide:
+      "member of the partner's workspace (assertWorkspaceAccess), with Partners on",
     keystoneFormMessage:
       "member of the workspace (assertWorkspaceAccess); the activity must be the workspace's, read live from Keystone scoped to that workspace",
   },
@@ -64,6 +66,8 @@ const POLICY: SchemaSurfacePolicy = {
         (field) => [field, "workspace membership via OrgMutationGuardPlugin"],
       ),
     ),
+    reviewPartnerCodeRequest:
+      "owner or admin of the request's workspace (assertWorkspaceAdmin), with Partners on",
     issueCredit: "member of the credited workspace (assertWorkspaceAccess)",
     connectHerald: "owner or admin of the workspace (assertWorkspaceAdmin)",
     linkHeraldContacts: "owner or admin of the workspace (assertWorkspaceAdmin)",
