@@ -391,6 +391,40 @@ type Partner implements Node {
     orderBy: [PartnerNonCashItemOrderBy!] = [PRIMARY_KEY_ASC]
   ): PartnerNonCashItemConnection!
 
+  """Reads and enables pagination through a set of `PartnerCodeRequest`."""
+  partnerCodeRequests(
+    """Only read the first `n` values of the set."""
+    first: Int
+
+    """Only read the last `n` values of the set."""
+    last: Int
+
+    """
+    Skip the first `n` values from our `after` cursor, an alternative to cursor
+    based pagination. May not be used with `last`.
+    """
+    offset: Int
+
+    """Read all values in the set before (above) this cursor."""
+    before: Cursor
+
+    """Read all values in the set after (below) this cursor."""
+    after: Cursor
+
+    """
+    A condition to be used in determining which values should be returned by the collection.
+    """
+    condition: PartnerCodeRequestCondition
+
+    """
+    A filter to be used in determining which values should be returned by the collection.
+    """
+    filter: PartnerCodeRequestFilter
+
+    """The method to use when ordering `PartnerCodeRequest`."""
+    orderBy: [PartnerCodeRequestOrderBy!] = [PRIMARY_KEY_ASC]
+  ): PartnerCodeRequestConnection!
+
   """
   The program's agreement as this partner would get it now. Null when
   the program has no agreement.
@@ -1761,6 +1795,12 @@ input PartnerFilter {
   """Some related `partnerNonCashItems` exist."""
   partnerNonCashItemsExist: Boolean
 
+  """Filter by the object’s `partnerCodeRequests` relation."""
+  partnerCodeRequests: PartnerToManyPartnerCodeRequestFilter
+
+  """Some related `partnerCodeRequests` exist."""
+  partnerCodeRequestsExist: Boolean
+
   """Filter by the object’s `company` relation."""
   company: CompanyFilter
 
@@ -2503,6 +2543,55 @@ input PartnerNonCashItemFilter {
 
   """Negates the expression."""
   not: PartnerNonCashItemFilter
+}
+
+"""
+A filter to be used against many `PartnerCodeRequest` object types. All fields are combined with a logical ‘and.’
+"""
+input PartnerToManyPartnerCodeRequestFilter {
+  """
+  Every related `PartnerCodeRequest` matches the filter criteria. All fields are combined with a logical ‘and.’
+  """
+  every: PartnerCodeRequestFilter
+
+  """
+  Some related `PartnerCodeRequest` matches the filter criteria. All fields are combined with a logical ‘and.’
+  """
+  some: PartnerCodeRequestFilter
+
+  """
+  No related `PartnerCodeRequest` matches the filter criteria. All fields are combined with a logical ‘and.’
+  """
+  none: PartnerCodeRequestFilter
+}
+
+"""
+A filter to be used against `PartnerCodeRequest` object types. All fields are combined with a logical ‘and.’
+"""
+input PartnerCodeRequestFilter {
+  """Filter by the object’s `rowId` field."""
+  rowId: UUIDFilter
+
+  """Filter by the object’s `organizationId` field."""
+  organizationId: StringFilter
+
+  """Filter by the object’s `partnerId` field."""
+  partnerId: UUIDFilter
+
+  """Filter by the object’s `status` field."""
+  status: StringFilter
+
+  """Filter by the object’s `partner` relation."""
+  partner: PartnerFilter
+
+  """Checks for all expressions in this list."""
+  and: [PartnerCodeRequestFilter!]
+
+  """Checks for any expressions in this list."""
+  or: [PartnerCodeRequestFilter!]
+
+  """Negates the expression."""
+  not: PartnerCodeRequestFilter
 }
 
 """
@@ -5283,6 +5372,12 @@ type PartnerProgram implements Node {
   linkSite: String
   haloStoreId: UUID
   haloStoreUrl: String
+  guideSite: String
+  guideAccent: String
+  guideLogo: String
+  guidePages: String
+  guideNotes: String
+  guidePosting: String
 
   """Reads and enables pagination through a set of `Partner`."""
   partnersByProgramId(
@@ -6222,6 +6317,86 @@ enum PartnerNonCashItemOrderBy {
   ORGANIZATION_ID_DESC
   PARTNER_ID_ASC
   PARTNER_ID_DESC
+}
+
+"""A connection to a list of `PartnerCodeRequest` values."""
+type PartnerCodeRequestConnection {
+  """A list of `PartnerCodeRequest` objects."""
+  nodes: [PartnerCodeRequest]!
+
+  """
+  A list of edges which contains the `PartnerCodeRequest` and cursor to aid in pagination.
+  """
+  edges: [PartnerCodeRequestEdge]!
+
+  """Information to aid in pagination."""
+  pageInfo: PageInfo!
+
+  """
+  The count of *all* `PartnerCodeRequest` you could get from the connection.
+  """
+  totalCount: Int!
+}
+
+type PartnerCodeRequest implements Node {
+  """
+  A globally unique identifier. Can be used in various places throughout the system to identify this single value.
+  """
+  id: ID!
+  rowId: UUID!
+  organizationId: String!
+  partnerId: UUID!
+  code: String!
+  status: String!
+  reviewedAt: Datetime
+  reviewedBy: String
+  createdAt: Datetime
+  updatedAt: Datetime
+
+  """Reads a single `Partner` that is related to this `PartnerCodeRequest`."""
+  partner: Partner
+}
+
+"""A `PartnerCodeRequest` edge in the connection."""
+type PartnerCodeRequestEdge {
+  """A cursor for use in pagination."""
+  cursor: Cursor
+
+  """The `PartnerCodeRequest` at the end of the edge."""
+  node: PartnerCodeRequest
+}
+
+"""
+A condition to be used against `PartnerCodeRequest` object types. All fields are
+tested for equality and combined with a logical ‘and.’
+"""
+input PartnerCodeRequestCondition {
+  """Checks for equality with the object’s `rowId` field."""
+  rowId: UUID
+
+  """Checks for equality with the object’s `organizationId` field."""
+  organizationId: String
+
+  """Checks for equality with the object’s `partnerId` field."""
+  partnerId: UUID
+
+  """Checks for equality with the object’s `status` field."""
+  status: String
+}
+
+"""Methods to use when ordering `PartnerCodeRequest`."""
+enum PartnerCodeRequestOrderBy {
+  NATURAL
+  PRIMARY_KEY_ASC
+  PRIMARY_KEY_DESC
+  ROW_ID_ASC
+  ROW_ID_DESC
+  ORGANIZATION_ID_ASC
+  ORGANIZATION_ID_DESC
+  PARTNER_ID_ASC
+  PARTNER_ID_DESC
+  STATUS_ASC
+  STATUS_DESC
 }
 
 type ChannelConnection implements Node {
@@ -7912,6 +8087,12 @@ input PartnerProgramInput {
   linkSite: String
   haloStoreId: UUID
   haloStoreUrl: String
+  guideSite: String
+  guideAccent: String
+  guideLogo: String
+  guidePages: String
+  guideNotes: String
+  guidePosting: String
 }
 
 """The output of our create `Payment` mutation."""
@@ -9278,6 +9459,12 @@ input PartnerProgramPatch {
   linkSite: String
   haloStoreId: UUID
   haloStoreUrl: String
+  guideSite: String
+  guideAccent: String
+  guideLogo: String
+  guidePages: String
+  guideNotes: String
+  guidePosting: String
 }
 
 """The output of our update `Payment` mutation."""
@@ -11587,6 +11774,29 @@ type DeclinePartnerApplicationPayload {
   partnerApplication: PartnerApplication
 }
 
+type PartnerGuide {
+  """The address the partner signs in at, when the program has one"""
+  dashboardUrl: String
+
+  """The guide as a PDF, base64"""
+  pdfBase64: String!
+}
+
+input ReviewPartnerCodeRequestInput {
+  requestId: UUID!
+
+  """True gives them the code, false declines it"""
+  approve: Boolean!
+}
+
+type ReviewPartnerCodeRequestPayload {
+  partnerId: UUID!
+  code: String!
+
+  """The code still has to be created in Etsy or Halo and marked live"""
+  pending: Boolean!
+}
+
 type PartnerDispatch {
   """sent, or held until their Etsy code is confirmed live"""
   status: String!
@@ -11734,6 +11944,9 @@ type Query implements Node {
 
   """Get a single `PartnerApplication`."""
   partnerApplication(rowId: UUID!): PartnerApplication
+
+  """Get a single `PartnerCodeRequest`."""
+  partnerCodeRequest(rowId: UUID!): PartnerCodeRequest
 
   """Get a single `PartnerNonCashItem`."""
   partnerNonCashItem(rowId: UUID!): PartnerNonCashItem
@@ -11950,6 +12163,14 @@ type Query implements Node {
     """
     id: ID!
   ): PartnerApplication
+
+  """Reads a single `PartnerCodeRequest` using its globally unique `ID`."""
+  partnerCodeRequestById(
+    """
+    The globally unique `ID` to be used in selecting a single `PartnerCodeRequest`.
+    """
+    id: ID!
+  ): PartnerCodeRequest
 
   """Reads a single `PartnerNonCashItem` using its globally unique `ID`."""
   partnerNonCashItemById(
@@ -12787,6 +13008,40 @@ type Query implements Node {
     orderBy: [PartnerApplicationOrderBy!] = [PRIMARY_KEY_ASC]
   ): PartnerApplicationConnection
 
+  """Reads and enables pagination through a set of `PartnerCodeRequest`."""
+  partnerCodeRequests(
+    """Only read the first `n` values of the set."""
+    first: Int
+
+    """Only read the last `n` values of the set."""
+    last: Int
+
+    """
+    Skip the first `n` values from our `after` cursor, an alternative to cursor
+    based pagination. May not be used with `last`.
+    """
+    offset: Int
+
+    """Read all values in the set before (above) this cursor."""
+    before: Cursor
+
+    """Read all values in the set after (below) this cursor."""
+    after: Cursor
+
+    """
+    A condition to be used in determining which values should be returned by the collection.
+    """
+    condition: PartnerCodeRequestCondition
+
+    """
+    A filter to be used in determining which values should be returned by the collection.
+    """
+    filter: PartnerCodeRequestFilter
+
+    """The method to use when ordering `PartnerCodeRequest`."""
+    orderBy: [PartnerCodeRequestOrderBy!] = [PRIMARY_KEY_ASC]
+  ): PartnerCodeRequestConnection
+
   """Reads and enables pagination through a set of `PartnerNonCashItem`."""
   partnerNonCashItems(
     """Only read the first `n` values of the set."""
@@ -13407,6 +13662,9 @@ type Query implements Node {
   has synced since. Any member of the workspace.
   """
   partnerImportStatus(organizationId: String!): PartnerImportStatus!
+
+  """A partner's guide, from their live code and the program's settings"""
+  partnerGuide(partnerId: UUID!): PartnerGuide
 
   """
   Mantle's welcome email, used by a program with none of its own, and
@@ -14312,6 +14570,18 @@ type Mutation {
     """
     input: DeclinePartnerApplicationInput!
   ): DeclinePartnerApplicationPayload
+
+  """
+  Approve or decline a code a partner asked for. Approving adds it beside
+  the code they have, which keeps working. Sends nothing. Owners and
+  admins, with Partners on.
+  """
+  reviewPartnerCodeRequest(
+    """
+    The exclusive input argument for this mutation. An object type, make sure to see documentation for this object’s fields.
+    """
+    input: ReviewPartnerCodeRequestInput!
+  ): ReviewPartnerCodeRequestPayload
 
   """
   Dispatch a partner: give them a code named after them when they

@@ -30,6 +30,7 @@ import IssueCreditPlugin from "lib/graphql/plugins/issueCredit.plugin";
 import KeystoneFormMessagePlugin from "lib/graphql/plugins/keystoneFormMessage.plugin";
 import ListingTemplatesPlugin from "lib/graphql/plugins/listingTemplates.plugin";
 import PartnerApplicationsPlugin from "lib/graphql/plugins/partnerApplications.plugin";
+import PartnerDashboardPlugin from "lib/graphql/plugins/partnerDashboard.plugin";
 import PartnerDispatchPlugin from "lib/graphql/plugins/partnerDispatch.plugin";
 import PartnerFeedPlugin from "lib/graphql/plugins/partnerFeed.plugin";
 import PartnerLifecyclePlugin from "lib/graphql/plugins/partnerLifecycle.plugin";
@@ -94,6 +95,7 @@ const graphilePreset: GraphileConfig.Preset = {
     PartnersPlugin,
     PartnerOnboardingPlugin,
     PartnerApplicationsPlugin,
+    PartnerDashboardPlugin,
     PartnerDispatchPlugin,
     PartnerProspectsPlugin,
     PartnerFeedPlugin,

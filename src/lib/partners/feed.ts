@@ -118,7 +118,7 @@ const partnerFeedState = async (
             (SELECT rc.code FROM referral_code rc
               WHERE rc.partner_id = pa.id AND rc.channel = 'etsy'
                 AND rc.active AND NOT rc.etsy_coupon_pending
-              ORDER BY rc.created_at, rc.code LIMIT 1) AS live_code,
+              ORDER BY rc.created_at DESC, rc.code LIMIT 1) AS live_code,
             (SELECT rc.code FROM referral_code rc
               WHERE rc.partner_id = pa.id AND rc.channel = 'etsy'
               ORDER BY rc.active DESC, rc.created_at DESC, rc.code
