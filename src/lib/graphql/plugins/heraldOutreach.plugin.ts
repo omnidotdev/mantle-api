@@ -80,9 +80,12 @@ const HeraldOutreachPlugin = makeExtendSchemaPlugin({
               });
               return { audienceId: audience.id, created: audience.created };
             } catch (error) {
+              const { default: describeError } = await import(
+                "lib/logging/describeError"
+              );
               console.error("[Mantle API] start_herald_email_error", {
                 organizationId: args.organizationId,
-                error: error instanceof Error ? error.message : "unknown error",
+                error: describeError(error),
               });
               throw new GraphQLError(
                 "Couldn't start the email in Herald. Check that Herald is connected and can read your contacts in Settings.",

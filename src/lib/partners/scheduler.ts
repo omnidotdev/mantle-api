@@ -16,6 +16,7 @@
 import { sql } from "drizzle-orm";
 
 import { dbPool } from "lib/db/db";
+import describeError from "lib/logging/describeError";
 import { isTimeZone, localDay } from "lib/time/localDay";
 import { emitCommissionEvents } from "./ledger";
 import { sendOwnerDigest } from "./notify";
@@ -97,7 +98,7 @@ const approveWorkspace = async (
         );
     } catch (err) {
       console.warn(
-        `[partners] ${organizationId}: approving commissions failed (${err instanceof Error ? err.message : "unknown error"})`,
+        `[partners] ${organizationId}: approving commissions failed (${describeError(err)})`,
       );
     }
   }
@@ -144,7 +145,7 @@ const tick = async () => {
     await reconcileOnboarding(dbPool);
   } catch (err) {
     console.warn(
-      `[partners] onboarding reconcile failed (${err instanceof Error ? err.message : "unknown error"})`,
+      `[partners] onboarding reconcile failed (${describeError(err)})`,
     );
   }
 
@@ -152,7 +153,7 @@ const tick = async () => {
     await prunePendingAdjustments(dbPool);
   } catch (err) {
     console.warn(
-      `[partners] pruning kept refunds failed (${err instanceof Error ? err.message : "unknown error"})`,
+      `[partners] pruning kept refunds failed (${describeError(err)})`,
     );
   }
 
@@ -160,7 +161,7 @@ const tick = async () => {
     await pruneUnreferredInvoices(dbPool);
   } catch (err) {
     console.warn(
-      `[partners] pruning kept invoices failed (${err instanceof Error ? err.message : "unknown error"})`,
+      `[partners] pruning kept invoices failed (${describeError(err)})`,
     );
   }
 
@@ -184,14 +185,12 @@ const tick = async () => {
         lastRunDays.set(workspace.organizationId, day);
       } catch (err) {
         console.warn(
-          `[partners] ${workspace.organizationId}: daily jobs failed (${err instanceof Error ? err.message : "unknown error"})`,
+          `[partners] ${workspace.organizationId}: daily jobs failed (${describeError(err)})`,
         );
       }
     }
   } catch (err) {
-    console.warn(
-      `[partners] daily jobs failed (${err instanceof Error ? err.message : "unknown error"})`,
-    );
+    console.warn(`[partners] daily jobs failed (${describeError(err)})`);
   } finally {
     running = false;
   }

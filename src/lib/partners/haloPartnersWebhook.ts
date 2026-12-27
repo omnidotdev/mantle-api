@@ -2,6 +2,7 @@ import { Elysia, t } from "elysia";
 
 import { HALO_PARTNERS_WEBHOOK_SECRET } from "lib/config/env.config";
 import { dbPool } from "lib/db/db";
+import describeError from "lib/logging/describeError";
 import {
   eventTime,
   occurredTime,
@@ -312,7 +313,7 @@ export const createHaloPartnersWebhook = ({
       } catch (err) {
         console.error(
           `[Halo partners] failed to record ${type}:`,
-          err instanceof Error ? err.message : "unknown error",
+          describeError(err),
         );
         set.status = 500;
         return { error: "Internal Server Error" };

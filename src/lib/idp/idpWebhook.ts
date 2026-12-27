@@ -8,6 +8,7 @@ import {
 } from "lib/config/env.config";
 import { dbPool } from "lib/db/db";
 import { deleteOrganizationData } from "lib/idp/deleteOrganizationData";
+import describeError from "lib/logging/describeError";
 import { forgetReferredUser } from "lib/partners/omniReferrals";
 import { deleteWorkspacePrintFiles, printFiles } from "lib/printFiles";
 
@@ -131,7 +132,7 @@ export const createIdpWebhook = ({
         } catch (err) {
           console.error(
             "[IDP Webhook] user.deleted failed:",
-            err instanceof Error ? err.message : "unknown error",
+            describeError(err),
           );
           set.status = 500;
           return { error: "Internal Server Error" };
@@ -168,7 +169,7 @@ export const createIdpWebhook = ({
       } catch (err) {
         console.error(
           `[IDP Webhook] organization.deleted for ${organizationId} failed`,
-          err,
+          describeError(err),
         );
         set.status = 500;
         return { error: "Internal Server Error" };

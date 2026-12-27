@@ -18,6 +18,7 @@ import { Elysia, t } from "elysia";
 import { dbPool } from "lib/db/db";
 import { productVariantTable } from "lib/db/schema";
 import { authenticateRequest } from "lib/graphql/plugins/authentication.plugin";
+import describeError from "lib/logging/describeError";
 import { printFiles } from "lib/printFiles";
 import { PRINT_FILE_CONTENT_TYPE } from "./storage";
 
@@ -95,7 +96,7 @@ export const createPrintFileDownloadRoute = ({
       } catch (err) {
         console.error(
           `[Print files] Reading the print file of variant ${params.variantId} failed`,
-          err,
+          describeError(err),
         );
         set.status = 502;
         return { error: "The download failed, try again" };

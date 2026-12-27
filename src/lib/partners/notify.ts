@@ -11,6 +11,7 @@ import { sql } from "drizzle-orm";
 
 import { heraldCredentials } from "lib/emailCampaigns";
 import { sendEmail, verifiedDomains } from "lib/herald/client";
+import describeError from "lib/logging/describeError";
 import { personLegalNameSql } from "lib/people/legalName";
 import { localDay } from "lib/time/localDay";
 import { codeAlerts } from "./codes";
@@ -304,7 +305,7 @@ export const sendOwnerDigest = async (
         sql`UPDATE partner_program SET last_digest_on = ${row.previous ?? null}::date WHERE id = ${String(row.id)}`,
       );
     console.warn(
-      `[partners] ${organizationId}: monthly digest failed (${err instanceof Error ? err.message : "unknown error"})`,
+      `[partners] ${organizationId}: monthly digest failed (${describeError(err)})`,
     );
   }
 
@@ -441,7 +442,7 @@ export const sendPayoutStatement = async (
     return "sent";
   } catch (err) {
     console.warn(
-      `[partners] ${organizationId}: payment statement not sent (${err instanceof Error ? err.message : "unknown error"})`,
+      `[partners] ${organizationId}: payment statement not sent (${describeError(err)})`,
     );
     return "failed";
   }

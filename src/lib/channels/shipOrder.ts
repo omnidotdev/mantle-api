@@ -3,7 +3,8 @@ import { and, eq, sql } from "drizzle-orm";
 import { getProvider } from "lib/channels";
 import { channelConnectionTable } from "lib/db/schema/channelConnection.table";
 import { channelOrderTable } from "lib/db/schema/channelOrder.table";
-import { ChannelRejectedError, describeError } from "./errors";
+import describeError from "lib/logging/describeError";
+import { ChannelRejectedError } from "./errors";
 import { MANUAL_PROVIDER } from "./manualOrder";
 import { refreshConnection } from "./store";
 
@@ -288,7 +289,7 @@ export const shipOrder = async (
     await releaseClaim(db, order.id, claimedAt);
     if (err instanceof ChannelRejectedError) {
       console.warn(
-        `[orders] marking order ${order.id} shipped was rejected: ${err.message}`,
+        `[orders] marking order ${order.id} shipped was rejected: ${describeError(err)}`,
       );
       throw rejectionError(err);
     }

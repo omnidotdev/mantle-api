@@ -19,6 +19,7 @@
  */
 
 import { BILLING_BYPASS_ORG_IDS } from "lib/config/env.config";
+import describeError from "lib/logging/describeError";
 import { APP_ID, providers } from "lib/providers";
 
 import type {
@@ -212,7 +213,7 @@ const saveSnapshot = async (
   } catch (err) {
     console.warn(
       "[entitlements] could not save the plan snapshot:",
-      err instanceof Error ? err.message : err,
+      describeError(err),
     );
   }
 };
@@ -232,7 +233,7 @@ const dropSnapshot = async (organizationId: string): Promise<void> => {
   } catch (err) {
     console.warn(
       "[entitlements] could not clear the plan snapshot:",
-      err instanceof Error ? err.message : err,
+      describeError(err),
     );
   }
 };
@@ -274,7 +275,7 @@ const loadSnapshot = async (
   } catch (err) {
     console.warn(
       "[entitlements] could not read the plan snapshot:",
-      err instanceof Error ? err.message : err,
+      describeError(err),
     );
     return null;
   }
@@ -369,7 +370,7 @@ export const resolveLimits = async (
   } catch (err) {
     console.error(
       "[entitlements] lookup failed, using the last known plan (or none):",
-      err instanceof Error ? err.message : err,
+      describeError(err),
     );
     resolved = await onOutage(organizationId);
   }

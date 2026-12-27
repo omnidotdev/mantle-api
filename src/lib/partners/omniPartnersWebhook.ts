@@ -6,6 +6,7 @@ import {
 } from "lib/config/env.config";
 import { dbPool } from "lib/db/db";
 import { bypassOrganizationIds } from "lib/entitlements";
+import describeError from "lib/logging/describeError";
 import { eventTime, readVortexEvent } from "lib/vortex/signedEvent";
 import { recordChannelDispute } from "./disputes";
 import { emitCommissionEvents } from "./ledger";
@@ -288,7 +289,7 @@ export const createOmniPartnersWebhook = ({
       } catch (err) {
         console.error(
           `[Omni partners] failed to record ${String(event.type)}:`,
-          err instanceof Error ? err.message : "unknown error",
+          describeError(err),
         );
         set.status = 500;
         return { error: "Internal Server Error" };

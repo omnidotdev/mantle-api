@@ -4,6 +4,7 @@ import { PEOPLE_READ_SCOPE, createApiKey, revokeApiKey } from "lib/apiKeys";
 import { API_KEY_PEPPER, API_PUBLIC_URL } from "lib/config/env.config";
 import { HERALD_PROVIDER } from "lib/emailCampaigns";
 import { linkMantle } from "lib/herald/client";
+import describeError from "lib/logging/describeError";
 
 import type { dbPool } from "lib/db/db";
 import type { HeraldFetch } from "lib/herald/client";
@@ -61,7 +62,7 @@ export const linkHeraldContacts = async (
     // Keys are never logged; Herald errors carry only the status
     console.warn(
       "Could not link Mantle contacts to Herald:",
-      err instanceof Error ? err.message : err,
+      describeError(err),
     );
     await revokeApiKey(db, key.rowId);
     return false;

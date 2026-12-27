@@ -15,6 +15,7 @@
 
 import { GraphQLError } from "graphql";
 
+import describeError from "lib/logging/describeError";
 import { providers } from "lib/providers";
 
 import type { WardenRelation } from "@omnidotdev/providers";
@@ -62,7 +63,7 @@ export const isDeniedByWarden = async ({
   } catch (err) {
     console.warn(
       "[authz] Warden check unavailable, falling back to JWT workspace claims:",
-      err instanceof Error ? err.message : err,
+      describeError(err),
     );
     return false;
   }
@@ -143,10 +144,7 @@ export const withHydratedRoles = async (
   try {
     rich = await hydrate();
   } catch (err) {
-    console.warn(
-      "[auth] workspace role lookup failed:",
-      err instanceof Error ? err.message : err,
-    );
+    console.warn("[auth] workspace role lookup failed:", describeError(err));
   }
   if (!rich) return claims;
 

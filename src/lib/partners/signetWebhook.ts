@@ -7,6 +7,7 @@ import {
   SIGNET_EVENTS_WEBHOOK_SECRET,
 } from "lib/config/env.config";
 import { dbPool } from "lib/db/db";
+import describeError from "lib/logging/describeError";
 import { workspaceDay } from "lib/time/workspaceTimeZone";
 import {
   recordCompleted,
@@ -167,7 +168,7 @@ export const createSignetWebhook = ({
       } catch (err) {
         console.error(
           "[Signet events] failed to record a partner onboarding event:",
-          err instanceof Error ? err.message : "unknown error",
+          describeError(err),
         );
         set.status = 500;
         return { error: "Internal Server Error" };

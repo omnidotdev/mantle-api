@@ -17,6 +17,7 @@ import {
   PARTNER_PORTALS_SOURCE_KEY,
 } from "lib/config/env.config";
 import { dbPool } from "lib/db/db";
+import describeError from "lib/logging/describeError";
 import { requestCodeChange } from "./codeRequests";
 import { brandName } from "./emails";
 import { buildGuide, guidePageLink, loadGuideFacts } from "./guide";
@@ -163,7 +164,7 @@ export const handlePortal = async (
         // Not awaited, so the answer takes as long whether or not they exist
         requestSignInCode(db, programId, email, deps).catch((err) =>
           console.warn(
-            `[partners] dashboard sign-in code failed (${err instanceof Error ? err.name : "unknown error"})`,
+            `[partners] dashboard sign-in code failed (${describeError(err)})`,
           ),
         );
         return html(codePage(brand, email));
@@ -284,7 +285,7 @@ const partnerPortalRoutes = (
         return await handlePortal(request, host, programId);
       } catch (err) {
         console.error(
-          `[partners] dashboard request failed (${err instanceof Error ? err.name : "unknown error"})`,
+          `[partners] dashboard request failed (${describeError(err)})`,
         );
         return new Response("Something went wrong. Try again in a minute.", {
           status: 500,

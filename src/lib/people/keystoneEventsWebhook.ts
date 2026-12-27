@@ -3,6 +3,7 @@ import { Elysia, t } from "elysia";
 import { KEYSTONE_EVENTS_WEBHOOK_SECRET } from "lib/config/env.config";
 import { dbPool } from "lib/db/db";
 import { readFormSubmission } from "lib/keystone/formSubmissions";
+import describeError from "lib/logging/describeError";
 import { addProductPerson } from "lib/people/productPeople";
 import { eventTime, readVortexEvent } from "lib/vortex/signedEvent";
 
@@ -111,7 +112,7 @@ export const createKeystoneEventsWebhook = ({
       } catch (err) {
         console.error(
           "[Keystone events] failed to add form sender:",
-          err instanceof Error ? err.message : "unknown error",
+          describeError(err),
         );
         set.status = 500;
         return { error: "Internal Server Error" };

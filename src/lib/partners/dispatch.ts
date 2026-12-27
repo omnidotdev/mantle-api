@@ -15,6 +15,7 @@
 import { sql } from "drizzle-orm";
 
 import { sendEmail } from "lib/herald/client";
+import describeError from "lib/logging/describeError";
 import { legalName } from "lib/people/legalName";
 import { workspaceDay } from "lib/time/workspaceTimeZone";
 import { formatWholeMoney, partnerRulesSql, rateText } from "./agreement";
@@ -317,7 +318,7 @@ export const dispatchPartner = async (
                WHERE id = ${partnerId}`,
         );
         console.warn(
-          `[partners] ${organizationId}: welcome email to partner ${partnerId} failed (${err instanceof Error ? err.message : "unknown error"})`,
+          `[partners] ${organizationId}: welcome email to partner ${partnerId} failed (${describeError(err)})`,
         );
         return refuse(
           onboardingSent

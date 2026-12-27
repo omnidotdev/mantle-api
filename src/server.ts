@@ -23,8 +23,13 @@ import {
 import graphilePreset from "lib/config/graphile.config";
 import { dbPool, pgPool } from "lib/db/db";
 import createGraphqlContext from "lib/graphql/createGraphqlContext";
-import { armorPlugin, authenticationPlugin } from "lib/graphql/plugins";
+import {
+  armorPlugin,
+  authenticationPlugin,
+  useSafeQueryErrors,
+} from "lib/graphql/plugins";
 import idpWebhook from "lib/idp/idpWebhook";
+import safeYogaLogger from "lib/logging/safeYogaLogger";
 import { maintenanceMiddleware } from "lib/middleware/maintenance";
 import haloPartnersWebhook from "lib/partners/haloPartnersWebhook";
 import omniPartnersWebhook from "lib/partners/omniPartnersWebhook";
@@ -117,10 +122,14 @@ app.use(
     schema,
     context: createGraphqlContext,
     graphiql: isDevEnv,
+    // without the messages of the errors it masks
+    logging: safeYogaLogger,
     plugins: [
       ...armorPlugin,
       authenticationPlugin,
       isProdEnv && useDisableIntrospection(),
+      // before the trace records errors
+      useSafeQueryErrors(),
       // Variables and results carry customer records (contacts, invoices,
       // the workspace profile), so they stay out of traces
       // Record operation names and timing only: variables, results, the

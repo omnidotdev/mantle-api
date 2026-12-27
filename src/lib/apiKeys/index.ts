@@ -2,6 +2,7 @@ import { createHmac, randomBytes } from "node:crypto";
 
 import { sql } from "drizzle-orm";
 
+import describeError from "lib/logging/describeError";
 import {
   CATALOG_READ_SCOPE,
   CHANNELS_READ_SCOPE,
@@ -193,10 +194,7 @@ export const verifyApiKey = async (
     );
   } catch (err) {
     // Recording use is best effort; the read itself goes ahead
-    console.warn(
-      "Could not record API key use:",
-      err instanceof Error ? err.message : err,
-    );
+    console.warn("Could not record API key use:", describeError(err));
   }
 
   return {

@@ -460,6 +460,9 @@ type SetRuleInput = {
 const followDefaultRate = EXPORTABLE(
   () => async (input: { organizationId: string; programId: string }) => {
     const { dbPool } = await import("lib/db/db");
+    const { default: describeError } = await import(
+      "lib/logging/describeError"
+    );
     const { followDefaultRates } = await import("lib/partners/termsVersion");
 
     try {
@@ -470,7 +473,7 @@ const followDefaultRate = EXPORTABLE(
       );
     } catch (err) {
       console.warn(
-        `[partners] ${input.organizationId}: raising the terms version after a rate change failed (${err instanceof Error ? err.message : "unknown error"})`,
+        `[partners] ${input.organizationId}: raising the terms version after a rate change failed (${describeError(err)})`,
       );
     }
   },

@@ -100,9 +100,12 @@ const HeraldEmailActivityPlugin = makeExtendSchemaPlugin({
                 })),
               };
             } catch (error) {
+              const { default: describeError } = await import(
+                "lib/logging/describeError"
+              );
               console.error("[Mantle API] herald_email_activity_error", {
                 organizationId: args.organizationId,
-                error: error instanceof Error ? error.message : "unknown error",
+                error: describeError(error),
               });
               throw new GraphQLError(
                 "Couldn't load email activity from Herald",

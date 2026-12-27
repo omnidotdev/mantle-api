@@ -34,8 +34,9 @@ const markOrderShipped = EXPORTABLE(
       const { assertWorkspaceAccess } = await import(
         "lib/graphql/workspaceAccess"
       );
-      const { ChannelScopeError, describeError } = await import(
-        "lib/channels/errors"
+      const { ChannelScopeError } = await import("lib/channels/errors");
+      const { default: describeError } = await import(
+        "lib/logging/describeError"
       );
       const { ShipOrderError, loadOrder, shipOrder } = await import(
         "lib/channels/shipOrder"

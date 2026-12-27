@@ -1,3 +1,5 @@
+import namedError from "lib/logging/namedError";
+
 import type { ChannelAuth } from "../types";
 
 export const ETSY_API_BASE = "https://openapi.etsy.com/v3/application";
@@ -24,9 +26,12 @@ export class EtsyApiError extends Error {
 export const etsyApiKey = (): string => {
   const apiKey = process.env.ETSY_API_KEY;
 
-  if (!apiKey) throw new Error("ETSY_API_KEY is not set");
+  if (!apiKey) throw namedError("EtsyApiKeyMissing", "ETSY_API_KEY is not set");
   if (!apiKey.includes(":")) {
-    throw new Error("ETSY_API_KEY must be `keystring:shared_secret`");
+    throw namedError(
+      "EtsyApiKeyMalformed",
+      "ETSY_API_KEY must be `keystring:shared_secret`",
+    );
   }
 
   return apiKey;
@@ -140,7 +145,7 @@ export const etsyRequest = async <T>(
 /** The connection's Etsy shop id, required by every shop-scoped call */
 export const shopIdOf = (auth: ChannelAuth): string => {
   if (!auth.externalShopId) {
-    throw new Error("The Etsy connection has no shop id");
+    throw namedError("EtsyShopIdMissing", "The Etsy connection has no shop id");
   }
   return auth.externalShopId;
 };

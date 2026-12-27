@@ -96,9 +96,12 @@ const KeystoneFormMessagePlugin = makeExtendSchemaPlugin({
                 message: read.message.message ?? null,
               };
             } catch (error) {
+              const { default: describeError } = await import(
+                "lib/logging/describeError"
+              );
               console.error("[Mantle API] keystone_form_message_error", {
                 organizationId: args.organizationId,
-                error: error instanceof Error ? error.message : "unknown error",
+                error: describeError(error),
               });
 
               return { status: "unavailable", ...reference };

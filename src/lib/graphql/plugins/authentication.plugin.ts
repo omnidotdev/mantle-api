@@ -21,6 +21,7 @@ import {
   personalWorkspaceFallback,
 } from "lib/config/env.config";
 import { dbPool } from "lib/db/db";
+import describeError from "lib/logging/describeError";
 
 import type { ResolveUserFn } from "@envelop/generic-auth";
 import type { Plugin } from "graphql-yoga";
@@ -249,7 +250,7 @@ const resolveCaller = async (
       name: claims.name,
     };
   } catch (err) {
-    console.error("[auth] JWT verify failed:", err);
+    console.error("[auth] JWT verify failed:", describeError(err));
     (ctx as GraphQLContext).organizationIds = [];
     (ctx as GraphQLContext).organizations = [];
     (ctx as GraphQLContext).pgSettings = ANONYMOUS_PG_SETTINGS;
