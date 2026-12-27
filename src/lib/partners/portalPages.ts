@@ -76,7 +76,7 @@ const errorBox = (error?: string | null) =>
 export const signInPage = (brand: PortalBrand, error?: string | null) =>
   page(
     brand,
-    "Sign in",
+    "Sign In",
     `<div class="card narrow">${errorBox(error)}<h1>Partner Sign In</h1><p class="muted">Enter the email we have for you, and we'll send you a code.</p><br><form method="post" action="/sign-in"><label for="email">Email</label><input id="email" name="email" type="email" autocomplete="email" maxlength="254" required><br><br><button>Email me a code</button></form></div>`,
   );
 
