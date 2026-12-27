@@ -330,7 +330,7 @@ export const loadAgreementSource = async (
                  s.signer_title,
                  (SELECT rc.code FROM referral_code rc
                    WHERE rc.partner_id = p.id
-                   ORDER BY rc.active DESC, rc.created_at LIMIT 1) AS code,
+                   ORDER BY rc.active DESC, rc.etsy_coupon_pending, rc.created_at DESC LIMIT 1) AS code,
                  ${partnerRulesSql(today)}
             FROM partner p
             JOIN partner_program prog ON prog.id = p.program_id

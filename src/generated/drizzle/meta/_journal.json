@@ -540,6 +540,13 @@
       "when": 1798312493026,
       "tag": "0076_jazzy_maria_hill",
       "breakpoints": true
+    },
+    {
+      "idx": 77,
+      "version": "7",
+      "when": 1798402925673,
+      "tag": "0077_good_vertigo",
+      "breakpoints": true
     }
   ]
 }

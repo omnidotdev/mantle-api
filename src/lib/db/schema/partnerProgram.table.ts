@@ -89,6 +89,23 @@ export const partnerProgramTable = pgTable(
      */
     welcomeSubject: text("welcome_subject"),
     welcomeMessage: text("welcome_message"),
+    /**
+     * The brand site partners can link to when their code lives on Etsy, e.g.
+     * https://matterforge.io; its pages take `?partner=<code>` and pass the
+     * code on to the shop
+     */
+    guideSite: text("guide_site"),
+    /**
+     * The partner guide and dashboard (lib/partners/guide): the brand color
+     * as #rrggbb, a small PNG logo as a data URI, and the owner's own lines,
+     * one per line. A page is `Label | /path`; notes and posting rules are
+     * plain sentences, and Mantle's own posting rules are used when unset
+     */
+    guideAccent: text("guide_accent"),
+    guideLogo: text("guide_logo"),
+    guidePages: text("guide_pages"),
+    guideNotes: text("guide_notes"),
+    guidePosting: text("guide_posting"),
     /** When Etsy orders were last imported (kept by the import) */
     lastImportAt: timestamp("last_import_at", {
       precision: 6,
@@ -135,6 +152,22 @@ export const partnerProgramTable = pgTable(
     check(
       "partner_program_halo_store_url_check",
       sql`${table.haloStoreUrl} is null or ${table.haloStoreUrl} ~ '^https://[a-z0-9.-]+[a-z0-9]$'`,
+    ),
+    check(
+      "partner_program_guide_site_check",
+      sql`${table.guideSite} is null or ${table.guideSite} ~ '^https://[a-z0-9.-]+[a-z0-9]$'`,
+    ),
+    check(
+      "partner_program_guide_accent_check",
+      sql`${table.guideAccent} is null or ${table.guideAccent} ~ '^#[0-9a-f]{6}$'`,
+    ),
+    check(
+      "partner_program_guide_logo_check",
+      sql`${table.guideLogo} is null or (${table.guideLogo} like 'data:image/png_base64,%' and length(${table.guideLogo}) <= 150000)`,
+    ),
+    check(
+      "partner_program_guide_text_check",
+      sql`length(coalesce(${table.guidePages}, '')) <= 2000 and length(coalesce(${table.guideNotes}, '')) <= 2000 and length(coalesce(${table.guidePosting}, '')) <= 4000`,
     ),
     check(
       "partner_program_terms_version_check",

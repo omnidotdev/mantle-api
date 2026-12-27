@@ -136,8 +136,63 @@ export interface PartnerCode {
   created: boolean;
 }
 
+/** Store a new code, left pending where the owner creates it by hand */
+const insertCode = async (
+  tx: Tx,
+  input: {
+    organizationId: string;
+    partnerId: string;
+    code: string;
+    channel: CodeChannel;
+  },
+): Promise<{ pending: boolean }> => {
+  const pending =
+    (await CHANNEL_CODE_CREATORS[input.channel](input.code)) === "manual";
+  // A program on no channel keeps the column's default
+  const channel = input.channel === "none" ? "etsy" : input.channel;
+  await tx.execute(
+    sql`INSERT INTO referral_code (organization_id, partner_id, code, channel, etsy_coupon_pending)
+        VALUES (${input.organizationId}, ${input.partnerId}, ${input.code}, ${channel}, ${pending})`,
+  );
+
+  return { pending };
+};
+
+/** Runs codes.ts statements inside a transaction */
+const queryIn =
+  (tx: Tx): CodeQuery =>
+  async (text, values) =>
+    (await tx.execute(bindPositional(text, values))).rows as Record<
+      string,
+      unknown
+    >[];
+
 /**
- * The partner's active code (the oldest), else a new one: the code asked
+ * Give a partner another code beside the ones they have, which keep working.
+ * Refused when any partner holds or earned with it
+ */
+export const addPartnerCode = async (
+  tx: Tx,
+  input: {
+    organizationId: string;
+    partnerId: string;
+    code: string;
+    channel: CodeChannel;
+  },
+): Promise<{ pending: boolean }> => {
+  const reason = await codeUnavailableReason(
+    queryIn(tx),
+    input.organizationId,
+    input.code,
+    input.partnerId,
+  );
+  if (reason) refuse(reason, "CODE_TAKEN");
+
+  return insertCode(tx, input);
+};
+
+/**
+ * The partner's current code (the newest one live, else the newest pending), else a new one: the code asked
  * for, or the first free one named after them. A new code on a channel with
  * no coupon API is left pending for the owner to create there. On a program
  * whose partners share a referral link, a code the link cannot carry is
@@ -167,7 +222,7 @@ export const ensurePartnerCode = async (
     await tx.execute(
       sql`SELECT code, etsy_coupon_pending FROM referral_code
            WHERE partner_id = ${input.partnerId} AND active
-           ORDER BY created_at LIMIT 1`,
+           ORDER BY etsy_coupon_pending, created_at DESC LIMIT 1`,
     )
   ).rows as Array<{ code: string; etsy_coupon_pending: boolean }>;
   if (held) refuseForLink(held.code);
@@ -178,11 +233,7 @@ export const ensurePartnerCode = async (
       created: false,
     };
 
-  const query: CodeQuery = async (text, values) =>
-    (await tx.execute(bindPositional(text, values))).rows as Record<
-      string,
-      unknown
-    >[];
+  const query = queryIn(tx);
 
   if (input.code) refuseForLink(input.code);
 
@@ -211,14 +262,7 @@ export const ensurePartnerCode = async (
       "CODE_TAKEN",
     );
 
-  const pending =
-    (await CHANNEL_CODE_CREATORS[input.channel](code)) === "manual";
-  // A program on no channel keeps the column's default
-  const channel = input.channel === "none" ? "etsy" : input.channel;
-  await tx.execute(
-    sql`INSERT INTO referral_code (organization_id, partner_id, code, channel, etsy_coupon_pending)
-        VALUES (${input.organizationId}, ${input.partnerId}, ${code}, ${channel}, ${pending})`,
-  );
+  const { pending } = await insertCode(tx, { ...input, code });
 
   return { code, pending, created: true };
 };
