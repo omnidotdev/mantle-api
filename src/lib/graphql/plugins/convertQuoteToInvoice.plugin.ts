@@ -73,6 +73,12 @@ const ConvertQuoteToInvoicePlugin = makeExtendSchemaPlugin({
   typeDefs: gql`
 		input ConvertQuoteToInvoiceInput {
 			quoteId: UUID!
+			"""
+			The caller's IANA time zone (e.g. America/Chicago), for the invoice's
+			issue date and number when the workspace has no time zone set.
+			Defaults to UTC
+			"""
+			timeZone: String
 		}
 
 		type ConvertQuoteSkippedLineItem {
@@ -102,16 +108,15 @@ const ConvertQuoteToInvoicePlugin = makeExtendSchemaPlugin({
         () =>
           async (
             _parent: unknown,
-            args: { input: { quoteId: string } },
+            args: { input: { quoteId: string; timeZone?: string } },
             context: Context,
           ) => {
             // Lazy imports to avoid capturing class instances in EXPORTABLE
             const { GraphQLError } = await import("graphql");
             const { pgPool } = await import("lib/db/db");
             const { withTransaction } = await import("lib/db/transaction");
-            const { nextDocumentNumber } = await import(
-              "lib/documents/documentNumber"
-            );
+            const { datePartsIn, documentTimeZone, nextDocumentNumber } =
+              await import("lib/documents/documentNumber");
             const { hasRoomFor, resolveLimits } = await import(
               "lib/entitlements"
             );
@@ -128,7 +133,7 @@ const ConvertQuoteToInvoicePlugin = makeExtendSchemaPlugin({
               toBillTo,
             } = await import("lib/quotes/quoteToInvoice");
 
-            const { quoteId } = args.input;
+            const { quoteId, timeZone } = args.input;
 
             const notFound = () =>
               new GraphQLError("Quote not found", {
@@ -258,14 +263,22 @@ const ConvertQuoteToInvoicePlugin = makeExtendSchemaPlugin({
                 organizationId,
                 documentType: "invoice",
                 companyId: quote.company_id,
+                timeZone,
               });
+
+              // Issued on the workspace's day (else the caller's), not the
+              // server's (UTC)
+              const today = datePartsIn(
+                new Date(),
+                await documentTimeZone(query, organizationId, timeZone),
+              );
 
               const [created] = await query<{ id: string }>(
                 `INSERT INTO invoice
                    (organization_id, invoice_number, company_id, contact_id,
                     bill_to, status, issue_date, notes, currency, tax_rate)
                  VALUES ($1, $2, $3, $4, $5, 'draft',
-                         (now() AT TIME ZONE 'UTC')::date, $6, $7, $8)
+                         $9::date, $6, $7, $8)
                  RETURNING id`,
                 [
                   organizationId,
@@ -282,6 +295,7 @@ const ConvertQuoteToInvoicePlugin = makeExtendSchemaPlugin({
                   quote.notes?.trim() ? quote.notes : null,
                   quote.currency || "USD",
                   quote.tax_rate,
+                  `${today.year}-${today.month}-${today.day}`,
                 ],
               );
               if (!created) throw new Error("Invoice was not created");

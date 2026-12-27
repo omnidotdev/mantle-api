@@ -204,6 +204,32 @@ describe("channel order sync", () => {
     expect(await emitted()).toHaveLength(2);
   });
 
+  test("a stored order follows Etsy's raw status and coupon amount", async () => {
+    await seedEtsyConnection(ctx.pool, ORG);
+    mockReceipts(() => receipts);
+    await syncOrders(ctx.db, ORG);
+
+    receipts[0] = {
+      ...receipts[0]!,
+      status: "Partially Refunded",
+      discount_amt: { amount: 90, divisor: 100, currency_code: "USD" },
+    };
+    const { actions } = await syncOrders(ctx.db, ORG);
+
+    expect(actions.map((a) => [a.externalId, a.action])).toEqual([
+      ["3456789012", "update"],
+      ["3456789013", "unchanged"],
+    ]);
+    const { rows } = await ctx.pool.query(
+      "select metadata from channel_order where external_id = '3456789012'",
+    );
+    expect(rows[0]?.metadata).toEqual({
+      currency: "USD",
+      discount: 0.9,
+      etsyStatus: "Partially Refunded",
+    });
+  });
+
   test("an order first seen cancelled is not stored", async () => {
     await seedEtsyConnection(ctx.pool, ORG);
     receipts = [{ ...receipts[0]!, status: "Canceled" }];

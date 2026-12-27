@@ -1,0 +1,2 @@
+ALTER TABLE "partner_program" ADD COLUMN "halo_store_url" text;--> statement-breakpoint
+ALTER TABLE "partner_program" ADD CONSTRAINT "partner_program_halo_store_url_check" CHECK ("partner_program"."halo_store_url" is null or "partner_program"."halo_store_url" ~ '^https://[a-z0-9.-]+[a-z0-9]$');

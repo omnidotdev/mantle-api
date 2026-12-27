@@ -173,6 +173,11 @@ export type EtsyReceipt = {
   zip: string | null;
   country_iso: string | null;
   grandtotal?: EtsyMoney | null;
+  /**
+   * What a coupon took off the receipt. Etsy's API never says which coupon
+   * code, only the amount
+   */
+  discount_amt?: EtsyMoney | null;
   shipments?: EtsyReceiptShipment[] | null;
   transactions: EtsyTransaction[];
 };

@@ -62,6 +62,18 @@ describe("Etsy receipts to channel orders", () => {
     });
   });
 
+  test("keeps a coupon's discount amount (Etsy never says which code)", () => {
+    const order = toChannelOrder({
+      ...SINGLE,
+      discount_amt: { amount: 180, divisor: 100, currency_code: "USD" },
+    });
+    expect(order?.metadata).toEqual({
+      currency: "USD",
+      discount: 1.8,
+      etsyStatus: "Paid",
+    });
+  });
+
   test("maps a multi-quantity, multi-line receipt with the unit price per line", () => {
     const order = toChannelOrder(MULTI)!;
 

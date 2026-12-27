@@ -147,6 +147,13 @@ const orderChanges = (
   if (!stored.shippedAt && order.shippedAt && status === "shipped") {
     changes.shippedAt = order.shippedAt.toISOString();
   }
+  // The channel's own fields (its raw status after a refund, a coupon's
+  // amount) follow the channel; keys only Mantle wrote are kept
+  const stale = Object.entries(order.metadata).some(
+    ([key, value]) =>
+      JSON.stringify(stored.metadata[key]) !== JSON.stringify(value),
+  );
+  if (stale) changes.metadata = { ...stored.metadata, ...order.metadata };
 
   return changes;
 };

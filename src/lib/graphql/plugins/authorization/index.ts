@@ -1,3 +1,4 @@
+export { default as ModuleGatePlugin } from "./ModuleGate.plugin";
 export {
   OrganizationScopeNestedPlugin,
   RemoveQueryNodePlugin,

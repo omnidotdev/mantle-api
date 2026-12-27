@@ -6,15 +6,24 @@ import { eq, inArray } from "drizzle-orm";
 import {
   apiKeyTable,
   channelConnectionTable,
+  channelOrderLineTable,
+  channelOrderTable,
   companyMemberTable,
   companyTable,
   creditTransactionTable,
   invoiceLineItemTable,
   invoiceTable,
   organizationSettingsTable,
+  partnerApplicationTable,
+  partnerNonCashItemTable,
+  partnerProductPickTable,
+  partnerProgramTable,
+  partnerTable,
   paymentTable,
+  pendingAdjustmentTable,
   personTable,
   productTable,
+  productVariantTable,
   quoteLineItemTable,
   quoteTable,
   supplierTable,
@@ -151,8 +160,75 @@ describe("POST /webhooks/idp organization.deleted", () => {
       prefix: "mk_seed00",
       keyHash: `hash-${organizationId}`,
     });
-    return { invoiceId: invoice.id, companyId: company.id };
+    const [variant] = await db
+      .insert(productVariantTable)
+      .values({ organizationId, productId: product.id, sku: "W-1" })
+      .returning();
+    const [channelOrder] = await db
+      .insert(channelOrderTable)
+      .values({
+        organizationId,
+        provider: "manual",
+        externalId: `order-${organizationId}`,
+        status: "paid",
+        placedAt: "2026-08-03T00:00:00Z",
+      })
+      .returning();
+    if (!variant || !channelOrder) throw new Error("seed failed");
+    await db.insert(channelOrderLineTable).values({
+      channelOrderId: channelOrder.id,
+      externalId: "line-1",
+      productVariantId: variant.id,
+      quantity: 1,
+      unitPrice: "100.00",
+    });
+    const [program] = await db
+      .insert(partnerProgramTable)
+      .values({ organizationId, name: "Partners" })
+      .returning();
+    if (!program) throw new Error("seed failed");
+    const [partner] = await db
+      .insert(partnerTable)
+      .values({ organizationId, programId: program.id, personId: person.id })
+      .returning();
+    if (!partner) throw new Error("seed failed");
+    // Restricts its partner, so a missed delete fails the whole transaction
+    await db.insert(partnerNonCashItemTable).values({
+      organizationId,
+      partnerId: partner.id,
+      kind: "product",
+      description: "Starter kit",
+      retailValue: "40.00",
+      givenOn: "2026-08-04",
+    });
+    await db.insert(partnerApplicationTable).values({
+      organizationId,
+      programId: program.id,
+      partnerId: partner.id,
+      name: "Grace Hopper",
+      email: "grace@example.com",
+      message: "I would love to join",
+    });
+    await db.insert(partnerProductPickTable).values({
+      organizationId,
+      partnerId: partner.id,
+      kind: "collection",
+      value: "Spring",
+    });
+    await db.insert(pendingAdjustmentTable).values({
+      organizationId,
+      channel: "omni",
+      externalOrderId: `inv-${organizationId}`,
+    });
+    return {
+      invoiceId: invoice.id,
+      companyId: company.id,
+      channelOrderId: channelOrder.id,
+    };
   };
+
+  // Rows `seed` adds to tables keyed by organization_id
+  const SEEDED = 18;
 
   const countOrg = async (organizationId: string) => {
     const { db } = ctx;
@@ -167,6 +243,14 @@ describe("POST /webhooks/idp organization.deleted", () => {
       channelConnectionTable,
       organizationSettingsTable,
       apiKeyTable,
+      productVariantTable,
+      channelOrderTable,
+      partnerProgramTable,
+      partnerTable,
+      partnerNonCashItemTable,
+      partnerApplicationTable,
+      partnerProductPickTable,
+      pendingAdjustmentTable,
     ] as const;
     let total = 0;
     for (const table of tables) {
@@ -181,8 +265,8 @@ describe("POST /webhooks/idp organization.deleted", () => {
   };
 
   test("deletes everything the workspace keeps, children included", async () => {
-    const { invoiceId, companyId } = await seed(ORG);
-    expect(await countOrg(ORG)).toBe(10);
+    const { invoiceId, companyId, channelOrderId } = await seed(ORG);
+    expect(await countOrg(ORG)).toBe(SEEDED);
 
     const res = await post(deleted(ORG));
     expect(res.status).toBe(200);
@@ -207,6 +291,12 @@ describe("POST /webhooks/idp organization.deleted", () => {
         .from(companyMemberTable)
         .where(eq(companyMemberTable.companyId, companyId)),
     ).toHaveLength(0);
+    expect(
+      await db
+        .select()
+        .from(channelOrderLineTable)
+        .where(eq(channelOrderLineTable.channelOrderId, channelOrderId)),
+    ).toHaveLength(0);
   });
 
   test("leaves another workspace untouched", async () => {
@@ -215,7 +305,7 @@ describe("POST /webhooks/idp organization.deleted", () => {
 
     await post(deleted(ORG));
 
-    expect(await countOrg(OTHER_ORG)).toBe(10);
+    expect(await countOrg(OTHER_ORG)).toBe(SEEDED);
   });
 
   test("is idempotent: a redelivery acks 200", async () => {
@@ -230,13 +320,13 @@ describe("POST /webhooks/idp organization.deleted", () => {
     expect((await post(deleted(ORG), { signature: "deadbeef" })).status).toBe(
       401,
     );
-    expect(await countOrg(ORG)).toBe(10);
+    expect(await countOrg(ORG)).toBe(SEEDED);
   });
 
   test("fails closed (503) when no secret is configured", async () => {
     await seed(ORG);
     expect((await post(deleted(ORG), { secret: "" })).status).toBe(503);
-    expect(await countOrg(ORG)).toBe(10);
+    expect(await countOrg(ORG)).toBe(SEEDED);
   });
 
   test("rejects an event without an organization id (400)", async () => {

@@ -45,6 +45,7 @@ const productRow = (overrides: Partial<SelectProduct> = {}): SelectProduct => ({
   listingTemplateId: TEMPLATE_ID,
   templateFields: { sign: "Leo" },
   tags: ["leo", "lion gift"],
+  collections: [],
   createdAt: "2026-12-01T00:00:00Z",
   updatedAt: "2026-12-01T00:00:00Z",
   ...overrides,

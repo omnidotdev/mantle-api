@@ -42,6 +42,14 @@ export const {
   // Shared secret Vortex signs Herald events with (opt-outs from Mantle-backed
   // audiences), for POST /webhooks/herald-events
   HERALD_EVENTS_WEBHOOK_SECRET,
+  // Shared secret Vortex signs Keystone events with (site form messages), for
+  // POST /webhooks/keystone-events
+  KEYSTONE_EVENTS_WEBHOOK_SECRET,
+  // Keystone's API, read for a site form sender's details and message (in
+  // cluster in production)
+  KEYSTONE_API_URL = "https://api.keystone.omni.dev",
+  // Key Mantle presents to Keystone to read a site form submission
+  KEYSTONE_FORM_SUBMISSIONS_SERVICE_KEY,
   // Herald (Omni email) API, for workspaces that send email campaigns
   HERALD_API_URL = "https://api.herald.omni.dev",
   // This API's public URL, where Herald delivers campaign events. Defaults to
@@ -58,6 +66,28 @@ export const {
   PRINT_FILES_S3_ACCESS_KEY_ID,
   PRINT_FILES_S3_SECRET_ACCESS_KEY,
   PRINT_FILES_S3_REGION,
+  // Signet (Omni e-signature), for sending a partner their agreement and a
+  // W-9 in one signing request. Unset disables Send onboarding
+  SIGNET_API_URL,
+  // Signet's web app, where a signed document opens (for the tax form link)
+  SIGNET_APP_URL,
+  // Mantle's integration key in Signet (SIGNET_INTEGRATION_KEYS there)
+  SIGNET_INTEGRATION_KEY,
+  // Shared secret Vortex signs Signet document events with, for
+  // POST /webhooks/signet
+  SIGNET_EVENTS_WEBHOOK_SECRET,
+  // The workspace that runs Omni's own partner program: customers referred
+  // through its partners' links, and their paid Omni invoices, credit its
+  // partners. Unset turns subscription referrals off
+  OMNI_PARTNERS_ORGANIZATION_ID,
+  // Shared secret Vortex signs referral and invoice events with
+  // (gatekeeper.user.referred, aether.invoice.paid|refunded), for
+  // POST /webhooks/omni-partners
+  OMNI_PARTNERS_WEBHOOK_SECRET,
+  // Shared secret Vortex signs Halo order events with (halo.order.confirmed,
+  // halo.order.cancelled, halo.payment.refunded), for
+  // POST /webhooks/halo-partners. Unset turns Halo partner orders off
+  HALO_PARTNERS_WEBHOOK_SECRET,
 } = process.env;
 
 /**
@@ -127,6 +157,40 @@ if (!IDP_WEBHOOK_SECRET)
 if (!HERALD_EVENTS_WEBHOOK_SECRET)
   console.warn(
     "HERALD_EVENTS_WEBHOOK_SECRET not set, Herald unsubscribes do not withdraw email consent",
+  );
+if (!KEYSTONE_EVENTS_WEBHOOK_SECRET)
+  console.warn(
+    "KEYSTONE_EVENTS_WEBHOOK_SECRET not set, Keystone form senders are not added to people",
+  );
+if (!KEYSTONE_FORM_SUBMISSIONS_SERVICE_KEY)
+  console.warn(
+    "KEYSTONE_FORM_SUBMISSIONS_SERVICE_KEY not set, Keystone form senders are not added to people and their messages are not shown",
+  );
+if (!SIGNET_API_URL)
+  console.warn(
+    "SIGNET_API_URL not set, partner onboarding through Signet disabled",
+  );
+if (!SIGNET_INTEGRATION_KEY)
+  console.warn(
+    "SIGNET_INTEGRATION_KEY not set, partner onboarding through Signet disabled",
+  );
+if (!SIGNET_APP_URL)
+  console.warn("SIGNET_APP_URL not set, links to signed tax forms disabled");
+if (!SIGNET_EVENTS_WEBHOOK_SECRET)
+  console.warn(
+    "SIGNET_EVENTS_WEBHOOK_SECRET not set, signed partner onboarding is not recorded",
+  );
+if (!OMNI_PARTNERS_ORGANIZATION_ID)
+  console.warn(
+    "OMNI_PARTNERS_ORGANIZATION_ID not set, Omni subscription referrals disabled",
+  );
+else if (!OMNI_PARTNERS_WEBHOOK_SECRET)
+  console.warn(
+    "OMNI_PARTNERS_WEBHOOK_SECRET not set, Omni subscription referrals are not recorded",
+  );
+if (!HALO_PARTNERS_WEBHOOK_SECRET)
+  console.warn(
+    "HALO_PARTNERS_WEBHOOK_SECRET not set, partner codes used on Halo orders are not credited",
   );
 if (!API_KEY_PEPPER)
   console.warn("API_KEY_PEPPER not set, Mantle API keys disabled");

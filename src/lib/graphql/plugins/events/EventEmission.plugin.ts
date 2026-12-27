@@ -104,6 +104,17 @@ const EVENT_FIELDS = {
     ["currentQuantity", "current_quantity"],
     ["channels", "channels"],
   ],
+  // Partner lifecycle, so other products can follow who is in a program
+  partner: [
+    ["id", "id"],
+    ["organizationId", "organization_id"],
+    ["programId", "program_id"],
+    ["personId", "person_id"],
+    ["companyId", "company_id"],
+    ["status", "status"],
+    ["startedOn", "started_on"],
+    ["endedOn", "ended_on"],
+  ],
 } as const satisfies Record<string, readonly (readonly [string, string])[]>;
 
 type Entity = keyof typeof EVENT_FIELDS;
@@ -258,8 +269,8 @@ export const EMITTING_MUTATIONS: readonly (readonly [
  * Event emission plugin for Mantle mutations.
  *
  * Emits CloudEvents to Vortex for company, person, document numbering, invoice,
- * quote, payment, and product lifecycle. MyFi books invoices, payments, and
- * credits from them; Halo projects the product catalog
+ * quote, payment, product, and partner lifecycle. MyFi books invoices,
+ * payments, and credits from them; Halo projects the product catalog
  */
 const EventEmissionPlugin = wrapPlans({
   Mutation: Object.fromEntries(

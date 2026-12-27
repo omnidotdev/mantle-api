@@ -2,7 +2,7 @@ import { EXPORTABLE } from "graphile-export";
 import { gql, makeExtendSchemaPlugin } from "graphile-utils";
 
 /**
- * Workspace API keys, for machine readers such as Herald.
+ * Workspace API keys, for machines such as Herald or a fulfillment service.
  *
  * - `createApiKey` (owners and admins): mint a key scoped to one workspace,
  *   returning its secret once; only a peppered hash is stored
@@ -17,7 +17,12 @@ const ApiKeysPlugin = makeExtendSchemaPlugin({
 			organizationId: String!
 			"""What the key is for, e.g. Herald"""
 			name: String!
-			"""Defaults to people:read, the only scope so far"""
+			"""
+			One or more of people:read, catalog:read, channels:read,
+			orders:read, orders:write, partners:read and partners:apply.
+			Defaults to people:read. A partner's site key (partners:feed) is
+			created with createPartnerSiteKey
+			"""
 			scopes: [String!]
 		}
 
@@ -63,7 +68,7 @@ const ApiKeysPlugin = makeExtendSchemaPlugin({
             const { assertWorkspaceAdmin } = await import(
               "lib/graphql/workspaceAccess"
             );
-            const { API_KEY_SCOPES, PEOPLE_READ_SCOPE, createApiKey } =
+            const { PEOPLE_READ_SCOPE, WORKSPACE_KEY_SCOPES, createApiKey } =
               await import("lib/apiKeys");
 
             const { organizationId } = args.input;
@@ -84,11 +89,11 @@ const ApiKeysPlugin = makeExtendSchemaPlugin({
               ...new Set(args.input.scopes ?? [PEOPLE_READ_SCOPE]),
             ];
             const unknown = scopes.filter(
-              (scope) => !API_KEY_SCOPES.includes(scope),
+              (scope) => !WORKSPACE_KEY_SCOPES.includes(scope),
             );
             if (scopes.length === 0 || unknown.length > 0) {
               throw new GraphQLError(
-                `Choose from the available scopes: ${API_KEY_SCOPES.join(", ")}`,
+                `Choose from the available scopes: ${WORKSPACE_KEY_SCOPES.join(", ")}`,
               );
             }
 

@@ -30,9 +30,15 @@ import type {
 /**
  * Plan limit keys Mantle enforces (catalog `operationalLimits`). Workspace seats
  * are not a Mantle limit: every tier has unlimited team members, managed in the
- * Omni account hub
+ * Omni account hub. `max_partner_programs` also unlocks the Partners module
+ * (lib/modules): a plan where it is 0 does not offer Partners
  */
-export const LIMIT_KEYS = ["max_contacts", "max_invoices_per_month"] as const;
+export const LIMIT_KEYS = [
+  "max_contacts",
+  "max_invoices_per_month",
+  "max_partner_programs",
+  "max_partners",
+] as const;
 
 export type LimitKey = (typeof LIMIT_KEYS)[number];
 
@@ -46,10 +52,26 @@ const UNLIMITED = -1;
  * Mantle tiers in omni-api's product catalog (planConfigs.ts), which is the
  * source of truth: edit the catalog first, then this
  */
+// catalog-snapshot: mantle max_contacts max_invoices_per_month max_partner_programs max_partners (omni-api planConfigs.ts)
 const TIER_LIMITS: Record<string, PlanLimits> = {
-  free: { max_contacts: 100, max_invoices_per_month: 10 },
-  pro: { max_contacts: UNLIMITED, max_invoices_per_month: UNLIMITED },
-  team: { max_contacts: UNLIMITED, max_invoices_per_month: UNLIMITED },
+  free: {
+    max_contacts: 100,
+    max_invoices_per_month: 10,
+    max_partner_programs: 1,
+    max_partners: 5,
+  },
+  pro: {
+    max_contacts: UNLIMITED,
+    max_invoices_per_month: UNLIMITED,
+    max_partner_programs: 1,
+    max_partners: UNLIMITED,
+  },
+  team: {
+    max_contacts: UNLIMITED,
+    max_invoices_per_month: UNLIMITED,
+    max_partner_programs: UNLIMITED,
+    max_partners: UNLIMITED,
+  },
 };
 
 const FREE_LIMITS: PlanLimits = TIER_LIMITS.free!;
@@ -82,7 +104,11 @@ export interface ResolvedLimits {
   source: LimitsSource;
 }
 
-const bypassOrganizationIds = (): Set<string> =>
+/**
+ * Workspaces exempt from billing (BILLING_BYPASS_ORG_IDS): Omni's own and
+ * first-party workspaces, read on every call so tests can change the env
+ */
+export const bypassOrganizationIds = (): Set<string> =>
   new Set(
     (process.env.BILLING_BYPASS_ORG_IDS ?? BILLING_BYPASS_ORG_IDS ?? "")
       .split(",")

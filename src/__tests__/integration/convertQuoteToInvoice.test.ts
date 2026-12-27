@@ -196,6 +196,25 @@ describe("convertQuoteToInvoice", () => {
     expect(count.n).toBe(1);
   });
 
+  test("issues the invoice on the caller's day", async () => {
+    const { quoteId } = await seedQuote();
+    const timeZone = "Pacific/Kiritimati";
+
+    const result = await asMember().execute<ConvertData>(CONVERT, {
+      input: { quoteId, timeZone },
+    });
+    expect(result.errors).toBeUndefined();
+
+    const invoice = await one<{ issue_date: string }>(
+      "select issue_date::text from invoice where id = $1",
+      [result.data?.convertQuoteToInvoice.invoiceId],
+    );
+    // UTC+14, so its day is not the server's (UTC) for 14 hours of every day
+    expect(invoice.issue_date).toBe(
+      new Intl.DateTimeFormat("en-CA", { timeZone }).format(new Date()),
+    );
+  });
+
   test("two concurrent conversions of one quote create one invoice", async () => {
     const { quoteId } = await seedQuote("sent");
 

@@ -1,0 +1,1 @@
+ALTER TABLE "partner" ADD COLUMN "onboarding_partner_signed_on" date;

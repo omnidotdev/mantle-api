@@ -61,6 +61,7 @@ const productRow = (overrides: Partial<SelectProduct> = {}): SelectProduct => ({
   listingTemplateId: null,
   templateFields: {},
   tags: [],
+  collections: [],
   createdAt: "2026-12-01T00:00:00Z",
   updatedAt: "2026-12-01T00:00:00Z",
   ...overrides,
@@ -254,6 +255,16 @@ describe("channel sync", () => {
       expect(update).toMatchObject({ options: { color: "Black" }, values: { quantity: 999 } });
       expect(update?.kind === "update" && update.values).not.toHaveProperty("costPrice");
       expect(plan.variants.find((v) => v.kind === "orphaned")).toMatchObject({ id: "extra" });
+    });
+
+    test("keeps the design SKU that per-size variant SKUs extend", async () => {
+      const data = await fetchEtsy(FOX);
+      const existing = stored(reconcile(FOX, data), { name: "Fox", sku: "3DP-FIG-FOX" });
+
+      const plan = reconcile(FOX, data, existing);
+
+      expect(plan.productChanges.map((c) => c.field)).not.toContain("sku");
+      expect(plan.action).toBe("unchanged");
     });
 
     test("leaves a SKU another product holds unset, with a warning", async () => {

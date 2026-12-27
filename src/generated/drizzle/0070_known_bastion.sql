@@ -1,0 +1,2 @@
+ALTER TABLE "conversion" DROP CONSTRAINT "conversion_review_reason_check";--> statement-breakpoint
+ALTER TABLE "conversion" ADD CONSTRAINT "conversion_review_reason_check" CHECK ("conversion"."review_reason" is null or "conversion"."review_reason" in ('adjusted','cancelled','refunded','self_referral','currency','partner_paused','disputed','coverage_unknown'));

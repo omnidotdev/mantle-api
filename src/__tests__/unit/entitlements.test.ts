@@ -96,3 +96,38 @@ describe("entitlementsToLimits", () => {
     expect(limits.max_contacts).toBe(100);
   });
 });
+
+describe("partner limits", () => {
+  test("reads max_partner_programs and max_partners, plain or app-prefixed", () => {
+    const { limits } = entitlementsToLimits(
+      response({
+        tier: "free",
+        "mantle:max_partner_programs": 0,
+        max_partners: 3,
+      }),
+    );
+    expect(limits.max_partner_programs).toBe(0);
+    expect(limits.max_partners).toBe(3);
+  });
+
+  test("tier defaults mirror the catalog", () => {
+    const expected: Record<string, [number, number]> = {
+      free: [1, 5],
+      pro: [1, -1],
+      team: [-1, -1],
+    };
+    for (const [tier, [programs, partners]] of Object.entries(expected)) {
+      const { limits } = entitlementsToLimits(response({ tier }));
+      expect(limits.max_partner_programs).toBe(programs);
+      expect(limits.max_partners).toBe(partners);
+    }
+  });
+
+  test("a plan without the partner keys falls back to the tier default", () => {
+    const { limits } = entitlementsToLimits(
+      response({ tier: "pro", max_contacts: -1, max_invoices_per_month: -1 }),
+    );
+    expect(limits.max_partner_programs).toBe(1);
+    expect(limits.max_partners).toBe(-1);
+  });
+});

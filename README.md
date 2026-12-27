@@ -18,7 +18,7 @@ Product documentation lives at [docs.omni.dev](https://docs.omni.dev/products/ma
    cp .env.local.template .env.local
    ```
 
-   `DATABASE_URL` is required. `AUTH_JWKS_URL` points at the identity provider's JWKS endpoint; without it, every request is anonymous. Set `AUTH_AUDIENCE` to the resource the provider mints this API's tokens for, so a token minted for another API is refused. Optional integrations (billing, events, feature flags, workspace deletion, API keys, variant print files, Etsy order sync) log a warning on boot and stay disabled when their variables are unset.
+   `DATABASE_URL` is required. `AUTH_JWKS_URL` points at the identity provider's JWKS endpoint; without it, every request is anonymous. Set `AUTH_AUDIENCE` to the resource the provider mints this API's tokens for, so a token minted for another API is refused. Optional integrations (billing, events, feature flags, workspace deletion, API keys, variant print files, Etsy order sync, partner onboarding through Signet) log a warning on boot and stay disabled when their variables are unset.
 
 2. Generate the local TLS certificate (`key.pem` and `cert.pem` in the repository root):
 
@@ -42,9 +42,63 @@ Product documentation lives at [docs.omni.dev](https://docs.omni.dev/products/ma
 
 The API serves GraphQL at `https://localhost:4000/graphql`.
 
+## Modules
+
+Mantle's modules are listed in `src/lib/modules/registry.ts`. Core modules (People, Invoices, Quotes & Contracts, Inventory, Campaigns) are always on. Optional modules (Partners) start off, and each workspace turns them on for itself.
+
+- `workspaceModules(organizationId)` lists every module for any member of the workspace: whether it is on (`enabled`), whether the workspace can turn it on (`available`), and why not (`unavailableReason`: `plan` or `dependency`)
+- `setWorkspaceModule(input: { organizationId, moduleId, enabled })` turns an optional module on or off, for workspace owners and admins only. It refuses core modules, modules the workspace's plan does not include, and modules whose dependencies are off
+
+A module is included in a plan unless its plan limit is 0 (Partners: `max_partner_programs`). With billing not configured (self-hosting), every module is available. Turning a module off refuses new writes to its data and keeps everything it already has; reads stay open. The list of modules a workspace turned on is stored in `organization_settings.enabled_modules`, which only `setWorkspaceModule` writes.
+
+### Partners
+
+The Partners module (`partners`, off until a workspace turns it on) runs a creator partner program: partners earn commission on the sales their referral codes bring.
+
+- `partnerPrograms`: a program's terms (status, currency, hold days, minimum payout, Etsy shop, buyer discount percent, agreement, `recurringMonths` for subscription referrals, and `linkSite`, the site partners link to with `?ref=<code>`). Owners and admins only
+- `commissionRules`: how commission is figured, as a fixed `rate` (a fraction, `0.1500` for 15%) or `levels` (`[{ "from": 0, "rate": 0.1 }, ...]`, by approved sales in dollars). Each program has one default rule; a partner's own rule overrides it. Owners and admins only
+- `partners`: a contact (person and/or company) in a program, with status (`applied`, `approved`, `paused`, `removed`), start and end dates, payout method label, tax form status and their own buyer ids. Any member
+- `referralCodes`: a partner's codes, uppercase letters and digits (up to 20), unique in the workspace. Any member
+
+A partner's program, and a code's partner and value, are set once; switch a code off and add a new one instead. A contact who is a partner cannot be deleted. `partner.levelSales` (the highest approved sales the partner reached, which sets their level) is kept by the server only. Plan limits: `max_partner_programs` counts every program, `max_partners` counts partners who are not removed (re-activating a removed partner counts too). Creating, updating or deleting a partner emits `mantle.partner.created|updated|deleted`.
+
+The money ledger is read-only over the generated CRUD and written only by the Partners mutations below, one workspace at a time (a transaction-scoped advisory lock):
+
+- `conversions`: one sale attributed to a partner (an Etsy order that used their code, `channel: etsy`, `source: csv`, `attribution: code`; or a referred customer's paid Omni invoice, `channel: omni`, `source: event`, `attribution: link`): the code, Etsy order id, sale date, base (item total after the coupon, no shipping or tax), and `state`: `counted`, `review` (held, with `reviewReason`: `adjusted`, `cancelled`, `refunded`, `self_referral` or `currency`) or `excluded`. Its `facts` keep only order value, discount, order total and adjusted total; buyer names, emails, addresses and buyer ids are never stored
+- `commissions`: what a counted conversion earns: `amount`, `rate`, `status` (`pending`, `approved`, `paid`, `reversed`), `holdUntil` (sale date plus the program's hold days), `payoutId` and `reversalReason`. Only pending commissions are re-rated; approved and paid ones keep their rate and amount
+- `payouts`: payments made to a partner outside Mantle: `amount`, `paidOn`, `method`, `reference`, `note`, who recorded it, `disclosureChecked`, and `voidedAt`/`voidReason` once voided
+
+`importEtsyPartnerOrders(input: { organizationId, programId, files, dryRun })` (owners and admins, Partners on) reads Etsy Orders exports (CSV text, at most 10 MB in total, parsed in memory and never kept). An order attributes when its coupon code is an active code of a partner in the program and its sale date is within the partner's dates; codes that are no partner's (shop-wide promos) are reported as unmatched and not stored, and other programs' partner codes are skipped. An order is held for review when Etsy's adjusted total differs from its total, when the order synced from Etsy (`channel_order`, same receipt id) is cancelled or refunded, when the buyer is one of the partner's own buyer ids, or when its currency is not the program's. Every partner's pending commissions are then re-rated by the program's rule (a partner's own rule in the same program overrides it): a flat rate, or levels by approved sales, never below the partner's `levelSales`. `dryRun: true` returns the same preview and changes nothing. Importing the same orders again changes nothing. A program without a commission rule records conversions without commissions and says so (`missingCommissionRule`).
+
+`resolvePartnerConversion(input: { conversionId, decision: COUNT | EXCLUDE, baseAmount, note })` (owners and admins, Partners on) decides a conversion: `COUNT` counts it (optionally with a corrected base; required for an order in another currency) and reopens a reversed commission that was never paid; `EXCLUDE` reverses its commission. Both record who decided and when, and re-rate the partner. An exclusion always stands: a later export only refreshes the order's facts. A count stands until Etsy's facts for the order change. Commission changes emit `mantle.commission.created` and `mantle.commission.reversed` (no buyer data) after the change commits.
+
+`approvePartnerCommissions(input: { organizationId, programId, asOf })` (owners and admins, Partners on) approves every pending commission whose hold has ended as of `asOf` (UTC, today when omitted), in sale order. Each takes the rate of the level its partner reached by the sales approved before it, never below `levelSales`, and keeps it from then on; `levelSales` then rises to the partner's approved and paid sales and never drops, even when a sale is later reversed. Remaining pending commissions are re-rated at the level reached. Approving again approves nothing new. Emits `mantle.commission.approved` per commission.
+
+`partnerStatements(organizationId, programId, asOf)` (any member, also with Partners off) returns each partner's `lifetimeSales` (every counted sale), `levelSales`, `currentRate`, `earned` (approved and paid commissions), `paid` (payouts not voided), `owed` (earned less paid), `payNow` (owed reaches the program's minimum payout), `pendingCount`, `pendingAmount`, `dueCount` (pending past their hold, waiting to be approved), `reviewCount` and `conversionCount` (counted).
+
+`recordPartnerPayout(input: { partnerId, paidOn, method, reference, note, amount, disclosureChecked })` (owners and admins, Partners on) records a payment made outside Mantle. It is refused until the partner's `taxFormStatus` is `received` and `disclosureChecked` is true (their recent posts say they earn from their code), and when nothing is owed. Without `amount` it pays the whole amount owed, which must reach the program's minimum (a smaller balance carries over); an amount entered by hand may be smaller, never more than owed. Approved commissions are marked paid oldest first while they fit in the payment (plus any earlier payment not matched to a commission), emitting `mantle.commission.paid`. `voidPartnerPayout(input: { payoutId, reason })` voids one recorded by mistake and returns its commissions to approved; voiding again changes nothing.
+
+`reversePartnerCommission(input: { commissionId, reason: FRAUD | OTHER, note })` (owners and admins, Partners on) reverses a pending, approved or paid commission by hand and excludes its conversion. Reversing a paid commission lowers `owed`, below zero if need be, and the next payout nets it. Emits `mantle.commission.reversed`.
+
+`sendPartnerOnboarding(input: { partnerId, agreement })` (owners and admins signed in as themselves, Partners on) asks Signet (Omni e-signature) to email the partner one signing request: the program's agreement followed by Signet's built-in W-9, with a one-time email code before signing. The request is signed in order: the partner signs the agreement and the W-9 first, then the person who sent it countersigns the agreement (never the W-9) on a line labeled with the workspace's company name, e.g. "MatterForge LLC, by Jane Doe". Signet emails them their signing link when it is their turn. `agreement` is the agreement as the partner page shows it; without it the program's `terms` are filled in with the partner's name, code, start date, payout method and discount. It is refused when the partner already signed, has a request out, was removed or has no email, when the program has no agreement, and when the agreement still has blanks such as `[CODE]`. Signet sends on behalf of the person who asked (their Gatekeeper user id and email) and checks that they belong to the workspace. The partner gets `onboardingDocumentId` and `onboardingSentOn`, and `taxFormStatus` becomes `requested` unless already `received`. The agreement sent is kept on the partner exactly as Signet received it: `agreementText`, its hex `agreementSha256`, `agreementVersion` (the rest of a line reading `Version ...` in it, else null) and `agreementSentAt`, so the partner page shows what they signed even after the program's terms change. Each send carries an `idempotency-key` that is kept until Signet confirms it: a send that timed out or failed in transit is retried with the same key and the same agreement, so Signet answers with the document it may already have created instead of emailing a second request. Nothing sends a request but this mutation: no migration, scheduler or webhook does.
+
+`POST /webhooks/signet` takes Signet's document events from Vortex (HMAC-signed `x-vortex-signature`, refused without `SIGNET_EVENTS_WEBHOOK_SECRET`). `signet.signature.completed` for a partner's onboarding document in the same workspace sets `onboardingPartnerSignedOn`: the partner finished, and it waits for the countersignature (`onboardingSignUrl` is then the owner's signing page in Signet, `SIGNET_APP_URL/documents/<id>/sign`). `signet.document.completed`, once both have signed, sets `agreementSignedOn` and `taxFormReceivedOn` to the completion day, `taxFormStatus` to `received` and `taxFormUrl` to the signed document in Signet (`SIGNET_APP_URL/documents/<id>`, which only workspace members can open). The W-9 is only recorded as on file at completion, since until then the request can still be voided or declined. `signet.document.voided` for an unsigned request clears it (including a countersignature it was waiting for), and a W-9 only requested goes back to `missing`. All are safe to receive twice and send nothing. A voided request also clears the agreement kept with it. No value from the W-9, such as a TIN, is ever stored in Mantle. Send onboarding needs `SIGNET_API_URL` and `SIGNET_INTEGRATION_KEY`.
+
+Vortex gives up on an event after a short while, so every hour the partner scheduler also reconciles each onboarding request still out with Signet (`GET /api/integrations/documents/:id`, read with the integration key alone) and records what it missed through the same updates as the webhook, logging a warning for each partner it changes. A send Signet never confirmed is found by its idempotency key (`GET /api/integrations/idempotency-keys/:key`) and tracked, or freed once Signet shows it voided or has not seen it for 24 hours. When Signet cannot be reached it tries again the next hour, and it never sends anything.
+
+#### Omni subscription referrals
+
+Omni's own partner program runs in one workspace, named by `OMNI_PARTNERS_ORGANIZATION_ID`. `POST /webhooks/omni-partners` takes these events from Vortex (HMAC-signed `x-vortex-signature`, refused without `OMNI_PARTNERS_WEBHOOK_SECRET` or the workspace):
+
+- `gatekeeper.user.referred` (`{ userId, code, emailSha256, referredAt }`) records a `referral`: the user who signed up through a partner's `?ref=<code>` link, matched case-insensitively against the workspace's referral codes. Of the user's recent codes (`codes`, newest first), the latest partner link counts: the newest code a partner holds is recorded, even when it is switched off. A code no partner holds (a tag another site adds) is skipped, and when none is known nothing is kept. A known code is recorded with its partner, earning nothing (`uncreditedReason`) when the email hash matches one of the partner's own emails (`self_referral`), the code is switched off (`code_inactive`), the partner is paused (`partner_paused`), or they were not an approved partner that day (`partner_inactive`). One referral per user: the first stands. Only a hash of the email is kept, and it is hidden from GraphQL. `referrals` is read-only over the generated CRUD
+- `aether.invoice.paid` (`{ invoiceId, ownerUserId, commissionableAmount, currency, paidAt, ... }`, amounts in minor units) credits a referred owner's invoice. The first invoice with a commissionable amount above 0 sets `firstPaidAt`; invoices paid before the same day `recurringMonths` later each become a conversion (external order id = invoice id) and the ledger commissions it at the partner's rate, held for the program's hold days. Without `recurringMonths` only the first paid invoice earns. An invoice in another currency, or paid while the partner is paused, waits for review; one after the partner's end date earns nothing. An invoice whose owner has no referral yet (the sign-up event can arrive after the first paid invoice) is kept for 10 days, by a hash of the owner's id and only what crediting it needs, and credited as above when the referral arrives; it is discarded if the referral earns nothing or the account is deleted. These kept invoices are hidden from GraphQL
+- `aether.invoice.refunded` (`{ invoiceId, amountRefunded, amountCharged, currency, fullyRefunded, ... }`): a full refund excludes the conversion and reverses its commission, a paid one too (the next payout nets it); a partial refund of a charge that paid for the commissionable lines alone earns on what is left (a paid or approved commission lowered, the difference netted); one whose charge also paid for other lines or tax holds it for review with `refunded`, reverses a pending or approved commission, and waits for the owner to count it on the base that is left (`resolvePartnerConversion` with `baseAmount`, required there; an approved or paid commission is lowered to it, the difference netted from the next payout)
+
+Every event is safe to receive twice. Commission changes emit the usual `mantle.commission.*` events.
+
 ## Machine API
 
-Services that read a workspace's people (e.g. Herald resolving an audience at send time) use a workspace API key instead of a user token. A workspace owner or admin creates one with the `createApiKey` mutation, which returns the `mk_...` secret once; `revokeApiKey` refuses it from then on, and any member can list keys (never their secrets) with `apiKeys`. Keys need `API_KEY_PEPPER` set.
+Services that read a workspace's people (e.g. Herald resolving an audience at send time) or fulfill its orders use a workspace API key instead of a user token or the all-workspaces service key. A workspace owner or admin creates one with the `createApiKey` mutation, which returns the `mk_...` secret once; `revokeApiKey` refuses it from then on, and any member can list keys (never their secrets) with `apiKeys`. Keys need `API_KEY_PEPPER` set.
 
 `GET /v1/people` with `Authorization: Bearer mk_...` returns `{ data, nextCursor }`: the key's workspace's people, ordered by id. Query params:
 
@@ -56,6 +110,39 @@ Services that read a workspace's people (e.g. Herald resolving an audience at se
 Each person carries `id`, `email` (their first), `firstName`, `lastName`, `fullName`, `company` (primary company name), `tags`, `emailConsent` and `internal`.
 
 `GET /v1/views` with the same key returns `{ data: [{ id, name }] }`: the workspace's saved people views, by position then name, to pass as `view`.
+
+### Keys on GraphQL
+
+A key also reaches GraphQL (`Authorization: Bearer mk_...`), acting in its own workspace only and only on what its scopes grant. Each operation is checked before it runs: every field it selects, and every relation it filters on, must belong to one of the key's scopes, or the whole operation is refused with `FORBIDDEN`. Introspection and subscriptions are refused. Routes outside GraphQL (print file downloads) treat a key as anonymous.
+
+| Scope           | Grants                                                                                                          |
+| --------------- | --------------------------------------------------------------------------------------------------------------- |
+| `people:read`   | `GET /v1/people` and `GET /v1/views` only (nothing on GraphQL)                                                  |
+| `catalog:read`  | `products`, `productVariants`, `listingTemplates`, `productExternalLinks` and their single-row lookups |
+| `channels:read` | `channelConnections` (provider and status, never credentials)                                                   |
+| `orders:read`   | `channelOrders`, `channelOrder` and their lines, shipping addresses included                                    |
+| `orders:write`  | `markOrderShipped`, `createManualOrder`, `cancelManualOrder` (reading the returned order needs `orders:read`)    |
+| `partners:read` | `partnerPrograms`, `partners`, `referralCodes`, `partnerStatements`, `partnerImportStatus`, `partnerCodeAlerts` |
+| `partners:apply` | `submitPartnerApplication` only |
+| `partners:feed` | `partnerFeed` only, for one partner (a site key, below) |
+
+Reaching an order's variant needs `catalog:read` as well as `orders:read`. Give a key only the scopes its service uses; the scope map lives in `src/lib/apiKeys/graphqlAccess.ts`.
+
+### Partner product feed
+
+A partner's own site can show the brand's products, live from the catalog. The brand picks them on the partner's page by rule (`partnerProductPick` rows): a `collection` (the product's `collections`, workspace groupings that never reach a sales channel), a `category` (either `category1` or `category2`), or a single `product`. Collections and categories match without regard to case.
+
+`createPartnerSiteKey(input: { partnerId })` (owners and admins, Partners on) mints a site key: `partners:feed` alone, tied to that partner, shown once, revoked with `revokeApiKey`. The site's server reads the feed with it:
+
+```http
+POST https://api.mantle.omni.dev/graphql
+Authorization: Bearer mk_...
+Content-Type: application/json
+
+{"query": "{ partnerFeed { live items { name imageUrl price fromPrice currency etsyUrl category collections } } }"}
+```
+
+`items` holds active, unrestricted products with an active Etsy listing that a pick matches, by name, at most 200. `price` is a decimal string in `currency` (the lowest active option's price; `fromPrice` is true when options differ), and `etsyUrl` is the Etsy listing with `?coupon=<CODE>`. `collections` lists the picked collections the product is in. No cost, supplier, stock, print file or record id is ever returned. While the partner is not approved, has not started or has ended, is paused, the program is paused, Partners is off, or the partner has no live Etsy code, a site key reads `{ "live": false, "offReason": null, "items": [] }`. Workspace members read `partnerFeed(partnerId: ...)` as a preview, with the items either way and `offReason` saying why the feed is off.
 
 ### Herald
 

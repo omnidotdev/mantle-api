@@ -2,10 +2,20 @@ import { createHmac, randomBytes } from "node:crypto";
 
 import { sql } from "drizzle-orm";
 
+import {
+  CATALOG_READ_SCOPE,
+  CHANNELS_READ_SCOPE,
+  ORDERS_READ_SCOPE,
+  ORDERS_WRITE_SCOPE,
+  PARTNERS_APPLY_SCOPE,
+  PARTNERS_FEED_SCOPE,
+  PARTNERS_READ_SCOPE,
+} from "./graphqlAccess";
+
 import type { dbPool } from "lib/db/db";
 
 /**
- * Workspace API keys for machine readers. A key is `mk_` plus 43 random
+ * Workspace API keys for machines (Herald, a fulfillment service). A key is `mk_` plus 43 random
  * base64url characters (32 bytes), shown once when it is created. Only an
  * HMAC-SHA256 of it under the server pepper (API_KEY_PEPPER) is stored, so the
  * database alone cannot produce or confirm a key
@@ -18,8 +28,30 @@ const API_KEY_PREFIX = "mk_";
 /** Read the workspace's people (GET /v1/people) */
 export const PEOPLE_READ_SCOPE = "people:read";
 
-/** Every scope a key may be given */
-export const API_KEY_SCOPES: readonly string[] = [PEOPLE_READ_SCOPE];
+/**
+ * Every scope a key may be given. `people:read` is the REST people API; the
+ * others reach GraphQL (`Authorization: Bearer mk_...`), each limited to the
+ * surface in `graphqlAccess`
+ */
+export const API_KEY_SCOPES: readonly string[] = [
+  PEOPLE_READ_SCOPE,
+  CATALOG_READ_SCOPE,
+  CHANNELS_READ_SCOPE,
+  ORDERS_READ_SCOPE,
+  ORDERS_WRITE_SCOPE,
+  PARTNERS_READ_SCOPE,
+  PARTNERS_APPLY_SCOPE,
+  PARTNERS_FEED_SCOPE,
+];
+
+/**
+ * Scopes a workspace key may be given when it is created by name. A partner
+ * site key (`partners:feed`) is tied to one partner, so it is created from
+ * the partner instead (createPartnerSiteKey)
+ */
+export const WORKSPACE_KEY_SCOPES: readonly string[] = API_KEY_SCOPES.filter(
+  (scope) => scope !== PARTNERS_FEED_SCOPE,
+);
 
 const KEY_PATTERN = /^mk_[A-Za-z0-9_-]{43}$/;
 
@@ -56,11 +88,20 @@ export interface CreatedApiKey {
   secret: string;
 }
 
-/** Store a new key for a workspace, returning its secret once */
+/**
+ * Store a new key for a workspace, returning its secret once. A partner site
+ * key names its partner and has `partners:feed` alone; no other key may have
+ * that scope
+ */
 export const createApiKey = async (
   db: Db,
   pepper: string | undefined,
-  input: { organizationId: string; name: string; scopes: string[] },
+  input: {
+    organizationId: string;
+    name: string;
+    scopes: string[];
+    partnerId?: string | null;
+  },
 ): Promise<CreatedApiKey> => {
   if (!pepper) throw new ApiKeysDisabledError();
   if (
@@ -69,14 +110,25 @@ export const createApiKey = async (
   ) {
     throw new Error("Unknown API key scope");
   }
+  const partnerId = input.partnerId ?? null;
+  const hasFeedScope = input.scopes.includes(PARTNERS_FEED_SCOPE);
+  if (
+    hasFeedScope !== (partnerId !== null) ||
+    (hasFeedScope && input.scopes.length !== 1)
+  ) {
+    throw new Error(
+      `A partner site key has ${PARTNERS_FEED_SCOPE} alone and names its partner`,
+    );
+  }
 
   const secret = generateApiKey();
   const result = await db.execute(
-    sql`INSERT INTO api_key (organization_id, name, prefix, key_hash, scopes)
+    sql`INSERT INTO api_key (organization_id, name, prefix, key_hash, scopes, partner_id)
         VALUES (${input.organizationId}, ${input.name},
                 ${secret.slice(0, VISIBLE_PREFIX_LENGTH)},
                 ${hashApiKey(secret, pepper)},
-                ${`{${input.scopes.join(",")}}`}::text[])
+                ${`{${input.scopes.join(",")}}`}::text[],
+                ${partnerId})
         RETURNING id, name, prefix, scopes, created_at`,
   );
   const row = result.rows[0] as {

@@ -1,3 +1,5 @@
+import { workspaceTimeZoneVia } from "lib/time/workspaceTimeZone";
+
 import type { Query } from "lib/db/transaction";
 
 /** Default prefix per document type */
@@ -39,12 +41,59 @@ const assembleNumber = (
   return parts.join(separator);
 };
 
+/** Zero-padded calendar and clock parts of a moment */
+interface DateParts {
+  year: string;
+  month: string;
+  day: string;
+  hour: string;
+  minute: string;
+  second: string;
+}
+
+/** Whether `timeZone` is an IANA zone the runtime knows */
+const isTimeZone = (timeZone: string): boolean => {
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone });
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * The calendar and clock parts of `now` in `timeZone`, so a number reads in
+ * the caller's own day rather than the server's (UTC). An absent or unknown
+ * zone falls back to the server's
+ */
+export const datePartsIn = (now: Date, timeZone?: string | null): DateParts => {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: timeZone && isTimeZone(timeZone) ? timeZone : undefined,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(now);
+  const part = (type: Intl.DateTimeFormatPartTypes) =>
+    parts.find((p) => p.type === type)?.value ?? "";
+
+  return {
+    year: part("year"),
+    month: part("month"),
+    day: part("day"),
+    hour: part("hour"),
+    minute: part("minute"),
+    second: part("second"),
+  };
+};
+
 /** Build the date segment from a format string */
-const buildDatePart = (dateFormat: string | null): string => {
+const buildDatePart = (dateFormat: string | null, now: DateParts): string => {
   if (!dateFormat) return "";
-  const now = new Date();
-  const yyyy = now.getFullYear().toString();
-  const mm = (now.getMonth() + 1).toString().padStart(2, "0");
+  const { year: yyyy, month: mm } = now;
   switch (dateFormat) {
     case "YYYY":
       return yyyy;
@@ -74,7 +123,23 @@ export interface NextDocumentNumberInput {
   documentType: string;
   companyId?: string | null;
   idStrategy?: string | null;
+  /**
+   * The caller's IANA time zone, for the date in the number when the
+   * workspace has none set
+   */
+  timeZone?: string | null;
 }
+
+/**
+ * The time zone a workspace's documents are dated in: its own when set, else
+ * the caller's (UTC when neither is given)
+ */
+export const documentTimeZone = async (
+  query: Query,
+  organizationId: string,
+  callerTimeZone?: string | null,
+): Promise<string | null> =>
+  (await workspaceTimeZoneVia(query, organizationId)) ?? callerTimeZone ?? null;
 
 /**
  * Advance a workspace's numbering sequence and return the next document
@@ -90,6 +155,7 @@ export const nextDocumentNumber = async (
     documentType,
     companyId,
     idStrategy,
+    timeZone,
   }: NextDocumentNumberInput,
 ): Promise<string> => {
   let config: NumberingConfig | undefined;
@@ -126,7 +192,11 @@ export const nextDocumentNumber = async (
     throw new Error("Failed to resolve document numbering config");
   }
 
-  const datePart = buildDatePart(config.date_format);
+  const now = datePartsIn(
+    new Date(),
+    await documentTimeZone(query, organizationId, timeZone),
+  );
+  const datePart = buildDatePart(config.date_format, now);
 
   // A per-call override wins over the workspace config
   const strategy = idStrategy ?? config.id_strategy;
@@ -148,10 +218,8 @@ export const nextDocumentNumber = async (
     );
   } else if (strategy === "timestamp") {
     // e.g. 20260203-115447, joined with the configured separator
-    const now = new Date();
-    const pad = (value: number) => String(value).padStart(2, "0");
-    const day = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}`;
-    const time = `${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
+    const day = `${now.year}${now.month}${now.day}`;
+    const time = `${now.hour}${now.minute}${now.second}`;
     idPart = `${day}${config.separator}${time}`;
   } else {
     idPart = generateRandomHex(config.random_length);

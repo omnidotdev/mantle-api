@@ -195,3 +195,67 @@ export const outreachAudience = async (
   );
   return { id: data.createAudience.audienceId, created: true };
 };
+
+/** One transactional email, as Herald sends it (no marketing footer) */
+export interface HeraldEmail {
+  to: string;
+  from: string;
+  replyTo?: string;
+  subject: string;
+  html: string;
+  text: string;
+}
+
+/** Send one transactional email from the workspace's Herald, returning its message id */
+export const sendEmail = async (
+  apiKey: string,
+  email: HeraldEmail,
+): Promise<string> =>
+  (
+    await graphql<{ sendMessage: { messageId: string } }>(
+      apiKey,
+      `mutation ($input: SendMessageInput!) {
+        sendMessage(input: $input) { messageId }
+      }`,
+      { input: { ...email, bodyFormat: "html" } },
+    )
+  ).sendMessage.messageId;
+
+/** An email template, as Herald keeps it for the workspace's editor */
+export interface HeraldTemplate {
+  name: string;
+  subject: string;
+  html: string;
+  text: string;
+}
+
+/**
+ * The workspace's Herald template with this name, creating it the first
+ * time. An existing one is left as it is, so the owner's edits in Herald are
+ * kept. Creating a template sends nothing
+ */
+export const ensureTemplate = async (
+  apiKey: string,
+  template: HeraldTemplate,
+): Promise<{ id: string; created: boolean }> => {
+  const found = await graphql<{
+    templates: { nodes: { rowId: string }[] };
+  }>(
+    apiKey,
+    `query ($filter: TemplateFilter!) {
+      templates(filter: $filter, first: 1) { nodes { rowId } }
+    }`,
+    { filter: { name: { equalTo: template.name } } },
+  );
+  const existing = found.templates.nodes[0];
+  if (existing) return { id: existing.rowId, created: false };
+
+  const data = await graphql<{ createTemplate: { templateId: string } }>(
+    apiKey,
+    `mutation ($input: CreateTemplateInput!) {
+      createTemplate(input: $input) { templateId }
+    }`,
+    { input: template },
+  );
+  return { id: data.createTemplate.templateId, created: true };
+};
