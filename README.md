@@ -59,6 +59,10 @@ The Partners module (`partners`, off until a workspace turns it on) runs a creat
 - `commissionRules`: how commission is figured, as a fixed `rate` (a fraction, `0.1500` for 15%) or `levels` (`[{ "from": 0, "rate": 0.1 }, ...]`, by approved sales in dollars). Each program has one default rule; a partner's own rule overrides it. Owners and admins only
 - `partners`: a contact (person and/or company) in a program, with status (`applied`, `approved`, `paused`, `removed`), start and end dates, payout method label, tax form status and their own buyer ids. Any member
 - `referralCodes`: a partner's codes, uppercase letters and digits (up to 20), unique in the workspace. Any member
+- `partnerGuide(partnerId)`: a partner's guide as a PDF, made from their live code, rate and the program's `guide*` settings (site, color, PNG logo, example pages, notes, posting rules), plus their dashboard address. Any member
+- `partnerCodeRequests`: codes partners asked for on their dashboard. `reviewPartnerCodeRequest` approves one (added beside the old code, which keeps earning) or declines it. Owners and admins
+
+Partner dashboards: `PARTNER_PORTALS` maps a host to a program (`partners.example.com=<program id>`). That host serves only the partner's sign-in (a 6-digit code emailed from the program's sender), sales, payments, agreement, link builder and guide PDF; no other API route answers there. The mapping lives in the environment, so no workspace can claim an address.
 
 A partner's program, and a code's partner and value, are set once; switch a code off and add a new one instead. A contact who is a partner cannot be deleted. `partner.levelSales` (the highest approved sales the partner reached, which sets their level) is kept by the server only. Plan limits: `max_partner_programs` counts every program, `max_partners` counts partners who are not removed (re-activating a removed partner counts too). Creating, updating or deleting a partner emits `mantle.partner.created|updated|deleted`.
 

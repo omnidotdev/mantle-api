@@ -33,6 +33,7 @@ import safeYogaLogger from "lib/logging/safeYogaLogger";
 import { maintenanceMiddleware } from "lib/middleware/maintenance";
 import haloPartnersWebhook from "lib/partners/haloPartnersWebhook";
 import omniPartnersWebhook from "lib/partners/omniPartnersWebhook";
+import partnerPortalRoutes from "lib/partners/portalRoutes";
 import { startPartnerScheduler } from "lib/partners/scheduler";
 import signetWebhook from "lib/partners/signetWebhook";
 import heraldOptOutWebhook from "lib/people/heraldOptOutWebhook";
@@ -53,6 +54,9 @@ const commit = (() => {
  * Elysia server.
  */
 const app = new Elysia()
+  // Partner dashboards, on each company's own address. First, so nothing else
+  // here answers on those hosts
+  .use(partnerPortalRoutes())
   .onAfterHandle(({ set }) => {
     set.headers["X-Content-Type-Options"] = "nosniff";
     set.headers["X-Frame-Options"] = "DENY";

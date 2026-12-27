@@ -144,6 +144,7 @@ const WORKSPACE_TABLES = [
   "organization_settings",
   "partner",
   "partner_application",
+  "partner_code_request",
   "partner_non_cash_item",
   "partner_product_pick",
   "partner_program",
@@ -185,6 +186,12 @@ const HideInternalDataPlugin = jsonPgSmartTags(
         // Written only by the referral webhook (lib/partners/omniReferrals)
         referral: { tags: READ_ONLY },
         partner_application: { tags: APPLICATION_HISTORY },
+        // Asked for on the partner dashboard, reviewed through
+        // reviewPartnerCodeRequest only
+        partner_code_request: { tags: READ_ONLY },
+        // Dashboard sign-in codes and sessions (lib/partners/portal)
+        partner_portal_code: { tags: HIDDEN },
+        partner_portal_session: { tags: HIDDEN },
         partner_product_pick: { tags: PICK_RULES },
         person_activity: { tags: READ_ONLY },
         email_campaign: { tags: CAMPAIGN_HISTORY },

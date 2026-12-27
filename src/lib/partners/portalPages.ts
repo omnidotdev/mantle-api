@@ -1,0 +1,243 @@
+/**
+ * The partner dashboard's pages: plain HTML in the company's name and color,
+ * rendered here so they work with no script (the copy button is the only
+ * one). Every value is escaped
+ */
+
+import { formatMoney } from "./emails";
+
+import type { Guide, GuideFacts } from "./guide";
+import type { PortalData, PortalPayment, PortalSale } from "./portal";
+
+const ENTITIES: Record<string, string> = {
+  "&": "&amp;",
+  "<": "&lt;",
+  ">": "&gt;",
+  '"': "&quot;",
+  "'": "&#39;",
+};
+
+const esc = (value: string) => value.replace(/[&<>"']/g, (c) => ENTITIES[c]!);
+
+export interface PortalBrand {
+  name: string;
+  accent: string;
+  logo: string | null;
+  email: string | null;
+  privacyUrl: string | null;
+}
+
+/** Runs when a Copy button is pressed; its hash is in the page's policy */
+export const COPY_SCRIPT = `document.addEventListener("click",function(e){var b=e.target.closest("[data-copy]");if(!b)return;navigator.clipboard.writeText(b.dataset.copy).then(function(){var t=b.textContent;b.textContent="Copied";setTimeout(function(){b.textContent=t},1500)})});`;
+
+const STYLE = `
+*{box-sizing:border-box;margin:0}
+body{font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;color:#1a1a21;background:#f6f6f7}
+a{color:var(--accent)}
+.wrap{max-width:60rem;margin:0 auto;padding:1.25rem 1rem 3rem}
+header{display:flex;align-items:center;gap:.75rem;padding-bottom:1.25rem}
+header img{height:2.25rem;width:auto}header strong{font-size:1.15rem}
+header form{margin-left:auto}
+h1{font-size:1.6rem;line-height:1.2;margin-bottom:.35rem}h2{font-size:1.1rem;margin-bottom:.6rem}
+.card{background:#fff;border:1px solid #e3e3e7;border-radius:.75rem;padding:1.25rem;margin-top:1rem}
+.narrow{max-width:26rem;margin:2rem auto 0}
+.muted{color:#5c5c68;font-size:.92rem}
+.stats+.muted{margin-top:.6rem}.link+.muted+p{margin-top:.4rem}.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(10rem,1fr));gap:.75rem;margin-top:1rem}
+.stat{background:#fff;border:1px solid #e3e3e7;border-radius:.75rem;padding:1rem}
+.stat b{display:block;font-size:1.45rem;line-height:1.25}
+.link{display:flex;flex-wrap:wrap;gap:.6rem;align-items:center;margin:.4rem 0}
+.link code{font:600 1rem ui-monospace,monospace;overflow-wrap:anywhere;color:var(--accent)}
+label{display:block;font-weight:600;font-size:.92rem;margin-bottom:.3rem}
+input{font:inherit;width:100%;padding:.6rem .7rem;border:1px solid #8b8b97;border-radius:.5rem;background:#fff}
+.row{display:flex;gap:.6rem;align-items:end;flex-wrap:wrap}.row>div{flex:1 1 14rem}
+button,.button{font:600 .95rem/1.2 system-ui,sans-serif;display:inline-block;padding:.7rem 1rem;border-radius:.5rem;border:1px solid var(--accent);background:var(--accent);color:#fff;cursor:pointer;text-decoration:none}
+.plain{background:#fff;color:var(--accent)}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.scroll{overflow-x:auto}table{width:100%;border-collapse:collapse;font-size:.92rem}
+th,td{text-align:left;padding:.5rem .75rem .5rem 0;border-bottom:1px solid #ececf0;white-space:nowrap}th:last-child,td:last-child{white-space:normal;min-width:7rem;padding-right:0}
+th.num,td.num{text-align:right}
+.note{border-left:4px solid var(--accent);background:#fff;padding:.75rem 1rem;margin-top:1rem}
+.error{border-left:4px solid #b3261e;background:#fff;padding:.75rem 1rem;margin-bottom:1rem}
+ul{padding-left:1.2rem}li{margin:.25rem 0}details{margin-top:.5rem}summary{cursor:pointer;font-weight:600}
+pre{white-space:pre-wrap;font:inherit}
+footer{margin-top:2rem;color:#5c5c68;font-size:.85rem}`;
+
+const page = (
+  brand: PortalBrand,
+  title: string,
+  body: string,
+  signedIn = false,
+) =>
+  `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${esc(title)} | ${esc(brand.name)} Partners</title>${brand.logo ? `<link rel="icon" href="${esc(brand.logo)}">` : ""}<style>:root{--accent:${esc(brand.accent)}}${STYLE}</style></head><body><div class="wrap"><header>${brand.logo ? `<img src="${esc(brand.logo)}" alt="">` : ""}<strong>${esc(brand.name)} Partners</strong>${signedIn ? `<form method="post" action="/sign-out"><button class="plain">Sign out</button></form>` : ""}</header><main>${body}</main><footer>${brand.email ? `Questions? <a href="mailto:${esc(brand.email)}">${esc(brand.email)}</a>` : ""}${brand.privacyUrl ? ` · <a href="${esc(brand.privacyUrl)}">Privacy</a>` : ""}</footer></div><script>${COPY_SCRIPT}</script></body></html>`;
+
+const errorBox = (error?: string | null) =>
+  error ? `<p class="error" role="alert">${esc(error)}</p>` : "";
+
+export const signInPage = (brand: PortalBrand, error?: string | null) =>
+  page(
+    brand,
+    "Sign In",
+    `<div class="card narrow">${errorBox(error)}<h1>Partner Sign In</h1><p class="muted">Enter the email we have for you, and we'll send you a code.</p><br><form method="post" action="/sign-in"><label for="email">Email</label><input id="email" name="email" type="email" autocomplete="email" maxlength="254" required><br><br><button>Email me a code</button></form></div>`,
+  );
+
+export const codePage = (
+  brand: PortalBrand,
+  email: string,
+  error?: string | null,
+) =>
+  page(
+    brand,
+    "Enter your code",
+    `<div class="card narrow">${errorBox(error)}<h1>Check Your Email</h1><p class="muted">If ${esc(email)} belongs to a partner, a 6-digit code is on its way. It works for 10 minutes.</p><br><form method="post" action="/verify"><input type="hidden" name="email" value="${esc(email)}"><label for="code">Code</label><input id="code" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" required autofocus><br><br><button>Sign in</button></form><br><p class="muted"><a href="/">Use another email or get a new code</a></p></div>`,
+  );
+
+export const messagePage = (
+  brand: PortalBrand,
+  title: string,
+  message: string,
+) =>
+  page(
+    brand,
+    title,
+    `<div class="card narrow"><h1>${esc(title)}</h1><p>${esc(message)}</p><br><p><a href="/">Back to your dashboard</a></p></div>`,
+  );
+
+const cents = (amount: string) => Math.round(Number(amount) * 100);
+
+const day = (iso: string) =>
+  new Intl.DateTimeFormat("en-US", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    timeZone: "UTC",
+  }).format(new Date(`${iso}T00:00:00Z`));
+
+const copyLink = (url: string) =>
+  `<div class="link"><code>${esc(url)}</code><button class="plain" type="button" data-copy="${esc(url)}">Copy</button></div>`;
+
+const saleStatus = (sale: PortalSale) =>
+  sale.status === "on_hold"
+    ? sale.holdUntil
+      ? `On hold until ${day(sale.holdUntil)}`
+      : "On hold"
+    : {
+        approved: "Ready for your next payment",
+        paid: "Paid",
+        review: "Being checked",
+        not_counted: "Refunded or not counted",
+      }[sale.status];
+
+const paymentDetails = (payment: PortalPayment, currency: string) => {
+  const lines = payment.lines;
+  if (!lines) return "";
+  const money = (value: number) => esc(formatMoney(value, currency));
+  return `<details><summary>What it covered</summary><ul>${lines.orders
+    .map(
+      (o) =>
+        `<li>${day(o.occurredOn)}, ${esc(o.orderNumber)}: ${money(o.commissionCents)}</li>`,
+    )
+    .join("")}${lines.clawbacks
+    .map(
+      (c) =>
+        `<li>${esc(c.orderNumber)}, taken back after a refund or dispute: -${money(c.commissionCents)}</li>`,
+    )
+    .join("")}</ul></details>`;
+};
+
+export const dashboardPage = ({
+  brand,
+  facts,
+  guide,
+  data,
+  builder,
+  codeError,
+}: {
+  brand: PortalBrand;
+  facts: GuideFacts;
+  guide: Guide;
+  data: PortalData;
+  /** The page a partner asked to link to, and the link made from it */
+  builder: { page: string; url: string | null } | null;
+  codeError?: string | null;
+}) => {
+  const money = (amount: string | undefined) =>
+    esc(formatMoney(cents(amount ?? "0"), data.currency));
+  const s = data.statement;
+  const isLink = facts.channel === "link";
+  const saleWord = isLink ? "invoices" : "orders";
+  const older = facts.olderCodes;
+  const open = data.codeRequest?.status === "new" ? data.codeRequest : null;
+  const settingUp = data.codes.filter((c) => c.state === "pending");
+
+  const status =
+    data.status === "paused"
+      ? `<p class="note">Your partnership is paused. We emailed you about why. Questions? Reply to that email.</p>`
+      : data.status === "removed"
+        ? `<p class="note">Your partnership has ended. You can still see your history and any final payment here.</p>`
+        : "";
+
+  const stat = (label: string, value: string, note: string) =>
+    `<div class="stat"><span class="muted">${label}</span><b>${value}</b><span class="muted">${note}</span></div>`;
+
+  const active = data.status === "approved";
+
+  return page(
+    brand,
+    "Dashboard",
+    `<h1>Hi${facts.partnerName ? ` ${esc(facts.partnerName)}` : ""}</h1>${status}
+<div class="stats">
+${stat("Ready to be paid", money(s?.owed), `Paid monthly from ${esc(facts.minimum)}`)}
+${stat("On hold", money(s?.pendingAmount), `Held ${facts.holdDays} days for refunds`)}
+${stat("Paid so far", money(s?.paid), `${data.payments.length} ${data.payments.length === 1 ? "payment" : "payments"}`)}
+${stat("Sales", money(s?.lifetimeSales), `${s?.conversionCount ?? 0} ${saleWord}`)}
+</div>
+${data.etsy ? `<p class="muted">${data.salesThrough ? `Includes Etsy sales through ${day(data.salesThrough)}.` : "Etsy sales show up here after we import them."} Newer ones appear after our next import.</p>` : ""}
+${
+  active
+    ? `<section class="card"><h2>Your Link</h2>${facts.link ? copyLink(facts.link) : `<p>Your code is being set up. Your link shows up here when it's ready.</p>`}<p class="muted">${esc(guide.linkNote)}</p>${facts.code && !isLink ? `<p>Your code: <strong>${esc(facts.code)}</strong></p>` : ""}
+<p><br><a class="button" href="/guide.pdf">Download your guide (PDF)</a></p></section>
+${
+  facts.param && facts.code
+    ? `<section class="card"><h2>Link to Any Page</h2><form method="get" action="/#builder" id="builder"><div class="row"><div><label for="page">Paste a page from ${esc(new URL(facts.site ?? "https://example.com").host)}</label><input id="page" name="page" maxlength="500" value="${esc(builder?.page ?? "")}" required></div><button>Make my link</button></div></form>${builder ? (builder.url ? copyLink(builder.url) : `<br>${errorBox("That page isn't on our site. Paste an address from our site.")}`) : ""}</section>`
+    : ""
+}`
+    : ""
+}
+<section class="card"><h2>Sales</h2>${
+      data.sales.length
+        ? `<div class="scroll"><table><thead><tr><th>Date</th><th>${isLink ? "Invoice" : "Order"}</th><th>Code</th><th class="num">Amount</th><th class="num">You earn</th><th>Status</th></tr></thead><tbody>${data.sales
+            .map(
+              (sale) =>
+                `<tr><td>${day(sale.day)}</td><td>${esc(sale.orderId)}</td><td>${esc(sale.code)}</td><td class="num">${money(sale.amount)}</td><td class="num">${sale.commission === null ? "" : money(sale.commission)}</td><td>${saleStatus(sale)}</td></tr>`,
+            )
+            .join(
+              "",
+            )}</tbody></table></div>${data.sales.length === 100 ? `<p class="muted">Showing your 100 newest.</p>` : ""}`
+        : `<p class="muted">No sales yet. They show up here once someone uses your ${isLink ? "link" : "code"}.</p>`
+    }</section>
+<section class="card"><h2>Payments</h2>${
+      data.payments.length
+        ? `<ul>${data.payments
+            .map(
+              (p) =>
+                `<li>${day(p.paidOn)}: <strong>${money(p.amount)}</strong>${p.method ? ` by ${esc(p.method)}` : ""}${p.reference ? `, reference ${esc(p.reference)}` : ""}${paymentDetails(p, data.currency)}</li>`,
+            )
+            .join("")}</ul>`
+        : `<p class="muted">No payments yet.</p>`
+    }</section>
+${
+  active
+    ? `<section class="card" id="code"><h2>Change Your Code</h2>${errorBox(codeError)}${
+        open
+          ? `<p>You asked for <strong>${esc(open.code)}</strong>. We'll review it, and it shows up here once it's ready. Keep using your current code until then.</p><br>`
+          : data.codeRequest?.status === "declined"
+            ? `<p>We couldn't give you ${esc(data.codeRequest.code)}. You can ask for another one.</p><br>`
+            : ""
+      }${settingUp.length ? `<p>${settingUp.map((c) => `<strong>${esc(c.code)}</strong>`).join(", ")} is being set up. Keep using your current code until it shows up here.</p><br>` : ""}<p>Your old code keeps working and earning, so ${isLink ? "links" : "links and codes"} you already posted still count. Once the new one is ready, use it in new posts, and update your bio and pinned posts when you can.</p>${older.length ? `<p class="muted">Still working: ${older.map(esc).join(", ")}</p>` : ""}<br>
+<form method="post" action="/code"><div class="row"><div><label for="wanted">${open ? "Ask for a different one" : "New code"}</label><input id="wanted" name="code" minlength="2" maxlength="20" pattern="[A-Za-z0-9]+" title="Letters and digits only" autocomplete="off" required></div><button>Ask for this code</button></div></form></section>`
+    : ""
+}
+${data.agreement ? `<section class="card"><h2>Your Agreement</h2>${data.agreement.signedOn ? `<p class="muted">Signed ${day(data.agreement.signedOn)}</p>` : ""}<details><summary>Read it</summary><br><pre>${esc(data.agreement.text)}</pre></details></section>` : ""}`,
+    true,
+  );
+};

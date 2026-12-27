@@ -58,6 +58,12 @@ export const {
   // Server secret workspace API keys are hashed with (HMAC-SHA256), so stored
   // hashes are useless without it. Unset disables API keys
   API_KEY_PEPPER,
+  // Partner dashboards served on each company's own address, comma-separated
+  // `host=programId` pairs, e.g. partners.example.com=<uuid>. Unset serves none
+  PARTNER_PORTALS,
+  // Bearer key the edge reads the dashboards' hosts with
+  // (GET /internal/partner-portals)
+  PARTNER_PORTALS_SOURCE_KEY,
   // Variant print files bucket (TEMPORARY until Foundry, see lib/printFiles),
   // injected from the mantle-print-files FractalObjectStorage. Unset disables
   // variant print files
@@ -192,6 +198,9 @@ if (!HALO_PARTNERS_WEBHOOK_SECRET)
   console.warn(
     "HALO_PARTNERS_WEBHOOK_SECRET not set, partner codes used on Halo orders are not credited",
   );
+if (!PARTNER_PORTALS)
+  console.warn("PARTNER_PORTALS not set, partner dashboards disabled");
+
 if (!API_KEY_PEPPER)
   console.warn("API_KEY_PEPPER not set, Mantle API keys disabled");
 if (!PRINT_FILES_S3_ENDPOINT)
