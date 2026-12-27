@@ -29,7 +29,7 @@ import {
   useSafeQueryErrors,
 } from "lib/graphql/plugins";
 import idpWebhook from "lib/idp/idpWebhook";
-import { safeYogaLogger } from "lib/logging/logSafeError";
+import safeYogaLogger from "lib/logging/safeYogaLogger";
 import { maintenanceMiddleware } from "lib/middleware/maintenance";
 import haloPartnersWebhook from "lib/partners/haloPartnersWebhook";
 import omniPartnersWebhook from "lib/partners/omniPartnersWebhook";
@@ -118,15 +118,13 @@ app.use(
     schema,
     context: createGraphqlContext,
     graphiql: isDevEnv,
-    // Yoga logs the original of every error it masks, and a failed query's
-    // carries its parameters (an API key's hash, customer records)
+    // without the messages of the errors it masks
     logging: safeYogaLogger,
     plugins: [
       ...armorPlugin,
       authenticationPlugin,
       isProdEnv && useDisableIntrospection(),
-      // Before the trace records errors: a failed query's message carries the
-      // query's parameters (an API key's hash, a Herald API key)
+      // before the trace records errors
       useSafeQueryErrors(),
       // Variables and results carry customer records (contacts, invoices,
       // the workspace profile), so they stay out of traces

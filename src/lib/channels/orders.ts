@@ -41,7 +41,7 @@ type OrderAction = {
 export type OrderSyncResult = {
   actions: OrderAction[];
   /** Connections that could not be synced, with a printable reason */
-  failures: Array<{ provider: string; error: string }>;
+  failures: Array<{ provider: string; error: string; cause: unknown }>;
 };
 
 const now = () => new Date().toISOString();
@@ -441,6 +441,7 @@ export const syncOrders = async (
       result.failures.push({
         provider: stored.provider,
         error: describeError(err),
+        cause: err,
       });
     }
   }

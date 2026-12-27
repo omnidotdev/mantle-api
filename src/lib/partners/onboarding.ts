@@ -15,6 +15,7 @@ import { createHash, randomUUID } from "node:crypto";
 
 import { sql } from "drizzle-orm";
 
+import describeError from "lib/logging/describeError";
 import { personLegalNameSql } from "lib/people/legalName";
 import {
   SignetError,
@@ -482,7 +483,7 @@ export const sendPartnerOnboarding = async (
   } catch (err) {
     // The request is out; keep its id in the logs to link it by hand
     console.error(
-      `[partners] ${organizationId}: Signet document ${sent.documentId} sent to partner ${partnerId} but not recorded (${err instanceof Error ? err.message : "unknown error"})`,
+      `[partners] ${organizationId}: Signet document ${sent.documentId} sent to partner ${partnerId} but not recorded (${describeError(err)})`,
     );
     throw err;
   }

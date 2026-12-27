@@ -5,7 +5,16 @@ import { HERALD_API_URL } from "lib/config/env.config";
  * it reads the workspace's Mantle people with
  */
 
-export class HeraldError extends Error {}
+/** A refused or failed Herald call, with its HTTP status when it had one */
+export class HeraldError extends Error {
+  readonly statusCode: number | undefined;
+
+  constructor(message: string, statusCode?: number) {
+    super(message);
+    this.name = "HeraldError";
+    this.statusCode = statusCode;
+  }
+}
 
 /** The fetch Herald is called with; tests pass their own */
 export type HeraldFetch = (url: string, init: RequestInit) => Promise<Response>;
@@ -29,10 +38,13 @@ const request = async <T>(
   });
 
   if (response.status === 401 || response.status === 403) {
-    throw new HeraldError("Herald rejected the API key");
+    throw new HeraldError("Herald rejected the API key", response.status);
   }
   if (!response.ok) {
-    throw new HeraldError(`Herald request failed (${response.status})`);
+    throw new HeraldError(
+      `Herald request failed (${response.status})`,
+      response.status,
+    );
   }
 
   return (await response.json()) as T;
@@ -54,6 +66,7 @@ const graphql = async <T>(
       message === "Unauthorized"
         ? "Herald rejected the API key"
         : `Herald error: ${message}`,
+      message === "Unauthorized" ? 401 : undefined,
     );
   }
   return result.data;

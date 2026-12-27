@@ -78,8 +78,11 @@ const PartnerProspectsPlugin = makeExtendSchemaPlugin({
                   extensions: { code: err.code },
                 });
               if (err instanceof HeraldError) {
+                const { default: describeError } = await import(
+                  "lib/logging/describeError"
+                );
                 console.warn(
-                  `[partners] ${args.organizationId}: preparing the partner invite failed (${err.message})`,
+                  `[partners] ${args.organizationId}: preparing the partner invite failed (${describeError(err)})`,
                 );
                 throw new GraphQLError(
                   "Herald is not available right now. Try again in a few minutes.",

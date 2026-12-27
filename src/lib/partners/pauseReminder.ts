@@ -10,6 +10,7 @@
 import { sql } from "drizzle-orm";
 
 import { sendEmail } from "lib/herald/client";
+import describeError from "lib/logging/describeError";
 import { fromOf, workspaceSender } from "./notify";
 
 import type { dbPool } from "lib/db/db";
@@ -165,7 +166,7 @@ export const sendPauseReminders = async (
         sql`UPDATE partner SET pause_reminder_sent_at = NULL WHERE id = ${partnerId}`,
       );
       console.warn(
-        `[partners] ${organizationId}: pause reminder failed (${err instanceof Error ? err.message : "unknown error"})`,
+        `[partners] ${organizationId}: pause reminder failed (${describeError(err)})`,
       );
     }
   }

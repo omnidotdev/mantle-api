@@ -2,6 +2,7 @@ import {
   KEYSTONE_API_URL,
   KEYSTONE_FORM_SUBMISSIONS_SERVICE_KEY,
 } from "lib/config/env.config";
+import namedError from "lib/logging/namedError";
 
 /**
  * A site form sender's recognized details, as Keystone answers them. Never the
@@ -83,7 +84,10 @@ const fetchSubmission = async (
   part?: "message",
 ): Promise<Record<string, unknown> | null> => {
   if (!serviceKey)
-    throw new Error("KEYSTONE_FORM_SUBMISSIONS_SERVICE_KEY is not set");
+    throw namedError(
+      "KeystoneServiceKeyMissing",
+      "KEYSTONE_FORM_SUBMISSIONS_SERVICE_KEY is not set",
+    );
 
   const url = new URL(
     `/internal/organizations/${encodeURIComponent(organizationId)}/form-submissions/${encodeURIComponent(submissionId)}`,
@@ -97,7 +101,12 @@ const fetchSubmission = async (
   });
 
   if (res.status === 404) return null;
-  if (!res.ok) throw new Error(`Keystone answered ${res.status}`);
+  if (!res.ok)
+    throw namedError(
+      "KeystoneRequestFailed",
+      `Keystone answered ${res.status}`,
+      res.status,
+    );
 
   return (await res.json()) as Record<string, unknown>;
 };

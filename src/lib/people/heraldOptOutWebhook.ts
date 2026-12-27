@@ -3,6 +3,7 @@ import { Elysia, t } from "elysia";
 
 import { HERALD_EVENTS_WEBHOOK_SECRET } from "lib/config/env.config";
 import { dbPool } from "lib/db/db";
+import describeError from "lib/logging/describeError";
 import {
   addProductPerson,
   withdrawConsentByEmail,
@@ -243,7 +244,7 @@ export const createHeraldOptOutWebhook = ({
       } catch (err) {
         console.error(
           "[Herald events] failed to apply event:",
-          err instanceof Error ? err.message : "unknown error",
+          describeError(err),
         );
         set.status = 500;
         return { error: "Internal Server Error" };

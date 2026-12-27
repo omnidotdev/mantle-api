@@ -1,5 +1,7 @@
 import { GraphQLError } from "graphql";
 
+import describeError from "lib/logging/describeError";
+
 import type { Observer } from "lib/graphql/plugins/authentication.plugin";
 import type { SignetOwner } from "./client";
 
@@ -49,9 +51,7 @@ export const signetOwnerOf = async (
         name ??= text(info.name);
       }
     } catch (err) {
-      console.warn(
-        `[signet] userinfo lookup failed (${err instanceof Error ? err.message : "unknown error"})`,
-      );
+      console.warn(`[signet] userinfo lookup failed (${describeError(err)})`);
     }
   }
 

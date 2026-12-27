@@ -120,7 +120,9 @@ const EmailCampaignsPlugin = makeExtendSchemaPlugin({
             const { linkHeraldContacts } = await import(
               "lib/emailCampaigns/heraldContacts"
             );
-            const { logSafeError } = await import("lib/logging/logSafeError");
+            const { default: describeError } = await import(
+              "lib/logging/describeError"
+            );
             const { HeraldError, verifiedDomains } = await import(
               "lib/herald/client"
             );
@@ -171,7 +173,7 @@ const EmailCampaignsPlugin = makeExtendSchemaPlugin({
                 // Email sending is connected either way; Settings offers a retry
                 console.warn(
                   "Could not link Mantle contacts to Herald:",
-                  logSafeError(err),
+                  describeError(err),
                 );
               }
 

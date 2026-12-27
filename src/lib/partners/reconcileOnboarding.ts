@@ -17,6 +17,7 @@
 import { sql } from "drizzle-orm";
 
 import { SIGNET_APP_URL } from "lib/config/env.config";
+import describeError from "lib/logging/describeError";
 import {
   SignetError,
   findSignetDocumentByIdempotencyKey,
@@ -192,12 +193,9 @@ const adoptUnconfirmed = async (
     : null;
 };
 
-const describeError = (err: unknown): string =>
-  err instanceof SignetError
-    ? `${err.status} ${err.code}`
-    : err instanceof Error
-      ? err.message
-      : "unknown error";
+/** A Signet refusal by its status and code, anything else by what it is */
+const describeFailure = (err: unknown): string =>
+  err instanceof SignetError ? `${err.status} ${err.code}` : describeError(err);
 
 /**
  * Bring every onboarding request still out in line with Signet. Never
@@ -254,7 +252,7 @@ export const reconcileOnboarding = async (
     );
   } catch (err) {
     console.warn(
-      `[partners] onboarding reconcile could not read partners (${describeError(err)})`,
+      `[partners] onboarding reconcile could not read partners (${describeFailure(err)})`,
     );
     return result;
   }
@@ -282,7 +280,7 @@ export const reconcileOnboarding = async (
     } catch (err) {
       result.failed++;
       console.warn(
-        `[partners] ${partner.organization_id}: onboarding reconcile for partner ${partner.id} failed (${describeError(err)})`,
+        `[partners] ${partner.organization_id}: onboarding reconcile for partner ${partner.id} failed (${describeFailure(err)})`,
       );
     }
   }
@@ -313,7 +311,7 @@ export const reconcileOnboarding = async (
     } catch (err) {
       result.failed++;
       console.warn(
-        `[partners] ${organizationId}: onboarding reconcile for partner ${partnerId} failed (${describeError(err)})`,
+        `[partners] ${organizationId}: onboarding reconcile for partner ${partnerId} failed (${describeFailure(err)})`,
       );
     }
   }

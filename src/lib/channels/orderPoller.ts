@@ -1,5 +1,6 @@
 import { CHANNEL_ORDER_SYNC_DISABLED } from "lib/config/env.config";
 import { dbPool } from "lib/db/db";
+import describeError from "lib/logging/describeError";
 import { syncOrders, workspacesWithOrderChannels } from "./orders";
 
 /** How often connected channels are checked for new orders */
@@ -33,20 +34,20 @@ const syncAll = async () => {
             `[orders] ${organizationId}: no single variant holds SKU ${unresolved.join(", ")}`,
           );
         }
-        for (const { provider, error } of failures) {
+        for (const { provider, cause } of failures) {
           console.warn(
-            `[orders] ${organizationId}: ${provider} sync failed (${error})`,
+            `[orders] ${organizationId}: ${provider} sync failed (${describeError(cause)})`,
           );
         }
       } catch (err) {
         console.warn(
-          `[orders] ${organizationId}: sync failed (${err instanceof Error ? err.message : "unknown error"})`,
+          `[orders] ${organizationId}: sync failed (${describeError(err)})`,
         );
       }
     }
   } catch (err) {
     console.warn(
-      `[orders] could not list order channels (${err instanceof Error ? err.message : "unknown error"})`,
+      `[orders] could not list order channels (${describeError(err)})`,
     );
   } finally {
     running = false;
