@@ -71,7 +71,8 @@ export class ApiKeysDisabledError extends Error {
 }
 
 /** Whether `key` has the shape of a Mantle key (checked before any lookup) */
-const isWellFormedApiKey = (key: string): boolean => KEY_PATTERN.test(key);
+export const isWellFormedApiKey = (key: string): boolean =>
+  KEY_PATTERN.test(key);
 
 export const hashApiKey = (key: string, pepper: string): string =>
   createHmac("sha256", pepper).update(key).digest("hex");

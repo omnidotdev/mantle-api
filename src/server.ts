@@ -32,6 +32,7 @@ import idpWebhook from "lib/idp/idpWebhook";
 import safeYogaLogger from "lib/logging/safeYogaLogger";
 import { maintenanceMiddleware } from "lib/middleware/maintenance";
 import haloPartnersWebhook from "lib/partners/haloPartnersWebhook";
+import keystoneConnect from "lib/partners/keystoneConnect";
 import omniPartnersWebhook from "lib/partners/omniPartnersWebhook";
 import partnerPortalRoutes from "lib/partners/portalRoutes";
 import { startPartnerScheduler } from "lib/partners/scheduler";
@@ -112,6 +113,8 @@ const app = new Elysia()
   .use(haloPartnersWebhook)
   // A workspace's people for machine readers holding a workspace API key
   .use(peopleApi)
+  // Keystone connecting a partner's own site to the products picked for them
+  .use(keystoneConnect)
   // Variant print files for workspace members (TEMPORARY until Foundry)
   .use(printFileDownloadRoute);
 

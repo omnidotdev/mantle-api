@@ -50,6 +50,11 @@ export const {
   KEYSTONE_API_URL = "https://api.keystone.omni.dev",
   // Key Mantle presents to Keystone to read a site form submission
   KEYSTONE_FORM_SUBMISSIONS_SERVICE_KEY,
+  // Key Keystone presents to connect a partner's site to a brand's picks
+  // (/internal/keystone). Unset refuses every call
+  KEYSTONE_PARTNER_CONNECT_KEY,
+  // Audience of the access tokens Keystone's signed-in people carry
+  KEYSTONE_TOKEN_AUDIENCE = "https://api.keystone.omni.dev",
   // Herald (Omni email) API, for workspaces that send email campaigns
   HERALD_API_URL = "https://api.herald.omni.dev",
   // This API's public URL, where Herald delivers campaign events. Defaults to
@@ -167,6 +172,10 @@ if (!HERALD_EVENTS_WEBHOOK_SECRET)
 if (!KEYSTONE_EVENTS_WEBHOOK_SECRET)
   console.warn(
     "KEYSTONE_EVENTS_WEBHOOK_SECRET not set, Keystone form senders are not added to people",
+  );
+if (!KEYSTONE_PARTNER_CONNECT_KEY)
+  console.warn(
+    "KEYSTONE_PARTNER_CONNECT_KEY not set, connecting Keystone sites to partner programs disabled",
   );
 if (!KEYSTONE_FORM_SUBMISSIONS_SERVICE_KEY)
   console.warn(
