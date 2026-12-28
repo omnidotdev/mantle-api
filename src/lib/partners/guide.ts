@@ -7,6 +7,7 @@
 
 import { sql } from "drizzle-orm";
 
+import { PARTNER_SIGN_IN_CLIENT_ID } from "lib/config/env.config";
 import { workspaceDay } from "lib/time/workspaceTimeZone";
 import { formatWholeMoney, partnerRulesSql, rateText } from "./agreement";
 import { programChannel } from "./channelCodes";
@@ -271,7 +272,7 @@ export const buildGuide = (
       lines: [
         ...(dashboardUrl
           ? [
-              `See your sales, balance and payments any time at ${dashboardUrl.replace("https://", "")}. Sign in with the email we have for you.`,
+              `See your sales, balance and payments any time at ${dashboardUrl.replace("https://", "")}. ${PARTNER_SIGN_IN_CLIENT_ID ? "Sign in with an Omni account that uses the email we have for you." : "Sign in with the email we have for you."}`,
             ]
           : []),
         "Each payment comes with an emailed statement of what it covers.",

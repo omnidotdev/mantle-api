@@ -1,7 +1,6 @@
 /**
  * Finding partners by email address, for anything that lets a partner act as
- * themselves: their dashboard's emailed code, and an Omni account connecting
- * its own site
+ * themselves: signing in to their dashboard, and connecting their own site
  */
 
 import { sql } from "drizzle-orm";
@@ -9,6 +8,14 @@ import { sql } from "drizzle-orm";
 import type { dbPool } from "lib/db/db";
 
 type Db = Pick<typeof dbPool, "execute">;
+
+/**
+ * Set only once a code or link sent to the address was used. The plain
+ * `email_verified` claim is true for accounts that never proved theirs, so it
+ * must not decide whose partnership this is
+ */
+export const EMAIL_PROVEN_CLAIM =
+  "https://manifold.omni.dev/@omni/claims/email_verified_by_proof";
 
 /**
  * A partner's address, ready to compare with {@link comparableEmail}: their

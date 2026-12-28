@@ -73,6 +73,21 @@ const page = (
 const errorBox = (error?: string | null) =>
   error ? `<p class="error" role="alert">${esc(error)}</p>` : "";
 
+export const omniSignInPage = (brand: PortalBrand, error?: string | null) =>
+  page(
+    brand,
+    "Sign In",
+    `<div class="card narrow">${errorBox(error)}<h1>Partner Sign In</h1><p class="muted">${brand.name === "Omni" ? "Your partner account is an Omni account." : `${esc(brand.name)} partners with Omni, so your partner account is an Omni account.`} Use the email we have for you. New to Omni? You can create your account on the next page.</p><br><p><a class="button" href="/login">Sign in with Omni</a></p></div>`,
+  );
+
+/** Signed in to Omni, but not with an address this program knows */
+export const noPartnerPage = (brand: PortalBrand, email: string | null) =>
+  page(
+    brand,
+    "No Partner Account Found",
+    `<div class="card narrow"><h1>No Partner Account Found</h1><p>${email ? `We don't have a ${esc(brand.name)} partner with the email ${esc(email)}.` : "Your Omni account's email isn't confirmed yet. Sign in again to confirm it."}</p><br><p><a class="button" href="/login">${email ? "Use another account" : "Sign in with Omni"}</a></p>${email && brand.email ? `<br><p class="muted">Think this is a mistake? Email <a href="mailto:${esc(brand.email)}">${esc(brand.email)}</a> and we'll check the address we have for you.</p>` : ""}</div>`,
+  );
+
 export const signInPage = (brand: PortalBrand, error?: string | null) =>
   page(
     brand,

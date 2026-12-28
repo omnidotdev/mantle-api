@@ -23,11 +23,18 @@ import { brandName } from "./emails";
 import { buildGuide, guidePageLink, loadGuideFacts } from "./guide";
 import { guidePdf } from "./guidePdf";
 import {
+  LOGIN_MINUTES,
+  finishOmniSignIn,
+  omniSignInOf,
+  startOmniSignIn,
+} from "./omniSignIn";
+import {
   SESSION_DAYS,
   loadPortal,
   requestSignInCode,
   sessionPartner,
   signInWithCode,
+  signInWithProvenEmail,
   signOutPartner,
 } from "./portal";
 import {
@@ -35,13 +42,19 @@ import {
   codePage,
   dashboardPage,
   messagePage,
+  noPartnerPage,
+  omniSignInPage,
   signInPage,
 } from "./portalPages";
 import { PartnerLedgerError } from "./store";
 
+import type { OmniIdentity, OmniSignIn } from "./omniSignIn";
 import type { PortalBrand } from "./portalPages";
 
 const COOKIE = "__Host-partner";
+/** Holds an Omni sign-in's secrets while the person is away signing in */
+const LOGIN_COOKIE = "__Host-partner-login";
+const SIGN_IN_FAILED = "Signing in didn't work. Try again.";
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 /** Largest form a dashboard takes */
 const MAX_BODY = 4096;
@@ -93,17 +106,17 @@ const redirect = (to: string, headers = {}) =>
     headers: { ...HEADERS, Location: to, ...headers },
   });
 
-const cookie = (value: string, maxAge: number) => ({
-  "Set-Cookie": `${COOKIE}=${value}; Path=/; Max-Age=${maxAge}; HttpOnly; Secure; SameSite=Lax`,
+const cookie = (value: string, maxAge: number, name = COOKIE) => ({
+  "Set-Cookie": `${name}=${value}; Path=/; Max-Age=${maxAge}; HttpOnly; Secure; SameSite=Lax`,
 });
 
-const tokenOf = (request: Request) =>
+const cookieOf = (request: Request, name: string) =>
   request.headers
     .get("cookie")
     ?.split(";")
     .map((part) => part.trim())
-    .find((part) => part.startsWith(`${COOKIE}=`))
-    ?.slice(COOKIE.length + 1) ?? null;
+    .find((part) => part.startsWith(`${name}=`))
+    ?.slice(name.length + 1) || null;
 
 const loadBrand = async (
   db: typeof dbPool,
@@ -134,28 +147,36 @@ const loadBrand = async (
   };
 };
 
+const defaultOmni = omniSignInOf();
+
+type PortalRequestDeps = Parameters<typeof requestSignInCode>[3] & {
+  /** Null signs partners in with an emailed code */
+  omni?: OmniSignIn | null;
+};
+
 /** Answer one request to a dashboard's address */
 export const handlePortal = async (
   request: Request,
   host: string,
   programId: string,
   db: typeof dbPool = dbPool,
-  deps: Parameters<typeof requestSignInCode>[3] = {},
+  { omni = defaultOmni, ...deps }: PortalRequestDeps = {},
 ): Promise<Response> => {
   const url = new URL(request.url);
   const brand = await loadBrand(db, programId);
   if (!brand)
     return new Response("Not found", { status: 404, headers: HEADERS });
 
-  const token = tokenOf(request);
+  const token = cookieOf(request, COOKIE);
+  const signIn = omni ? omniSignInPage : signInPage;
 
   if (request.method === "POST") {
     // A form on another site cannot act for a signed-in partner
     if (request.headers.get("origin") !== `https://${host}`)
-      return html(signInPage(brand, "That didn't work. Try again."), 403);
+      return html(signIn(brand, "That didn't work. Try again."), 403);
     const body = await request.text();
     if (body.length > MAX_BODY)
-      return html(signInPage(brand, "That didn't work. Try again."), 413);
+      return html(signIn(brand, "That didn't work. Try again."), 413);
     const form = new URLSearchParams(body);
     const email = (form.get("email") ?? "").trim().slice(0, 254);
 
@@ -216,7 +237,46 @@ export const handlePortal = async (
   if (url.pathname === "/")
     return partnerId
       ? dashboard(db, brand, host, partnerId, url)
-      : html(signInPage(brand));
+      : html(signIn(brand));
+
+  // The emailed code stays reachable here while Omni sign-in is new
+  if (url.pathname === "/email-code")
+    return partnerId ? redirect("/") : html(signInPage(brand));
+
+  if (omni && url.pathname === "/login") {
+    const login = startOmniSignIn(omni, host);
+    return redirect(
+      login.url,
+      cookie(login.cookie, LOGIN_MINUTES * 60, LOGIN_COOKIE),
+    );
+  }
+
+  if (omni && url.pathname === "/callback") {
+    const done = cookie("", 0, LOGIN_COOKIE);
+    let person: OmniIdentity | null = null;
+    try {
+      person = await finishOmniSignIn(
+        omni,
+        host,
+        url.searchParams,
+        cookieOf(request, LOGIN_COOKIE),
+      );
+    } catch (err) {
+      console.warn(
+        `[partners] dashboard Omni sign-in failed (${describeError(err)})`,
+      );
+    }
+    if (!person) return html(omniSignInPage(brand, SIGN_IN_FAILED), 400, done);
+
+    const session =
+      person.email &&
+      (await signInWithProvenEmail(db, programId, person.email));
+    if (!session) return html(noPartnerPage(brand, person.email), 403, done);
+
+    const response = redirect("/", cookie(session, SESSION_DAYS * 86_400));
+    response.headers.append("Set-Cookie", done["Set-Cookie"]);
+    return response;
+  }
 
   if (url.pathname === "/guide.pdf") {
     if (!partnerId) return redirect("/");

@@ -1,7 +1,7 @@
 /**
  * The partner dashboard's data and sign-in. A partner signs in on their
- * company's own address with a code emailed to the address on file, and sees
- * only their own record: every read here starts from the partner their
+ * company's own address with an Omni account on the address on file (or a code
+ * emailed to it), and sees only their own record: every read here starts from the partner their
  * session names. Nothing holds buyer data
  */
 
@@ -12,7 +12,7 @@ import { sql } from "drizzle-orm";
 import { API_KEY_PEPPER } from "lib/config/env.config";
 import { sendEmail } from "lib/herald/client";
 import { fromOf, workspaceSender } from "./notify";
-import { PARTNER_EMAIL } from "./partnerEmail";
+import { PARTNER_EMAIL, comparableEmail } from "./partnerEmail";
 import { partnerStatements } from "./payouts";
 
 import type { dbPool } from "lib/db/db";
@@ -49,6 +49,34 @@ const CAN_SIGN_IN = sql.raw(
                   AND 'partners' = ANY (s.enabled_modules))`,
 );
 
+/** The partner of a program with this address, one still in it first */
+const partnerByEmail = (programId: string, address: string) =>
+  sql`SELECT p.id, p.organization_id, prog.partner_sender_email
+        FROM partner p
+        JOIN partner_program prog ON prog.id = p.program_id
+        LEFT JOIN person pe ON pe.id = p.person_id
+        LEFT JOIN company co ON co.id = p.company_id
+       WHERE p.program_id = ${programId}
+         AND ${PARTNER_EMAIL} = ${address}
+         AND ${CAN_SIGN_IN}
+       ORDER BY (p.status = 'removed'), p.created_at
+       LIMIT 1`;
+
+/** Open a session and return its token, of which only a hash is stored */
+const startSession = async (
+  db: Pick<Db, "execute">,
+  organizationId: string,
+  partnerId: string,
+): Promise<string> => {
+  const token = randomBytes(32).toString("base64url");
+  await db.execute(
+    sql`INSERT INTO partner_portal_session (organization_id, partner_id, token_hash, expires_at)
+        VALUES (${organizationId}, ${partnerId}, ${hash("session", token)},
+                now() + make_interval(days => ${SESSION_DAYS}))`,
+  );
+  return token;
+};
+
 interface PortalDeps {
   send?: Send;
   senderFor?: (
@@ -71,19 +99,7 @@ export const requestSignInCode = async (
   const address = email.trim().toLowerCase();
   if (!address || address.length > 254) return;
 
-  const [partner] = await rowsOf(
-    db,
-    sql`SELECT p.id, p.organization_id, prog.partner_sender_email
-          FROM partner p
-          JOIN partner_program prog ON prog.id = p.program_id
-          LEFT JOIN person pe ON pe.id = p.person_id
-          LEFT JOIN company co ON co.id = p.company_id
-         WHERE p.program_id = ${programId}
-           AND ${PARTNER_EMAIL} = ${address}
-           AND ${CAN_SIGN_IN}
-         ORDER BY (p.status = 'removed'), p.created_at
-         LIMIT 1`,
-  );
+  const [partner] = await rowsOf(db, partnerByEmail(programId, address));
   if (!partner) return;
 
   const partnerId = String(partner.id);
@@ -177,17 +193,33 @@ export const signInWithCode = async (
       return null;
     }
 
-    const token = randomBytes(32).toString("base64url");
     await tx.execute(
       sql`UPDATE partner_portal_code SET used_at = now() WHERE id = ${String(row.id)}`,
     );
-    await tx.execute(
-      sql`INSERT INTO partner_portal_session (organization_id, partner_id, token_hash, expires_at)
-          VALUES (${String(row.organization_id)}, ${partnerId}, ${hash("session", token)},
-                  now() + make_interval(days => ${SESSION_DAYS}))`,
-    );
-    return token;
+    return startSession(tx, String(row.organization_id), partnerId);
   });
+};
+
+/**
+ * Sign in the partner of a program who holds an address, or null when nobody
+ * there does. The caller must have proof that the person controls it
+ */
+export const signInWithProvenEmail = async (
+  db: Db,
+  programId: string,
+  email: string,
+): Promise<string | null> => {
+  const address = comparableEmail(email);
+  if (!address) return null;
+
+  const [partner] = await rowsOf(db, partnerByEmail(programId, address));
+  if (!partner) return null;
+
+  const partnerId = String(partner.id);
+  await db.execute(
+    sql`DELETE FROM partner_portal_session WHERE partner_id = ${partnerId} AND expires_at < now()`,
+  );
+  return startSession(db, String(partner.organization_id), partnerId);
 };
 
 /** The partner a session token names in this program, or null */

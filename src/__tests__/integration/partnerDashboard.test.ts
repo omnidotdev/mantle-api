@@ -13,6 +13,7 @@ import { setupTestContext } from "test/setup/testContext";
 
 import type { dbPool } from "lib/db/db";
 import type { HeraldEmail } from "lib/herald/client";
+import type { OmniIdentity, OmniSignIn } from "lib/partners/omniSignIn";
 
 /** Every name, address and code is a placeholder */
 const ORG = "org-partner-dashboard";
@@ -33,6 +34,7 @@ describe("partner dashboard", () => {
     (await ctx.pool.query<{ id: string }>(text, values)).rows[0]!.id;
 
   let sent: HeraldEmail[];
+  let omni: OmniSignIn | null;
   let programId: string;
   let ann: string;
   let bob: string;
@@ -72,6 +74,7 @@ describe("partner dashboard", () => {
 
   beforeEach(async () => {
     sent = [];
+    omni = null;
     for (const org of [ORG, OTHER_ORG]) {
       await ctx.pool.query(
         "insert into organization_settings (organization_id, company_name, email) values ($1, 'Example Goods LLC', 'hello@example.com')",
@@ -116,6 +119,7 @@ describe("partner dashboard", () => {
         send: async (_key, email) => {
           sent.push(email);
         },
+        omni,
         senderFor: async () => ({
           apiKey: "key",
           address: "partners@example.com",
@@ -176,6 +180,126 @@ describe("partner dashboard", () => {
     await call("/sign-in", { form: { email: "ann@example.com" } });
     await Bun.sleep(150);
     expect(sent).toHaveLength(5);
+  });
+
+  describe("with an Omni account", () => {
+    let person: OmniIdentity;
+    let exchanges: Parameters<OmniSignIn["identify"]>[0][];
+
+    beforeEach(() => {
+      person = { email: "ann@example.com" };
+      exchanges = [];
+      omni = {
+        clientId: "client",
+        issuer: "https://id.example.com",
+        identify: async (input) => {
+          exchanges.push(input);
+          return person;
+        },
+      };
+    });
+
+    /** Start a sign-in; the request sent away and this browser's cookie */
+    const start = async () => {
+      const res = await call("/login");
+      expect(res.status).toBe(303);
+      return {
+        to: new URL(res.headers.get("location")!),
+        cookie: res.headers.get("set-cookie")!.split(";")[0]!,
+      };
+    };
+    const comeBack = async (
+      change: { state?: string; iss?: string; cookie?: string } = {},
+      program = programId,
+    ) => {
+      const { to, cookie } = await start();
+      const query = new URLSearchParams({
+        code: "code-1",
+        state: change.state ?? to.searchParams.get("state")!,
+        iss: change.iss ?? "https://id.example.com",
+      });
+      return call(
+        `/callback?${query}`,
+        { cookie: change.cookie ?? cookie },
+        program,
+      );
+    };
+
+    test("sends the person to sign in, keeping the secrets here", async () => {
+      expect(await (await call("/")).text()).toContain('href="/login"');
+      const { to, cookie } = await start();
+      expect(to.origin + to.pathname).toBe(
+        "https://id.example.com/partner/sign-in",
+      );
+      expect(to.searchParams.get("redirect_uri")).toBe(
+        `https://${HOST}/callback`,
+      );
+      const verifier = cookie.split(".")[2]!;
+      expect(to.href).not.toContain(verifier);
+      expect(to.searchParams.get("code_challenge")).toBe(
+        new Bun.CryptoHasher("sha256").update(verifier).digest("base64url"),
+      );
+    });
+
+    test("opens the dashboard of the partner with that email", async () => {
+      const res = await comeBack();
+      expect(res.status).toBe(303);
+      const [session, login] = res.headers.getSetCookie();
+      expect(login).toContain("__Host-partner-login=; Path=/; Max-Age=0");
+      const body = await (
+        await call("/", { cookie: session!.split(";")[0]! })
+      ).text();
+      expect(body).toContain("https://example.com/?partner=ann");
+      expect(body).not.toContain("BOB");
+      expect(exchanges[0]).toMatchObject({
+        code: "code-1",
+        redirectUri: `https://${HOST}/callback`,
+      });
+    });
+
+    test("refuses an answer to a request this browser didn't start", async () => {
+      for (const change of [
+        { state: "x".repeat(43) },
+        { iss: "https://evil.example" },
+        { cookie: "a=b" },
+      ]) {
+        const res = await comeBack(change);
+        expect(res.status).toBe(400);
+        expect(res.headers.get("set-cookie")).not.toContain("__Host-partner=");
+      }
+      expect(exchanges).toHaveLength(0);
+    });
+
+    test("opens nothing for a stranger, an unproven email or another program", async () => {
+      const refused = async (program = programId) => {
+        const res = await comeBack({}, program);
+        expect(res.status).toBe(403);
+        expect(res.headers.get("set-cookie")).not.toContain("__Host-partner=");
+        return res.text();
+      };
+      await refused(otherProgram);
+      person = { email: "<b>x@example.com" };
+      expect(await refused()).toContain("&lt;b&gt;x@example.com");
+      person = { email: null };
+      expect(await refused()).toContain("confirmed");
+    });
+
+    test("a failed exchange offers another try, and no detail", async () => {
+      omni!.identify = async () => {
+        throw new Error("secret detail");
+      };
+      const res = await comeBack();
+      expect(res.status).toBe(400);
+      const body = await res.text();
+      expect(body).toContain("Try again");
+      expect(body).not.toContain("secret detail");
+    });
+
+    test("the emailed code still works while this is new", async () => {
+      expect(await (await call("/email-code")).text()).toContain("/sign-in");
+      const cookie = await signIn("ann@example.com");
+      expect(await (await call("/", { cookie })).text()).toContain("ann");
+    });
   });
 
   test("refuses a form posted from another site", async () => {
