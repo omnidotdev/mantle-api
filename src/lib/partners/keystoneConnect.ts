@@ -33,17 +33,13 @@ import {
 } from "lib/config/env.config";
 import { dbPool } from "lib/db/db";
 import describeError from "lib/logging/describeError";
-import { comparableEmail, partnershipsForEmail } from "./partnerEmail";
+import {
+  EMAIL_PROVEN_CLAIM,
+  comparableEmail,
+  partnershipsForEmail,
+} from "./partnerEmail";
 
 type Db = typeof dbPool;
-
-/**
- * Set only once a code or link sent to the address was used. The plain
- * `email_verified` claim is true for accounts that never proved theirs, so it
- * must not decide whose partnership this is
- */
-const EMAIL_PROVEN_CLAIM =
-  "https://manifold.omni.dev/@omni/claims/email_verified_by_proof";
 
 /** How keys made for a Keystone site are named, which also marks them */
 const KEY_NAME_PREFIX = "Keystone site for ";

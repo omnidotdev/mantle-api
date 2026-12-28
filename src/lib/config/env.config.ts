@@ -69,6 +69,10 @@ export const {
   // Bearer key the edge reads the dashboards' hosts with
   // (GET /internal/partner-portals)
   PARTNER_PORTALS_SOURCE_KEY,
+  // Public OAuth client id the dashboards sign partners in with, at the
+  // identity provider AUTH_JWKS_URL names. Unset signs them in with an emailed
+  // code instead
+  PARTNER_SIGN_IN_CLIENT_ID,
   // Variant print files bucket (TEMPORARY until Foundry, see lib/printFiles),
   // injected from the mantle-print-files FractalObjectStorage. Unset disables
   // variant print files
@@ -209,6 +213,10 @@ if (!HALO_PARTNERS_WEBHOOK_SECRET)
   );
 if (!PARTNER_PORTALS)
   console.warn("PARTNER_PORTALS not set, partner dashboards disabled");
+else if (!PARTNER_SIGN_IN_CLIENT_ID)
+  console.warn(
+    "PARTNER_SIGN_IN_CLIENT_ID not set, partners sign in to their dashboard with an emailed code",
+  );
 
 if (!API_KEY_PEPPER)
   console.warn("API_KEY_PEPPER not set, Mantle API keys disabled");
