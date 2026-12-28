@@ -12,6 +12,7 @@ import { sql } from "drizzle-orm";
 import { API_KEY_PEPPER } from "lib/config/env.config";
 import { sendEmail } from "lib/herald/client";
 import { fromOf, workspaceSender } from "./notify";
+import { PARTNER_EMAIL } from "./partnerEmail";
 import { partnerStatements } from "./payouts";
 
 import type { dbPool } from "lib/db/db";
@@ -78,7 +79,7 @@ export const requestSignInCode = async (
           LEFT JOIN person pe ON pe.id = p.person_id
           LEFT JOIN company co ON co.id = p.company_id
          WHERE p.program_id = ${programId}
-           AND lower(trim(coalesce(nullif(trim(pe.emails[1]), ''), co.email, ''))) = ${address}
+           AND ${PARTNER_EMAIL} = ${address}
            AND ${CAN_SIGN_IN}
          ORDER BY (p.status = 'removed'), p.created_at
          LIMIT 1`,
@@ -159,7 +160,7 @@ export const signInWithCode = async (
               LEFT JOIN person pe ON pe.id = p.person_id
               LEFT JOIN company co ON co.id = p.company_id
              WHERE p.program_id = ${programId}
-               AND lower(trim(coalesce(nullif(trim(pe.emails[1]), ''), co.email, ''))) = ${address}
+               AND ${PARTNER_EMAIL} = ${address}
                AND ${CAN_SIGN_IN}
              ORDER BY c.created_at DESC
              LIMIT 1
