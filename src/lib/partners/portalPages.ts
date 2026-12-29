@@ -32,15 +32,18 @@ export const COPY_SCRIPT = `document.addEventListener("click",function(e){var b=
 
 const STYLE = `
 *{box-sizing:border-box;margin:0}
-body{font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;color:#1a1a21;background:#f6f6f7}
+body{font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;color:#1a1a21;background:#f6f6f7;min-height:100vh;min-height:100dvh;display:flex;flex-direction:column}
 a{color:var(--accent)}
-.wrap{max-width:60rem;margin:0 auto;padding:1.25rem 1rem 3rem}
-header{display:flex;align-items:center;gap:.75rem;padding-bottom:1.25rem}
+.bar{width:100%;max-width:62rem;margin:0 auto;padding:.9rem 1rem;display:flex;flex-wrap:wrap;align-items:center;gap:.5rem .75rem}
+header{background:#fff;border-bottom:1px solid #e3e3e7}
 header img{height:2.25rem;width:auto}header strong{font-size:1.15rem}
 header form{margin-left:auto}
+main{flex:1;width:100%;max-width:62rem;margin:0 auto;padding:2rem 1rem 3rem}
+main:has(>.narrow){display:grid;place-items:center}
 h1{font-size:1.6rem;line-height:1.2;margin-bottom:.35rem}h2{font-size:1.1rem;margin-bottom:.6rem}
 .card{background:#fff;border:1px solid #e3e3e7;border-radius:.75rem;padding:1.25rem;margin-top:1rem}
-.narrow{max-width:26rem;margin:2rem auto 0}
+.narrow{width:100%;max-width:26rem;margin:0;padding:2rem 1.5rem;text-align:center}
+.narrow form,.narrow .error{text-align:left}.narrow .button,.narrow button{width:100%;text-align:center}
 .muted{color:#5c5c68;font-size:.92rem}
 .stats+.muted{margin-top:.6rem}.link+.muted+p{margin-top:.4rem}.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(10rem,1fr));gap:.75rem;margin-top:1rem}
 .stat{background:#fff;border:1px solid #e3e3e7;border-radius:.75rem;padding:1rem}
@@ -60,15 +63,22 @@ th.num,td.num{text-align:right}
 .error{border-left:4px solid #b3261e;background:#fff;padding:.75rem 1rem;margin-bottom:1rem}
 ul{padding-left:1.2rem}li{margin:.25rem 0}details{margin-top:.5rem}summary{cursor:pointer;font-weight:600}
 pre{white-space:pre-wrap;font:inherit}
-footer{margin-top:2rem;color:#5c5c68;font-size:.85rem}`;
+footer{background:#fff;border-top:1px solid #e3e3e7;color:#5c5c68;font-size:.9rem}footer .bar{justify-content:space-between}`;
 
+const emailLink = (email: string) =>
+  `<a href="mailto:${esc(email)}">${esc(email)}</a>`;
+
+/**
+ * Every page's frame. The email_off comments keep the CDN from swapping email
+ * addresses for a placeholder only its own script, blocked here, restores
+ */
 const page = (
   brand: PortalBrand,
   title: string,
   body: string,
   signedIn = false,
 ) =>
-  `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${esc(title)} | ${esc(brand.name)} Partners</title>${brand.logo ? `<link rel="icon" href="${esc(brand.logo)}">` : ""}<style>:root{--accent:${esc(brand.accent)}}${STYLE}</style></head><body><div class="wrap"><header>${brand.logo ? `<img src="${esc(brand.logo)}" alt="">` : ""}<strong>${esc(brand.name)} Partners</strong>${signedIn ? `<form method="post" action="/sign-out"><button class="plain">Sign out</button></form>` : ""}</header><main>${body}</main><footer>${brand.email ? `Questions? <a href="mailto:${esc(brand.email)}">${esc(brand.email)}</a>` : ""}${brand.privacyUrl ? ` · <a href="${esc(brand.privacyUrl)}">Privacy</a>` : ""}</footer></div><script>${COPY_SCRIPT}</script></body></html>`;
+  `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${esc(title)} | ${esc(brand.name)} Partners</title>${brand.logo ? `<link rel="icon" href="${esc(brand.logo)}">` : ""}<style>:root{--accent:${esc(brand.accent)}}${STYLE}</style></head><body><!--email_off--><header><div class="bar">${brand.logo ? `<img src="${esc(brand.logo)}" alt="">` : ""}<strong>${esc(brand.name)} Partners</strong>${signedIn ? `<form method="post" action="/sign-out"><button class="plain">Sign out</button></form>` : ""}</div></header><main>${body}</main><footer><div class="bar">${brand.email ? `<span>Questions? ${emailLink(brand.email)}</span>` : ""}${brand.privacyUrl ? `<a href="${esc(brand.privacyUrl)}">Privacy</a>` : ""}</div></footer><!--/email_off--><script>${COPY_SCRIPT}</script></body></html>`;
 
 const errorBox = (error?: string | null) =>
   error ? `<p class="error" role="alert">${esc(error)}</p>` : "";
@@ -85,7 +95,7 @@ export const noPartnerPage = (brand: PortalBrand, email: string | null) =>
   page(
     brand,
     "No Partner Account Found",
-    `<div class="card narrow"><h1>No Partner Account Found</h1><p>${email ? `We don't have a ${esc(brand.name)} partner with the email ${esc(email)}.` : "Your Omni account's email isn't confirmed yet. Sign in again to confirm it."}</p><br><p><a class="button" href="/login">${email ? "Use another account" : "Sign in with Omni"}</a></p>${email && brand.email ? `<br><p class="muted">Think this is a mistake? Email <a href="mailto:${esc(brand.email)}">${esc(brand.email)}</a> and we'll check the address we have for you.</p>` : ""}</div>`,
+    `<div class="card narrow"><h1>No Partner Account Found</h1><p>${email ? `No ${esc(brand.name)} partner has the email ${esc(email)}.` : "Your Omni account's email isn't confirmed yet. Sign in again to confirm it."}</p><br><p><a class="button" href="/login">${email ? "Use another account" : "Sign in with Omni"}</a></p>${email && brand.email ? `<br><p class="muted">Think this is a mistake? Email ${emailLink(brand.email)} and we'll check the address we have for you.</p>` : ""}</div>`,
   );
 
 export const signInPage = (brand: PortalBrand, error?: string | null) =>
