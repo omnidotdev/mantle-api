@@ -194,7 +194,11 @@ export const handlePortal = async (
       }
       default:
         return html(
-          messagePage(brand, "Not found", "That page isn't here."),
+          messagePage(
+            brand,
+            "We can't find that page",
+            "It may have moved, or the link may have a typo.",
+          ),
           404,
         );
     }
@@ -259,7 +263,14 @@ export const handlePortal = async (
     });
   }
 
-  return html(messagePage(brand, "Not found", "That page isn't here."), 404);
+  return html(
+    messagePage(
+      brand,
+      "We can't find that page",
+      "It may have moved, or the link may have a typo.",
+    ),
+    404,
+  );
 };
 
 const dashboard = async (
