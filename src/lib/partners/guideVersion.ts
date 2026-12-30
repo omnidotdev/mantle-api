@@ -1,8 +1,8 @@
 /**
- * A partner's guide as a file, with its version: a short code taken from the
- * guide's own content. Two copies with the same code are the same guide, and
- * any change to what it says or how it looks gives a new one, even on the
- * same day. Nothing is stored
+ * A partner's guide as a file, with its version: the day it was made and a
+ * short code taken from the guide's own content, like 2026-12-30-35a870. Two
+ * copies with the same code are the same guide whatever their day, and any
+ * change to what it says or how it looks gives a new one. Nothing is stored
  */
 
 import { createHash } from "node:crypto";
@@ -16,15 +16,15 @@ import type { GuideFacts } from "./guide";
 /** Raise when the PDF's design changes, so new copies get a new code */
 const DESIGN = 1;
 
-/** The day is left out: another day is not a new guide */
-const guideVersion = (facts: GuideFacts, dashboardUrl: string | null) =>
+/** The day stays out of the code: another day is not a new guide */
+const contentCode = (facts: GuideFacts, dashboardUrl: string | null) =>
   createHash("sha256")
     .update(
       JSON.stringify([
         DESIGN,
         facts.accent,
         facts.logo,
-        buildGuide({ ...facts, madeOn: "2000-01-01" }, dashboardUrl),
+        buildGuide(facts, dashboardUrl),
       ]),
     )
     .digest("hex")
@@ -38,7 +38,7 @@ export const guideDownload = async (
 ): Promise<{ pdf: Uint8Array; fileName: string; signed: boolean } | null> => {
   const facts = await loadGuideFacts(db, partnerId);
   if (!facts) return null;
-  const version = guideVersion(facts, dashboardUrl);
+  const version = `${facts.madeOn}-${contentCode(facts, dashboardUrl)}`;
 
   return {
     pdf: await guidePdf(buildGuide(facts, dashboardUrl, version), facts),
