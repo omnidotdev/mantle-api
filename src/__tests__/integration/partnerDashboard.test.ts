@@ -3,7 +3,13 @@ import { Elysia } from "elysia";
 
 import { setModule } from "lib/modules";
 import { confirmEtsyCoupon } from "lib/partners/dispatch";
-import { buildGuide, guidePageLink, loadGuideFacts } from "lib/partners/guide";
+import {
+  buildGuide,
+  guideFileName,
+  guidePageLink,
+  loadGuideFacts,
+  splitLinks,
+} from "lib/partners/guide";
 import { guidePdf } from "lib/partners/guidePdf";
 import partnerPortalRoutes, {
   handlePortal,
@@ -418,6 +424,9 @@ describe("partner dashboard", () => {
     expect(JSON.stringify(before)).toContain(
       "https://example.com/products?partner=ann",
     );
+    expect(JSON.stringify(before)).toContain(
+      '"label":"Straight to Etsy","url":"https://examplegoods.etsy.com?coupon=ANN"',
+    );
     await ctx.pool.query("update partner_program set hold_days = 45");
     expect(JSON.stringify(await guide())).toContain("45 days");
 
@@ -426,6 +435,103 @@ describe("partner dashboard", () => {
     expect(Buffer.from(pdf.slice(0, 5)).toString()).toBe("%PDF-");
     // Names the built-in fonts cannot draw never break the PDF
     await guidePdf({ ...before, title: "Łukasz 日本 Guide" }, facts);
+  });
+
+  test("the guide is stamped with who it is for and its version", async () => {
+    const facts = {
+      ...(await loadGuideFacts(db(), ann))!,
+      fullName: "Zoë Example",
+      madeOn: "2026-12-29",
+    };
+    const guide = buildGuide(facts, `https://${HOST}`, "7f3a9c");
+    expect(guide.madeFor).toBe(
+      "Made for Zoë Example on December 29, 2026. Version 7f3a9c",
+    );
+    expect(guide.code).toBe("ANN");
+    expect(guideFileName(facts, "7f3a9c")).toBe(
+      "example-goods-partner-guide-zoe-example-2026-12-29-7f3a9c.pdf",
+    );
+
+    // A guide made before the code is live still draws
+    const none = { ...facts, code: null, link: null };
+    await guidePdf(buildGuide(none, null), none);
+
+    const cookie = await signIn("ann@example.com");
+    const download = async () =>
+      (await call("/guide.pdf", { cookie })).headers.get("content-disposition");
+    // Locked until they sign
+    expect((await call("/guide.pdf", { cookie })).status).toBe(303);
+    await ctx.pool.query(
+      "update partner set onboarding_partner_signed_on = current_date where id = $1",
+      [ann],
+    );
+    const first = await download();
+    expect(first).toMatch(
+      /partner-guide-ann.*-\d{4}-\d{2}-\d{2}-[0-9a-f]{6}\.pdf/,
+    );
+
+    // Our countersignature is not a new guide, and neither is a second download
+    await ctx.pool.query(
+      "update partner set agreement_signed_on = current_date where id = $1",
+      [ann],
+    );
+    expect(await download()).toBe(first);
+
+    // New terms are, even on the same day
+    await ctx.pool.query("update partner_program set hold_days = 45");
+    expect(await download()).not.toBe(first);
+  });
+
+  test("links the addresses and products a guide names", () => {
+    const inline = [
+      { text: "example.com/?partner=ann", url: "https://example.com/a" },
+      { text: "partners@example.com", url: "mailto:partners@example.com" },
+      { text: "Signet", url: "https://signet.example" },
+    ];
+    const links = (text: string) =>
+      splitLinks(text, inline).flatMap((part) => (part.url ? [part.text] : []));
+    expect(links("Open example.com/?partner=ann once.")).toEqual([
+      "example.com/?partner=ann",
+    ]);
+    expect(links("From Signet, or partners@example.com.")).toEqual([
+      "Signet",
+      "partners@example.com",
+    ]);
+    expect(links("Signetish x@example.com/?partner=ann")).toEqual([]);
+  });
+
+  test("the dashboard asks them to sign, then opens the guide", async () => {
+    const cookie = await signIn("ann@example.com");
+    const body = async () => (await call("/", { cookie })).text();
+    const before = await body();
+    expect(before).toContain("Before You Start");
+    expect(before).toContain('<a href="https://signet.omni.dev">Signet</a>');
+    expect(before).not.toContain("Getting Started");
+    expect(before).not.toContain("/guide.pdf");
+    expect(before).toContain(
+      'href="https://www.ftc.gov/business-guidance/resources/disclosures-101-social-media-influencers"',
+    );
+
+    await ctx.pool.query(
+      "update partner set onboarding_partner_signed_on = current_date where id = $1",
+      [ann],
+    );
+    const signed = await body();
+    expect(signed).not.toContain("Before You Start");
+    expect(signed).toContain("Thanks for signing");
+    expect(signed).toContain("Getting Started");
+    expect(signed).toContain('href="/guide.pdf"');
+
+    await ctx.pool.query(
+      "update partner set agreement_signed_on = current_date where id = $1",
+      [ann],
+    );
+    expect(await body()).not.toContain("Thanks for signing");
+
+    await seedSale(ann, "1001", "20.00");
+    const later = await body();
+    expect(later).not.toContain("Getting Started");
+    expect(later).toContain('href="/guide.pdf"');
   });
 
   test("a dashboard address reaches nothing else on the API", async () => {

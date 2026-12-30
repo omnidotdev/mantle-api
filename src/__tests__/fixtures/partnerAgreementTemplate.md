@@ -6,7 +6,7 @@ This agreement is between **[COMPANY NAME]**, a [STATE OF FORMATION] [ENTITY TYP
 
 Your code is `[CODE]`. It gives your audience [DISCOUNT] off at [SHOP] and anywhere else we accept it. This link applies it for them: [LINK]
 
-You earn [RATE] of the item total on every order that uses your code, for as long as this agreement runs. The item total is what the buyer pays for the items after the discount, without shipping or tax. If your code brings in steady sales, we may offer you a higher rate.
+You earn [RATE] of the item total on every order that uses your code, for as long as this agreement runs. The item total is what the buyer pays for the items after the discount, without shipping or tax. An order placed without your code, or with a different code, doesn't earn a commission. If your code brings in steady sales, we may offer you a higher rate.
 
 We also send you free pieces from our shop to show, and they're yours to keep. You pick them, and we decide how many and how often. Free pieces can count as taxable income at their retail value, and we include that value when we report what we paid you.
 
@@ -24,7 +24,7 @@ You fill out a Form W-9 through the secure signing link we send you, and we can'
 
 Anything you post about us (posts, videos, stories, livestreams) has to say clearly that you earn a commission or got free product. Put it in the post itself where people see it right away, without tapping "more". In a video or livestream, also say it out loud or show it on screen. When the platform has a paid-partnership label, turn it on. "#ad" works, and so does "I earn from purchases with my code". The FTC's Endorsement Guides (16 CFR Part 255) require this, even when the post doesn't include your code.
 
-Only say true things about our products, and only about pieces you've actually used. Don't make claims about our products that we don't make ourselves, especially about health or safety. Follow the rules of the platforms you post on and of the marketplaces where we sell. Ask us before running a giveaway or contest with our products. Don't leave reviews of our shop or pieces on Etsy or anywhere else.
+Only say true things about our products, and only about pieces you've actually used. Don't make claims about our products that we don't make ourselves, especially about health or safety. Follow the rules of the platforms you post on and of the marketplaces where we sell. Ask us before running a giveaway or contest with our products, and before paying for ads or boosted posts about us. Don't leave reviews of our shop or pieces on Etsy or anywhere else.
 
 Don't post your code on coupon or deal sites, use it on orders for yourself or your household, bid on our name in search ads, use our name in your own domains or account names, send spam, or pretend to be [BRAND].
 
@@ -41,7 +41,7 @@ You confirm you have the rights to everything in your content, including music a
 ## 5. General
 
 - You're an independent contractor, at least 18, and a US taxpayer. You decide what, when, and whether to post. You aren't our employee or agent.
-- While this agreement runs, you can use our name, logo, and product photos, only to promote [BRAND].
+- While this agreement runs, you can use our name, logo, and product photos, only to promote [BRAND]. When it ends, stop using them, and take your code and link out of your bio and pinned posts.
 - You can work with other brands, and we can work with other partners.
 - Your code belongs to us. We can replace it at any time, for example if it leaks, and we'll tell you the new one. We turn it off when this agreement ends.
 - If something on a statement looks wrong, tell us within 60 days of getting it.
@@ -51,7 +51,8 @@ You confirm you have the rights to everything in your content, including music a
 - Notices under this agreement go to the email addresses each side has on file.
 - Each side is responsible for its own content and conduct. If someone makes a claim against us because of your content or because you broke this agreement, you cover our resulting costs, including reasonable legal fees. If someone makes a claim against you about our products themselves, we cover yours the same way.
 - Neither side is liable to the other for indirect damages or lost profits, and our total liability is capped at the commissions we owe you. These limits don't apply to intentional misconduct or to either side's promise to cover claims.
-- This is the whole agreement. If part of it can't be enforced, the rest still stands.
+- We don't promise how much you'll earn.
+- This is the whole agreement. If part of it can't be enforced, the rest still stands. If either side doesn't enforce a part of it right away, it can still enforce it later.
 - Neither side can transfer this agreement without the other's OK, except that we can transfer it to whoever takes over our business.
 - Earned payments, the content rights, privacy, each side's promise to cover claims, and the liability limits continue after this agreement ends.
 - Electronic signatures count as originals.

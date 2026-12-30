@@ -5,6 +5,7 @@
  */
 
 import { formatMoney } from "./emails";
+import { splitLinks } from "./guide";
 
 import type { Guide, GuideFacts } from "./guide";
 import type { PortalData, PortalPayment, PortalSale } from "./portal";
@@ -61,6 +62,7 @@ th,td{text-align:left;padding:.5rem .75rem .5rem 0;border-bottom:1px solid #ecec
 th.num,td.num{text-align:right}
 .note{border-left:4px solid var(--accent);background:#fff;padding:.75rem 1rem;margin-top:1rem}
 .error{border-left:4px solid #b3261e;background:#fff;padding:.75rem 1rem;margin-bottom:1rem}
+ol.steps{list-style:none;padding:0;counter-reset:s}ol.steps li{counter-increment:s;position:relative;padding-left:2.5rem;margin:.75rem 0}ol.steps li:before{content:counter(s);position:absolute;left:0;top:.1rem;width:1.7rem;height:1.7rem;line-height:1.7rem;border-radius:.4rem;text-align:center;font-weight:700;background:var(--accent);color:#fff}
 ul{padding-left:1.2rem}li{margin:.25rem 0}details{margin-top:.5rem}summary{cursor:pointer;font-weight:600}
 pre{white-space:pre-wrap;font:inherit}
 footer{background:#fff;border-top:1px solid #e3e3e7;color:#5c5c68;font-size:.9rem}footer .bar{justify-content:space-between}`;
@@ -79,6 +81,16 @@ const page = (
   signedIn = false,
 ) =>
   `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${esc(title)} | ${esc(brand.name)} Partners</title>${brand.logo ? `<link rel="icon" href="${esc(brand.logo)}">` : ""}<style>:root{--accent:${esc(brand.accent)}}${STYLE}</style></head><body><!--email_off--><header><div class="bar">${brand.logo ? `<img src="${esc(brand.logo)}" alt="">` : ""}<strong>${esc(brand.name)} Partners</strong>${signedIn ? `<form method="post" action="/sign-out"><button class="plain">Sign out</button></form>` : ""}</div></header><main>${body}</main><footer><div class="bar">${brand.email ? `<span>Questions? ${emailLink(brand.email)}</span>` : ""}${brand.privacyUrl ? `<a href="${esc(brand.privacyUrl)}">Privacy</a>` : ""}</div></footer><!--/email_off--><script>${COPY_SCRIPT}</script></body></html>`;
+
+/** Text with the guide's addresses in it as links */
+const linked = (text: string, inline: Guide["inline"]) =>
+  splitLinks(text, inline)
+    .map((part) =>
+      part.url
+        ? `<a href="${esc(part.url)}">${esc(part.text)}</a>`
+        : esc(part.text),
+    )
+    .join("");
 
 const errorBox = (error?: string | null) =>
   error ? `<p class="error" role="alert">${esc(error)}</p>` : "";
@@ -205,11 +217,30 @@ export const dashboardPage = ({
     `<div class="stat"><span class="muted">${label}</span><b>${value}</b><span class="muted">${note}</span></div>`;
 
   const active = data.status === "approved";
+  // The guide opens once they have signed, before we countersign
+  const signed = facts.agreement !== "to_sign";
+  const starting = active && signed && !data.sales.length;
+  const guideButton = `<a class="button" href="/guide.pdf">Download your guide (PDF)</a>`;
 
   return page(
     brand,
     "Dashboard",
     `<h1>Hi${facts.partnerName ? ` ${esc(facts.partnerName)}` : ""}</h1>${status}
+${
+  active && !signed
+    ? `<section class="card"><h2>Before You Start</h2><p>Sign your partner agreement and W-9. You'll get both in one email from <a href="https://signet.omni.dev">Signet</a>, Omni's e-signing service. Your guide shows up here once you've signed.</p></section>`
+    : ""
+}
+${
+  starting
+    ? `<section class="card"><h2>Getting Started</h2>${facts.agreement === "waiting" ? `<p>Thanks for signing. We'll add our signature next.</p>` : ""}<ol class="steps">${guide.steps
+        .map(
+          (step) =>
+            `<li><strong>${esc(step.title)}</strong><br><span class="muted">${linked(step.text, guide.inline)}</span></li>`,
+        )
+        .join("")}</ol><p>${guideButton}</p></section>`
+    : ""
+}
 <div class="stats">
 ${stat("Ready to be paid", money(s?.owed), `Paid monthly from ${esc(facts.minimum)}`)}
 ${stat("On hold", money(s?.pendingAmount), `Held ${facts.holdDays} days for refunds`)}
@@ -219,13 +250,25 @@ ${stat("Sales", money(s?.lifetimeSales), `${s?.conversionCount ?? 0} ${saleWord}
 ${data.etsy ? `<p class="muted">${data.salesThrough ? `Includes Etsy sales through ${day(data.salesThrough)}.` : "Etsy sales show up here after we import them."} Newer ones appear after our next import.</p>` : ""}
 ${
   active
-    ? `<section class="card"><h2>Your Link</h2>${facts.link ? copyLink(facts.link) : `<p>Your code is being set up. Your link shows up here when it's ready.</p>`}<p class="muted">${esc(guide.linkNote)}</p>${facts.code && !isLink ? `<p>Your code: <strong>${esc(facts.code)}</strong></p>` : ""}
-<p><br><a class="button" href="/guide.pdf">Download your guide (PDF)</a></p></section>
+    ? `<section class="card"><h2>Your Link</h2>${facts.link ? copyLink(facts.link) : `<p>Your code is being set up. Your link shows up here when it's ready.</p>`}<p class="muted">${linked(guide.linkNote, guide.inline)}</p>${facts.code && !isLink ? `<p>Your code: <strong>${esc(facts.code)}</strong></p>` : ""}
+${signed && !starting ? `<p><br>${guideButton}</p>` : ""}</section>
 ${
   facts.param && facts.code
     ? `<section class="card"><h2>Link to Any Page</h2><form method="get" action="/#builder" id="builder"><div class="row"><div><label for="page">Paste a page from ${esc(new URL(facts.site ?? "https://example.com").host)}</label><input id="page" name="page" maxlength="500" value="${esc(builder?.page ?? "")}" required></div><button>Make my link</button></div></form>${builder ? (builder.url ? copyLink(builder.url) : `<br>${errorBox("That page isn't on our site. Paste an address from our site.")}`) : ""}</section>`
     : ""
 }`
+    : ""
+}
+${
+  active
+    ? `<section class="card">${guide.posting
+        .map(
+          ({ title, intro, lines = [] }) =>
+            `<h2>${esc(title)}</h2>${intro ? `<p>${linked(intro, guide.inline)}</p>` : ""}<ul>${lines
+              .map((line) => `<li>${linked(line, guide.inline)}</li>`)
+              .join("")}</ul>`,
+        )
+        .join("<br>")}</section>`
     : ""
 }
 <section class="card"><h2>Sales</h2>${

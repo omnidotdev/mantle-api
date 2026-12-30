@@ -76,8 +76,7 @@ const partnerGuide = EXPORTABLE(
   (authorize) => async (partnerId: string, caller: Caller) => {
     const { sql } = await import("drizzle-orm");
     const { dbPool } = await import("lib/db/db");
-    const { buildGuide, loadGuideFacts } = await import("lib/partners/guide");
-    const { guidePdf } = await import("lib/partners/guidePdf");
+    const { guideDownload } = await import("lib/partners/guideVersion");
     const { portalUrlOf } = await import("lib/partners/portalRoutes");
 
     const [row] = (
@@ -87,16 +86,13 @@ const partnerGuide = EXPORTABLE(
     ).rows as { organization_id: string; program_id: string }[];
     await authorize(row?.organization_id ?? null, caller, false);
 
-    const facts = await loadGuideFacts(dbPool, partnerId);
-    if (!facts || !row) return null;
+    if (!row) return null;
     const dashboardUrl = portalUrlOf(row.program_id);
+    const guide = await guideDownload(dbPool, partnerId, dashboardUrl);
 
-    return {
-      dashboardUrl,
-      pdfBase64: Buffer.from(
-        await guidePdf(buildGuide(facts, dashboardUrl), facts),
-      ).toString("base64"),
-    };
+    return guide
+      ? { dashboardUrl, pdfBase64: Buffer.from(guide.pdf).toString("base64") }
+      : null;
   },
   [authorize],
 );
