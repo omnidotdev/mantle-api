@@ -135,14 +135,6 @@ const lines = (value: unknown): string[] =>
         .filter(Boolean)
     : [];
 
-const longDay = (iso: string) =>
-  new Intl.DateTimeFormat("en-US", {
-    month: "long",
-    day: "numeric",
-    year: "numeric",
-    timeZone: "UTC",
-  }).format(new Date(`${iso}T00:00:00Z`));
-
 const slug = (value: string) =>
   value
     .normalize("NFKD")
@@ -177,7 +169,7 @@ export const splitLinks = (
 
 /** A guide's file name: the brand, who it is for and its version */
 export const guideFileName = (facts: GuideFacts, version: string) =>
-  `${[slug(facts.brand), "partner-guide", slug(facts.fullName), facts.madeOn, version].filter(Boolean).join("-")}.pdf`;
+  `${[slug(facts.brand), "partner-guide", slug(facts.fullName), version].filter(Boolean).join("-")}.pdf`;
 
 const text = (value: unknown) =>
   typeof value === "string" && value.trim() ? value.trim() : null;
@@ -434,12 +426,11 @@ export const buildGuide = (
       text: `We pay once a month${paidBy} when you have at least ${facts.minimum} ready.`,
     },
   ];
-  const day = longDay(facts.madeOn);
 
   return {
     title: `${brand} Partner Guide`,
-    madeFor: `Made${facts.fullName ? ` for ${facts.fullName}` : ""} on ${day}${version ? `. Version ${version}` : ""}`,
-    stamp: [facts.fullName, day, version && `version ${version}`]
+    madeFor: `Made${facts.fullName ? ` for ${facts.fullName}` : ""}${version ? `. Version ${version}` : ""}`,
+    stamp: [facts.fullName, version && `version ${version}`]
       .filter(Boolean)
       .join(", "),
     inline: [

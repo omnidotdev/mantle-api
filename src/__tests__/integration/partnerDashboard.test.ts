@@ -443,12 +443,12 @@ describe("partner dashboard", () => {
       fullName: "Zoë Example",
       madeOn: "2026-12-29",
     };
-    const guide = buildGuide(facts, `https://${HOST}`, "7f3a9c");
+    const guide = buildGuide(facts, `https://${HOST}`, "2026-12-29-7f3a9c");
     expect(guide.madeFor).toBe(
-      "Made for Zoë Example on December 29, 2026. Version 7f3a9c",
+      "Made for Zoë Example. Version 2026-12-29-7f3a9c",
     );
     expect(guide.code).toBe("ANN");
-    expect(guideFileName(facts, "7f3a9c")).toBe(
+    expect(guideFileName(facts, "2026-12-29-7f3a9c")).toBe(
       "example-goods-partner-guide-zoe-example-2026-12-29-7f3a9c.pdf",
     );
 
