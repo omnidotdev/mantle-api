@@ -126,7 +126,7 @@ export const messagePage = (
   page(
     brand,
     title,
-    `<div class="card narrow"><h1>${esc(title)}</h1><p>${esc(message)}</p><br><p><a href="/">Back to your dashboard</a></p></div>`,
+    `<div class="card narrow"><h1>${esc(title)}</h1><p>${esc(message)}</p><br><p><a class="button" href="/">Back to your dashboard</a></p></div>`,
   );
 
 const cents = (amount: string) => Math.round(Number(amount) * 100);
