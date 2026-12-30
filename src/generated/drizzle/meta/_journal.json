@@ -547,6 +547,13 @@
       "when": 1798402925673,
       "tag": "0077_good_vertigo",
       "breakpoints": true
+    },
+    {
+      "idx": 78,
+      "version": "7",
+      "when": 1798621846431,
+      "tag": "0078_far_silver_fox",
+      "breakpoints": true
     }
   ]
 }

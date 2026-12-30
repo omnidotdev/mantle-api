@@ -11,6 +11,7 @@ import {
   splitLinks,
 } from "lib/partners/guide";
 import { guidePdf } from "lib/partners/guidePdf";
+import { signInWithProvenEmail } from "lib/partners/portal";
 import partnerPortalRoutes, {
   handlePortal,
   parsePortals,
@@ -18,7 +19,6 @@ import partnerPortalRoutes, {
 import { setupTestContext } from "test/setup/testContext";
 
 import type { dbPool } from "lib/db/db";
-import type { HeraldEmail } from "lib/herald/client";
 import type { OmniIdentity, OmniSignIn } from "lib/partners/omniSignIn";
 
 /** Every name, address and code is a placeholder */
@@ -39,7 +39,6 @@ describe("partner dashboard", () => {
   const one = async (text: string, values: unknown[] = []) =>
     (await ctx.pool.query<{ id: string }>(text, values)).rows[0]!.id;
 
-  let sent: HeraldEmail[];
   let omni: OmniSignIn | null;
   let programId: string;
   let ann: string;
@@ -79,7 +78,6 @@ describe("partner dashboard", () => {
   };
 
   beforeEach(async () => {
-    sent = [];
     omni = null;
     for (const org of [ORG, OTHER_ORG]) {
       await ctx.pool.query(
@@ -122,70 +120,25 @@ describe("partner dashboard", () => {
       program,
       db(),
       {
-        send: async (_key, email) => {
-          sent.push(email);
-        },
         omni,
-        senderFor: async () => ({
-          apiKey: "key",
-          address: "partners@example.com",
-          name: "Example Goods",
-        }),
       },
     );
 
-  const codeFor = async (email: string) => {
-    const before = sent.length;
-    await call("/sign-in", { form: { email } });
-    for (let i = 0; i < 100 && sent.length === before; i++) await Bun.sleep(10);
-    return sent[before]?.subject.slice(0, 6) ?? null;
-  };
-
   const signIn = async (email: string) => {
-    const res = await call("/verify", {
-      form: { email, code: (await codeFor(email)) ?? "" },
-    });
-    expect(res.status).toBe(303);
-    return res.headers.get("set-cookie")!.split(";")[0]!;
+    const token = await signInWithProvenEmail(db(), programId, email);
+    return `__Host-partner=${token!}`;
   };
 
-  test("signs in with an emailed code, once", async () => {
-    const code = (await codeFor(" ANN@example.com "))!;
-    expect(sent[0]!.to).toBe("ann@example.com");
-    const form = { email: "ann@example.com", code };
-    const ok = await call("/verify", { form });
-    expect(ok.status).toBe(303);
-    expect(ok.headers.get("set-cookie")).toContain(
-      "HttpOnly; Secure; SameSite=Lax",
-    );
-    expect((await call("/verify", { form })).status).toBe(400);
-  });
-
-  test("answers a stranger the same and emails nobody", async () => {
-    const res = await call("/sign-in", { form: { email: "nobody@example.com" } });
-    expect(res.status).toBe(200);
-    await Bun.sleep(100);
-    expect(sent).toHaveLength(0);
-  });
-
-  test("a code stops after five wrong guesses", async () => {
-    const code = (await codeFor("ann@example.com"))!;
-    const wrong = code === "000000" ? "111111" : "000000";
-    for (let i = 0; i < 5; i++)
+  test("offers no way in without Omni sign-in, and no emailed code", async () => {
+    const page = await (await call("/")).text();
+    expect(page).toContain("isn't available right now");
+    expect(page).not.toContain("<form");
+    expect((await call("/login")).status).toBe(404);
+    for (const path of ["/sign-in", "/verify"])
       expect(
-        (await call("/verify", { form: { email: "ann@example.com", code: wrong } }))
-          .status,
-      ).toBe(400);
-    expect(
-      (await call("/verify", { form: { email: "ann@example.com", code } })).status,
-    ).toBe(400);
-  });
-
-  test("sends at most five codes an hour", async () => {
-    for (let i = 0; i < 5; i++) await codeFor("ann@example.com");
-    await call("/sign-in", { form: { email: "ann@example.com" } });
-    await Bun.sleep(150);
-    expect(sent).toHaveLength(5);
+        (await call(path, { form: { email: "ann@example.com" } })).status,
+      ).toBe(404);
+    expect((await call("/email-code")).status).toBe(404);
   });
 
   describe("with an Omni account", () => {
@@ -251,6 +204,7 @@ describe("partner dashboard", () => {
       const res = await comeBack();
       expect(res.status).toBe(303);
       const [session, login] = res.headers.getSetCookie();
+      expect(session).toContain("HttpOnly; Secure; SameSite=Lax");
       expect(login).toContain("__Host-partner-login=; Path=/; Max-Age=0");
       const body = await (
         await call("/", { cookie: session!.split(";")[0]! })
@@ -301,11 +255,6 @@ describe("partner dashboard", () => {
       expect(body).not.toContain("secret detail");
     });
 
-    test("the emailed code still works while this is new", async () => {
-      expect(await (await call("/email-code")).text()).toContain("/sign-in");
-      const cookie = await signIn("ann@example.com");
-      expect(await (await call("/", { cookie })).text()).toContain("ann");
-    });
   });
 
   test("refuses a form posted from another site", async () => {

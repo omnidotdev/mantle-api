@@ -2,7 +2,6 @@ import { sql } from "drizzle-orm";
 import {
   check,
   index,
-  integer,
   pgTable,
   text,
   timestamp,
@@ -17,35 +16,6 @@ import type { InferInsertModel, InferSelectModel } from "drizzle-orm";
 
 const timestamptz = (name: string) =>
   timestamp(name, { precision: 6, mode: "string", withTimezone: true });
-
-/**
- * A one-time code emailed to a partner to sign in to their dashboard
- * (lib/partners/portal). Only a keyed hash of it is stored
- */
-export const partnerPortalCodeTable = pgTable(
-  "partner_portal_code",
-  {
-    id: generateDefaultId(),
-    organizationId: text("organization_id").notNull(),
-    partnerId: uuid("partner_id")
-      .notNull()
-      .references(() => partnerTable.id, { onDelete: "cascade" }),
-    codeHash: text("code_hash").notNull(),
-    /** Wrong guesses so far; the code stops working at the limit */
-    attempts: integer().notNull().default(0),
-    expiresAt: timestamptz("expires_at").notNull(),
-    usedAt: timestamptz("used_at"),
-    createdAt: generateDefaultDate(),
-  },
-  (table) => [
-    uniqueIndex().on(table.id),
-    index("partner_portal_code_partner_id_idx").on(
-      table.partnerId,
-      table.createdAt,
-    ),
-    index("partner_portal_code_organization_id_idx").on(table.organizationId),
-  ],
-);
 
 /**
  * A partner signed in to their dashboard. Only a hash of the session token
@@ -125,12 +95,6 @@ export const partnerCodeRequestTable = pgTable(
   ],
 );
 
-export type InsertPartnerPortalCode = InferInsertModel<
-  typeof partnerPortalCodeTable
->;
-export type SelectPartnerPortalCode = InferSelectModel<
-  typeof partnerPortalCodeTable
->;
 export type InsertPartnerPortalSession = InferInsertModel<
   typeof partnerPortalSessionTable
 >;

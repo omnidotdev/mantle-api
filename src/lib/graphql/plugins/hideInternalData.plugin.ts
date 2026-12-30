@@ -190,7 +190,6 @@ const HideInternalDataPlugin = jsonPgSmartTags(
         // reviewPartnerCodeRequest only
         partner_code_request: { tags: READ_ONLY },
         // Dashboard sign-in codes and sessions (lib/partners/portal)
-        partner_portal_code: { tags: HIDDEN },
         partner_portal_session: { tags: HIDDEN },
         partner_product_pick: { tags: PICK_RULES },
         person_activity: { tags: READ_ONLY },
