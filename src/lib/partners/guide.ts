@@ -25,6 +25,12 @@ type Db = typeof dbPool;
 export interface GuideFacts {
   brand: string;
   partnerName: string;
+  /** Who the guide is made for, first and last name */
+  fullName: string;
+  /** The day it is made (YYYY-MM-DD) */
+  madeOn: string;
+  /** Where their agreement and W-9 stand */
+  agreement: "to_sign" | "waiting" | "signed";
   /** Their current code, null until one is live */
   code: string | null;
   /** Other codes of theirs that still earn */
@@ -32,6 +38,8 @@ export interface GuideFacts {
   channel: CodeChannel;
   /** The link they share */
   link: string | null;
+  /** The Etsy shop with their code applied, when their own link goes elsewhere */
+  etsyLink: string | null;
   /** The site page links are made on, and the parameter that carries the code */
   site: string | null;
   param: string | null;
@@ -49,19 +57,40 @@ export interface GuideFacts {
   posting: string[];
 }
 
-interface GuideSection {
+export interface GuideSection {
   title: string;
   intro?: string;
   links?: { label: string; url: string }[];
+  /** Sits beside the next section that is also half as wide */
+  half?: boolean;
   lines?: string[];
+}
+
+/** One step of getting started, on the guide and the dashboard alike */
+interface GuideStep {
+  title: string;
+  text: string;
 }
 
 export interface Guide {
   title: string;
+  /** Who it is for, and its version */
+  madeFor: string;
+  /** The same, short, for the foot of a guide with several pages */
+  stamp: string;
+  /** The code to show large, null on a program that shares links alone */
+  code: string | null;
+  /** What the code does, beside it */
+  /** Addresses in the text to show as links */
+  inline: { text: string; url: string }[];
+  highlights: { value: string; label: string }[];
+  steps: GuideStep[];
   intro: string;
   link: string | null;
   linkNote: string;
   sections: GuideSection[];
+  /** The posting rules, also among the sections */
+  posting: GuideSection[];
   footer: string;
 }
 
@@ -76,11 +105,26 @@ const SITE_PARAM: Record<CodeChannel, string | null> = {
   none: null,
 };
 
-const DEFAULT_POSTING = [
-  "Say you're a partner in every post about us, up front where people see it. #ad works. In videos, say it or show it on screen.",
-  "Only talk about what you've used, and keep it true.",
-  "Don't use your own code or link, or have your household use it, and don't post it on coupon sites.",
-  "Don't leave reviews of us, and ask us before running a giveaway.",
+/** The FTC's own guide for people who post about brands */
+const FTC_GUIDE = {
+  text: "guide for influencers",
+  url: "https://www.ftc.gov/business-guidance/resources/disclosures-101-social-media-influencers",
+};
+
+/** What the FTC asks for, as its influencer guide and FAQ put it */
+const disclosureRules = (brand: string, isLink: boolean) => [
+  "Say it at the start of every post about us. In a video, say it or put it on screen. On a livestream, repeat it.",
+  `Any of these work: "Ad", "Sponsored", "I'm a paid ${brand} partner" or "I earn a commission if you use my ${isLink ? "link" : "code"}".`,
+  `These are too vague: "collab", "spon", "ambassador" and "affiliate link".`,
+  "If the app has a paid partnership label, turn it on too. It isn't enough by itself.",
+  "Only talk about things you've actually used, and only say what's true.",
+];
+
+/** Rules of ours that every program shares, as the partner agreement has them */
+const ownRules = (isLink: boolean) => [
+  `Don't use your ${isLink ? "link" : "code"} for yourself or your household, post it on coupon sites, or run search ads on our name.`,
+  "Don't leave us reviews, and ask us before you run a giveaway.",
+  "Only use music you own or music the app offers for branded posts.",
 ];
 
 const lines = (value: unknown): string[] =>
@@ -90,6 +134,50 @@ const lines = (value: unknown): string[] =>
         .map((line) => line.trim())
         .filter(Boolean)
     : [];
+
+const longDay = (iso: string) =>
+  new Intl.DateTimeFormat("en-US", {
+    month: "long",
+    day: "numeric",
+    year: "numeric",
+    timeZone: "UTC",
+  }).format(new Date(`${iso}T00:00:00Z`));
+
+const slug = (value: string) =>
+  value
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "");
+
+/**
+ * Text cut into plain pieces and links, longest address first so one inside
+ * another is never taken for it
+ */
+export const splitLinks = (
+  value: string,
+  inline: Guide["inline"],
+): { text: string; url?: string }[] => {
+  if (!inline.length) return [{ text: value }];
+  const known = inline
+    .map(({ text }) => text)
+    .sort((a, b) => b.length - a.length)
+    .map((text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  const pattern = new RegExp(`(?<![\\w@./-])(${known.join("|")})(?![\\w@/=-])`);
+
+  return value
+    .split(pattern)
+    .filter(Boolean)
+    .map((text) => ({
+      text,
+      url: inline.find((link) => link.text === text)?.url,
+    }));
+};
+
+/** A guide's file name: the brand, who it is for and its version */
+export const guideFileName = (facts: GuideFacts, version: string) =>
+  `${[slug(facts.brand), "partner-guide", slug(facts.fullName), facts.madeOn, version].filter(Boolean).join("-")}.pdf`;
 
 const text = (value: unknown) =>
   typeof value === "string" && value.trim() ? value.trim() : null;
@@ -140,7 +228,8 @@ export const loadGuideFacts = async (
   const today = await workspaceDay(db, owner.organization_id);
   const [row] = (
     await db.execute(
-      sql`SELECT p.payout_method, pe.first_name, co.name AS company,
+      sql`SELECT p.payout_method, pe.first_name, pe.last_name, co.name AS company,
+                 p.agreement_signed_on, p.onboarding_partner_signed_on,
                  prog.name AS program_name, prog.etsy_shop, prog.link_site,
                  prog.halo_store_id::text AS halo_store_id, prog.halo_store_url,
                  prog.recurring_months, prog.buyer_discount_percent,
@@ -177,6 +266,15 @@ export const loadGuideFacts = async (
   return {
     brand: company ? brandName(company) : String(row.program_name),
     partnerName: text(row.first_name) ?? text(row.company) ?? "",
+    fullName:
+      [text(row.first_name), text(row.last_name)].filter(Boolean).join(" ") ||
+      (text(row.company) ?? ""),
+    madeOn: today,
+    agreement: row.agreement_signed_on
+      ? "signed"
+      : row.onboarding_partner_signed_on
+        ? "waiting"
+        : "to_sign",
     code,
     olderCodes,
     channel,
@@ -191,6 +289,18 @@ export const loadGuideFacts = async (
         },
         code,
       ),
+    etsyLink:
+      channel === "etsy" && guidePageLink(site, param, code, "/")
+        ? partnerLink(
+            {
+              etsyShop: text(row.etsy_shop),
+              haloStoreId: null,
+              haloStoreUrl: null,
+              linkSite: null,
+            },
+            code,
+          )
+        : null,
     site,
     param,
     rate: rateText((row.partner_rule ?? row.program_rule) as Rule),
@@ -219,6 +329,7 @@ export const loadGuideFacts = async (
 export const buildGuide = (
   facts: GuideFacts,
   dashboardUrl: string | null,
+  version: string | null = null,
 ): Guide => {
   const { brand, channel, param, email } = facts;
   const code = facts.code;
@@ -228,13 +339,13 @@ export const buildGuide = (
 
   const intro = isLink
     ? `When someone signs up through your link, you earn ${rate} of what they pay for their plans${facts.recurringMonths ? ` for ${facts.recurringMonths} months, starting with their first paid invoice` : ""}.`
-    : `${code ? `Your code, ${code},` : "Your code"} takes ${facts.discountPercent}% off for your audience, and you earn ${rate} of the item total on what it covers in every order that uses it.`;
+    : `${code ? `Your code, ${code},` : "Your code"} takes ${facts.discountPercent}% off for your audience, and you earn ${rate} on the items it covers.`;
 
   const linkNote = isLink
-    ? "People have 30 days after the click to create an account. If they click another partner's link later, that one counts."
+    ? "People have 30 days after they click to make an account. If they click another partner's link after yours, that one counts."
     : channel === "etsy" && facts.site
-      ? "It carries your code to our Etsy shop, where checkout happens. People can also type the code in the Etsy cart."
-      : "It applies your code for that visit. Someone who comes back later can type the code in.";
+      ? "Your link takes people to our site, then to our Etsy shop to check out with your code. They can also type it in on Etsy."
+      : "Your link adds the code for that visit. If someone comes back later, they can type it in at checkout.";
 
   const pageLinks = facts.pages.flatMap(({ label, path }) => {
     const url = guidePageLink(facts.site, param, code, path);
@@ -245,60 +356,125 @@ export const buildGuide = (
   const sections: GuideSection[] = [];
   if (param && lower)
     sections.push({
-      title: "Link to a Specific Page",
-      intro: `Open the page you want, copy its address, and add ?${param}=${lower} to the end. If the address already has a ?, add &${param}=${lower} instead.`,
-      links: pageLinks,
-      lines: [
-        ...facts.notes,
-        "Open your link once before you post it, to check it.",
+      title: "Link to Any Page",
+      intro: `Add ?${param}=${lower} to the end of any ${new URL(facts.site ?? "https://example.com").host} address, or &${param}=${lower} if it already has a ? in it.${dashboardUrl ? " You can also paste the page into your dashboard, and it makes the link for you." : ""}`,
+      links: [
+        ...pageLinks,
+        ...(facts.etsyLink
+          ? [{ label: "Straight to Etsy", url: facts.etsyLink }]
+          : []),
       ],
+      lines: facts.notes,
     });
   else if (facts.notes.length)
     sections.push({ title: "Good to Know", lines: facts.notes });
 
+  const posting: GuideSection[] = [
+    {
+      title: "When You Post",
+      intro:
+        "The FTC requires you to tell people when you earn from a post or got something free. The basics, from their guide for influencers:",
+      lines: disclosureRules(brand, isLink),
+    },
+    { title: "Our Rules", lines: [...ownRules(isLink), ...facts.posting] },
+  ];
   sections.push(
+    ...posting,
     {
       title: "How You Earn",
+      half: true,
       lines: [
         isLink
-          ? "Plan subscriptions count, after discounts and credits, without tax. Usage charges and credit packs earn nothing."
-          : "The item total is after the discount, without shipping or tax.",
-        `Each ${sale} is held for ${facts.holdDays} days. Refunded and cancelled ones earn nothing.`,
-        `We pay monthly${facts.paymentMethod ? ` by ${facts.paymentMethod}` : ""} once your balance reaches ${facts.minimum}. Smaller balances carry over.`,
+          ? "You earn on plan subscriptions, after discounts and credits and before tax. Usage charges and credit packs don't count."
+          : `You earn ${rate} of what people pay for the items your code covers, after the discount and before shipping and tax.`,
+        isLink
+          ? "We can only count people who sign up through your link."
+          : "An order only counts if your code is used at checkout. If someone forgets it or uses a different one, it doesn't earn.",
+        `We hold each ${sale} for ${facts.holdDays} days. Refunded or cancelled ${sale}s don't earn.`,
+        `Anything under ${facts.minimum} carries over to next month.`,
       ],
     },
     {
-      title: "Your Numbers",
+      title: "Keeping Track",
+      half: true,
       lines: [
         ...(dashboardUrl
           ? [
-              `See your sales, balance and payments any time at ${dashboardUrl.replace("https://", "")}. ${PARTNER_SIGN_IN_CLIENT_ID ? "Sign in with an Omni account that uses the email we have for you." : "Sign in with the email we have for you."}`,
+              `Your sales, balance and payments are at ${dashboardUrl.replace("https://", "")}. Sign in with ${PARTNER_SIGN_IN_CLIENT_ID ? "an Omni account that uses the email we have for you" : "the email we have for you"}.`,
             ]
           : []),
-        "Each payment comes with an emailed statement of what it covers.",
-        "If something on a statement looks wrong, tell us within 60 days.",
+        "We email you a statement with every payment.",
+        "If something on it looks wrong, tell us within 60 days.",
       ],
     },
     {
       title: "Changing Your Code",
       lines: [
-        `Want a different code? ${dashboardUrl ? "Ask for it on your dashboard" : `Email ${email ?? "us"}`}.`,
-        `Your old code keeps working and earning, so ${isLink ? "links" : "links and codes"} you already posted still count. Use the new one from then on, and update your bio and pinned posts when you can.`,
-        "If we ever have to turn an old code off, for example because it leaked, we'll tell you first so you can update your links.",
+        `${dashboardUrl ? "You can ask for a new code on your dashboard." : `Want a new code? Email ${email ?? "us"}.`} Your old one keeps working, so you don't have to edit old posts.`,
+        "If we ever have to replace your code, say because it leaked, we'll send you the new one.",
       ],
-    },
-    {
-      title: "When You Post",
-      lines: facts.posting.length ? facts.posting : DEFAULT_POSTING,
     },
   );
 
+  const paidBy = facts.paymentMethod ? ` by ${facts.paymentMethod}` : "";
+  const shown = facts.link?.replace("https://", "");
+  const steps: GuideStep[] = [
+    {
+      title: "Try your link",
+      text: shown
+        ? `Open ${shown} to see what your audience will see.`
+        : "We're still setting up your code. You'll get your link with it.",
+    },
+    {
+      title: "Make a post",
+      text: `Share your ${isLink ? "link" : "link or code"}, and tell people you earn from it (see the FTC guidelines below).`,
+    },
+    {
+      title: "Get paid",
+      text: `We pay once a month${paidBy} when you have at least ${facts.minimum} ready.`,
+    },
+  ];
+  const day = longDay(facts.madeOn);
+
   return {
     title: `${brand} Partner Guide`,
+    madeFor: `Made${facts.fullName ? ` for ${facts.fullName}` : ""} on ${day}${version ? `. Version ${version}` : ""}`,
+    stamp: [facts.fullName, day, version && `version ${version}`]
+      .filter(Boolean)
+      .join(", "),
+    inline: [
+      ...(dashboardUrl
+        ? [
+            { text: dashboardUrl.replace("https://", ""), url: dashboardUrl },
+            { text: "your dashboard", url: dashboardUrl },
+          ]
+        : []),
+      FTC_GUIDE,
+      { text: "Omni account", url: "https://account.omni.dev" },
+      ...(facts.etsyLink ? [{ text: "Etsy shop", url: facts.etsyLink }] : []),
+      ...(facts.link && shown ? [{ text: shown, url: facts.link }] : []),
+      ...(email ? [{ text: email, url: `mailto:${email}` }] : []),
+    ],
+    code: isLink ? null : code,
+    highlights: [
+      ...(isLink
+        ? []
+        : [
+            {
+              value: `${facts.discountPercent}% off`,
+              label: "for your audience",
+            },
+          ]),
+      ...(facts.rate
+        ? [{ value: facts.rate, label: "commission for you" }]
+        : []),
+    ],
+    steps,
     intro,
     link: facts.link,
     linkNote,
     sections,
-    footer: `${email ? `Questions: ${email}. ` : ""}This is a summary. Your signed partner agreement has the full terms and applies if anything here differs.`,
+    posting,
+    footer: `${email ? `Questions? Email ${email}. ` : ""}${dashboardUrl ? "You can always get the newest copy from your dashboard. " : ""}If anything here is different from your signed agreement, go by the agreement.`,
   };
 };

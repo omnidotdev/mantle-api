@@ -21,7 +21,7 @@ import describeError from "lib/logging/describeError";
 import { requestCodeChange } from "./codeRequests";
 import { brandName } from "./emails";
 import { buildGuide, guidePageLink, loadGuideFacts } from "./guide";
-import { guidePdf } from "./guidePdf";
+import { guideDownload } from "./guideVersion";
 import {
   LOGIN_MINUTES,
   finishOmniSignIn,
@@ -280,14 +280,14 @@ export const handlePortal = async (
 
   if (url.pathname === "/guide.pdf") {
     if (!partnerId) return redirect("/");
-    const facts = await loadGuideFacts(db, partnerId);
-    if (!facts) return redirect("/");
-    const pdf = await guidePdf(buildGuide(facts, `https://${host}`), facts);
-    return new Response(new Uint8Array(pdf), {
+    const guide = await guideDownload(db, partnerId, `https://${host}`);
+    // The guide opens once they have signed
+    if (!guide?.signed) return redirect("/");
+    return new Response(new Uint8Array(guide.pdf), {
       headers: {
         ...HEADERS,
         "Content-Type": "application/pdf",
-        "Content-Disposition": `attachment; filename="${facts.brand.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-partner-guide.pdf"`,
+        "Content-Disposition": `attachment; filename="${guide.fileName}"`,
       },
     });
   }

@@ -440,7 +440,7 @@ Your code is [CODE]. It gets your audience [DISCOUNT] off anything in the shop, 
 
 Payouts go out monthly once your balance hits [MINIMUM], after a [HOLD DAYS]-day window for returns, and each one comes with a statement of the orders it covers. Whenever you post about [BRAND], make it clear up front that you're a partner (#ad works). The FTC requires it.
 
-You'll get the partner agreement and a W-9 in a separate email from Signet, the e-signing service we use. Either of us can end this anytime.
+You'll get the partner agreement and a W-9 in a separate email from Signet, Omni's e-signing service. Either of us can end this anytime.
 
 Thanks,
 [SENDER]
@@ -510,7 +510,7 @@ Payouts go out monthly once your balance reaches [MINIMUM], after a [HOLD DAYS]-
 
 Anything you post about [BRAND] has to say up front that you're a partner (#ad works), including posts about free products and posts that don't share your code. The FTC requires it. Either of us can end this anytime.
 
-If you're in, I'll send the partner agreement and a W-9 through Signet, the e-signing service we use. It only takes a few minutes.
+If you're in, I'll send the partner agreement and a W-9 through Signet, Omni's e-signing service. It only takes a few minutes.
 
 Would you like to join?
 
@@ -543,7 +543,7 @@ Payouts go out monthly once your balance reaches [MINIMUM], after a [HOLD DAYS]-
 
 Anything you post about [BRAND] has to say up front that you're a partner (#ad works), including posts about free access and posts that don't share your link. The FTC requires it. Either of us can end this anytime.
 
-If you're in, I'll send the partner agreement and a W-9 through Signet, the e-signing service we use. It only takes a few minutes.
+If you're in, I'll send the partner agreement and a W-9 through Signet, Omni's e-signing service. It only takes a few minutes.
 
 Would you like to join?
 
