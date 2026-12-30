@@ -215,7 +215,7 @@ if (!PARTNER_PORTALS)
   console.warn("PARTNER_PORTALS not set, partner dashboards disabled");
 else if (!PARTNER_SIGN_IN_CLIENT_ID)
   console.warn(
-    "PARTNER_SIGN_IN_CLIENT_ID not set, partners sign in to their dashboard with an emailed code",
+    "PARTNER_SIGN_IN_CLIENT_ID not set, partner dashboard sign-in disabled",
   );
 
 if (!API_KEY_PEPPER)

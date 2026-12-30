@@ -110,22 +110,12 @@ export const noPartnerPage = (brand: PortalBrand, email: string | null) =>
     `<div class="card narrow"><h1>No Partner Account Found</h1><p>${email ? `No ${esc(brand.name)} partner has the email ${esc(email)}.` : "Your Omni account's email isn't confirmed yet. Sign in again to confirm it."}</p><br><p><a class="button" href="/login">${email ? "Use another account" : "Sign in with Omni"}</a></p>${email && brand.email ? `<br><p class="muted">Think this is a mistake? Email ${emailLink(brand.email)} and we'll check the address we have for you.</p>` : ""}</div>`,
   );
 
-export const signInPage = (brand: PortalBrand, error?: string | null) =>
+/** Shown when this deployment has no Omni sign-in set up */
+export const signInOffPage = (brand: PortalBrand) =>
   page(
     brand,
     "Sign In",
-    `<div class="card narrow">${errorBox(error)}<h1>Partner Sign In</h1><p class="muted">Enter the email we have for you, and we'll send you a code.</p><br><form method="post" action="/sign-in"><label for="email">Email</label><input id="email" name="email" type="email" autocomplete="email" maxlength="254" required><br><br><button>Email me a code</button></form></div>`,
-  );
-
-export const codePage = (
-  brand: PortalBrand,
-  email: string,
-  error?: string | null,
-) =>
-  page(
-    brand,
-    "Enter your code",
-    `<div class="card narrow">${errorBox(error)}<h1>Check Your Email</h1><p class="muted">If ${esc(email)} belongs to a partner, a 6-digit code is on its way. It works for 10 minutes.</p><br><form method="post" action="/verify"><input type="hidden" name="email" value="${esc(email)}"><label for="code">Code</label><input id="code" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" required autofocus><br><br><button>Sign in</button></form><br><p class="muted"><a href="/">Use another email or get a new code</a></p></div>`,
+    `<div class="card narrow"><h1>Partner Sign In</h1><p>Signing in isn't available right now.${brand.email ? ` Email ${emailLink(brand.email)} and we'll help.` : ""}</p></div>`,
   );
 
 export const messagePage = (

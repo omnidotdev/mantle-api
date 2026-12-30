@@ -1,32 +1,24 @@
 /**
  * The partner dashboard's data and sign-in. A partner signs in on their
- * company's own address with an Omni account on the address on file (or a code
- * emailed to it), and sees only their own record: every read here starts from the partner their
- * session names. Nothing holds buyer data
+ * company's own address with an Omni account on the address on file, and sees
+ * only their own record: every read here starts from the partner their session
+ * names. Nothing holds buyer data
  */
 
-import { createHmac, randomBytes, randomInt } from "node:crypto";
+import { createHmac, randomBytes } from "node:crypto";
 
 import { sql } from "drizzle-orm";
 
 import { API_KEY_PEPPER } from "lib/config/env.config";
-import { sendEmail } from "lib/herald/client";
-import { fromOf, workspaceSender } from "./notify";
 import { PARTNER_EMAIL, comparableEmail } from "./partnerEmail";
 import { partnerStatements } from "./payouts";
 
 import type { dbPool } from "lib/db/db";
 import type { PayoutStatementLines } from "lib/db/schema";
-import type { Send, Sender } from "./notify";
 import type { PartnerStatement } from "./payouts";
 
 type Db = typeof dbPool;
 
-const CODE_MINUTES = 10;
-/** Wrong guesses one emailed code takes */
-const MAX_ATTEMPTS = 5;
-/** Codes one partner can ask for in an hour */
-const MAX_CODES_PER_HOUR = 5;
 export const SESSION_DAYS = 30;
 /** Sales listed on the dashboard, newest first */
 const SALES_SHOWN = 100;
@@ -51,9 +43,8 @@ const CAN_SIGN_IN = sql.raw(
 
 /** The partner of a program with this address, one still in it first */
 const partnerByEmail = (programId: string, address: string) =>
-  sql`SELECT p.id, p.organization_id, prog.partner_sender_email
+  sql`SELECT p.id, p.organization_id
         FROM partner p
-        JOIN partner_program prog ON prog.id = p.program_id
         LEFT JOIN person pe ON pe.id = p.person_id
         LEFT JOIN company co ON co.id = p.company_id
        WHERE p.program_id = ${programId}
@@ -64,7 +55,7 @@ const partnerByEmail = (programId: string, address: string) =>
 
 /** Open a session and return its token, of which only a hash is stored */
 const startSession = async (
-  db: Pick<Db, "execute">,
+  db: Db,
   organizationId: string,
   partnerId: string,
 ): Promise<string> => {
@@ -75,129 +66,6 @@ const startSession = async (
                 now() + make_interval(days => ${SESSION_DAYS}))`,
   );
   return token;
-};
-
-interface PortalDeps {
-  send?: Send;
-  senderFor?: (
-    db: Db,
-    organizationId: string,
-    address: string | null,
-  ) => Promise<Sender | null>;
-}
-
-/**
- * Email a sign-in code to the partner of a program with this address. Never
- * says whether there is one: callers answer the same either way
- */
-export const requestSignInCode = async (
-  db: Db,
-  programId: string,
-  email: string,
-  { send = sendEmail, senderFor = workspaceSender }: PortalDeps = {},
-): Promise<void> => {
-  const address = email.trim().toLowerCase();
-  if (!address || address.length > 254) return;
-
-  const [partner] = await rowsOf(db, partnerByEmail(programId, address));
-  if (!partner) return;
-
-  const partnerId = String(partner.id);
-  const organizationId = String(partner.organization_id);
-  const code = String(randomInt(0, 1_000_000)).padStart(6, "0");
-
-  // Serialized per partner, so parallel asks cannot pass the hourly limit
-  const issued = await db.transaction(async (tx) => {
-    await tx.execute(
-      sql`SELECT id FROM partner WHERE id = ${partnerId} FOR UPDATE`,
-    );
-    const [recent] = (
-      await tx.execute(
-        sql`SELECT count(*)::int AS n FROM partner_portal_code
-             WHERE partner_id = ${partnerId} AND created_at > now() - interval '1 hour'`,
-      )
-    ).rows as { n: number }[];
-    if ((recent?.n ?? 0) >= MAX_CODES_PER_HOUR) return false;
-
-    // Old codes and sessions go as new ones are made
-    await tx.execute(
-      sql`DELETE FROM partner_portal_code WHERE partner_id = ${partnerId} AND created_at < now() - interval '1 day'`,
-    );
-    await tx.execute(
-      sql`DELETE FROM partner_portal_session WHERE partner_id = ${partnerId} AND expires_at < now()`,
-    );
-    await tx.execute(
-      sql`INSERT INTO partner_portal_code (organization_id, partner_id, code_hash, expires_at)
-          VALUES (${organizationId}, ${partnerId}, ${hash("code", `${partnerId}:${code}`)},
-                  now() + make_interval(mins => ${CODE_MINUTES}))`,
-    );
-    return true;
-  });
-  if (!issued) return;
-
-  const sender = await senderFor(
-    db,
-    organizationId,
-    (partner.partner_sender_email as string | null) ?? null,
-  );
-  if (!sender) return;
-
-  const brand = sender.name || "Partner";
-  await send(sender.apiKey, {
-    to: address,
-    from: fromOf(sender),
-    replyTo: sender.address,
-    subject: `${code} is your ${brand} partner sign-in code`,
-    html: `<p>Your sign-in code is <strong>${code}</strong>. It works for ${CODE_MINUTES} minutes.</p><p>If you didn't ask for it, you can ignore this email.</p>`,
-    text: `Your sign-in code is ${code}. It works for ${CODE_MINUTES} minutes.\n\nIf you didn't ask for it, you can ignore this email.`,
-  });
-};
-
-/** Trade an emailed code for a session token, or null when it is not right */
-export const signInWithCode = async (
-  db: Db,
-  programId: string,
-  email: string,
-  code: string,
-): Promise<string | null> => {
-  const address = email.trim().toLowerCase();
-  const digits = code.replace(/\s/g, "");
-  if (!/^\d{6}$/.test(digits)) return null;
-
-  return db.transaction(async (tx) => {
-    // The newest code only: asking again replaces the one before
-    const [row] = (
-      await tx.execute(
-        sql`SELECT c.id, c.code_hash, c.partner_id, c.organization_id,
-                   (c.used_at IS NULL AND c.expires_at > now()
-                    AND c.attempts < ${MAX_ATTEMPTS}) AS usable
-              FROM partner_portal_code c
-              JOIN partner p ON p.id = c.partner_id
-              LEFT JOIN person pe ON pe.id = p.person_id
-              LEFT JOIN company co ON co.id = p.company_id
-             WHERE p.program_id = ${programId}
-               AND ${PARTNER_EMAIL} = ${address}
-               AND ${CAN_SIGN_IN}
-             ORDER BY c.created_at DESC
-             LIMIT 1
-               FOR UPDATE OF c`,
-      )
-    ).rows as Record<string, unknown>[];
-    if (!row?.usable) return null;
-
-    const partnerId = String(row.partner_id);
-    if (hash("code", `${partnerId}:${digits}`) !== row.code_hash) {
-      await tx.execute(
-        sql`UPDATE partner_portal_code SET attempts = attempts + 1 WHERE id = ${String(row.id)}`,
-      );
-      return null;
-    }
-
-    await tx.execute(
-      sql`UPDATE partner_portal_code SET used_at = now() WHERE id = ${String(row.id)}`,
-    );
-    return startSession(tx, String(row.organization_id), partnerId);
-  });
 };
 
 /**

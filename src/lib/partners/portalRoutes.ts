@@ -31,20 +31,17 @@ import {
 import {
   SESSION_DAYS,
   loadPortal,
-  requestSignInCode,
   sessionPartner,
-  signInWithCode,
   signInWithProvenEmail,
   signOutPartner,
 } from "./portal";
 import {
   COPY_SCRIPT,
-  codePage,
   dashboardPage,
   messagePage,
   noPartnerPage,
   omniSignInPage,
-  signInPage,
+  signInOffPage,
 } from "./portalPages";
 import { PartnerLedgerError } from "./store";
 
@@ -149,10 +146,10 @@ const loadBrand = async (
 
 const defaultOmni = omniSignInOf();
 
-type PortalRequestDeps = Parameters<typeof requestSignInCode>[3] & {
-  /** Null signs partners in with an emailed code */
+interface PortalRequestDeps {
+  /** Null when this deployment has no way to sign partners in */
   omni?: OmniSignIn | null;
-};
+}
 
 /** Answer one request to a dashboard's address */
 export const handlePortal = async (
@@ -160,7 +157,7 @@ export const handlePortal = async (
   host: string,
   programId: string,
   db: typeof dbPool = dbPool,
-  { omni = defaultOmni, ...deps }: PortalRequestDeps = {},
+  { omni = defaultOmni }: PortalRequestDeps = {},
 ): Promise<Response> => {
   const url = new URL(request.url);
   const brand = await loadBrand(db, programId);
@@ -168,7 +165,8 @@ export const handlePortal = async (
     return new Response("Not found", { status: 404, headers: HEADERS });
 
   const token = cookieOf(request, COOKIE);
-  const signIn = omni ? omniSignInPage : signInPage;
+  const signIn = (shown: PortalBrand, error?: string) =>
+    omni ? omniSignInPage(shown, error) : signInOffPage(shown);
 
   if (request.method === "POST") {
     // A form on another site cannot act for a signed-in partner
@@ -178,35 +176,8 @@ export const handlePortal = async (
     if (body.length > MAX_BODY)
       return html(signIn(brand, "That didn't work. Try again."), 413);
     const form = new URLSearchParams(body);
-    const email = (form.get("email") ?? "").trim().slice(0, 254);
 
     switch (url.pathname) {
-      case "/sign-in":
-        // Not awaited, so the answer takes as long whether or not they exist
-        requestSignInCode(db, programId, email, deps).catch((err) =>
-          console.warn(
-            `[partners] dashboard sign-in code failed (${describeError(err)})`,
-          ),
-        );
-        return html(codePage(brand, email));
-      case "/verify": {
-        const session = await signInWithCode(
-          db,
-          programId,
-          email,
-          form.get("code") ?? "",
-        );
-        return session
-          ? redirect("/", cookie(session, SESSION_DAYS * 86_400))
-          : html(
-              codePage(
-                brand,
-                email,
-                "That code isn't right or has expired. Check it, or get a new one.",
-              ),
-              400,
-            );
-      }
       case "/sign-out":
         if (token) await signOutPartner(db, token);
         return redirect("/", cookie("", 0));
@@ -238,10 +209,6 @@ export const handlePortal = async (
     return partnerId
       ? dashboard(db, brand, host, partnerId, url)
       : html(signIn(brand));
-
-  // The emailed code stays reachable here while Omni sign-in is new
-  if (url.pathname === "/email-code")
-    return partnerId ? redirect("/") : html(signInPage(brand));
 
   if (omni && url.pathname === "/login") {
     const login = startOmniSignIn(omni, host);
