@@ -51,7 +51,9 @@ export const recordPartnerSigned = async (
  * completed it. The W-9 is only on file once the whole request is complete,
  * since until then it can still be voided or declined. Matches the document and the
  * workspace together, so an event only touches the workspace it names.
- * Dates already recorded are kept, so a retried event changes nothing.
+ * Dates already recorded are kept, so a retried event changes nothing. The
+ * first time, it also marks the partner's guide due to be emailed
+ * (./guideEmail).
  * Returns whether a partner matched
  */
 export const recordCompleted = async (
@@ -66,7 +68,9 @@ export const recordCompleted = async (
     : null;
   const result = await db.execute(
     sql`UPDATE partner
-           SET agreement_signed_on = coalesce(agreement_signed_on, ${day}::date),
+           SET guide_due_on = CASE WHEN agreement_signed_on IS NULL
+                 THEN ${day}::date ELSE guide_due_on END,
+               agreement_signed_on = coalesce(agreement_signed_on, ${day}::date),
                tax_form_status = 'received',
                tax_form_received_on = coalesce(tax_form_received_on, ${day}::date),
                tax_form_url = coalesce(${url}, tax_form_url),

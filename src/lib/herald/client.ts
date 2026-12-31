@@ -217,6 +217,8 @@ export interface HeraldEmail {
   subject: string;
   html: string;
   text: string;
+  /** Files sent with it, their content in base64 */
+  attachments?: { filename: string; content: string; contentType?: string }[];
 }
 
 /** Send one transactional email from the workspace's Herald, returning its message id */

@@ -142,6 +142,11 @@ export const partnerTable = pgTable(
       mode: "string",
     }),
     /**
+     * The day their agreement was signed by both sides, while their guide is
+     * still to be emailed to them; cleared once it is sent
+     */
+    guideDueOn: date("guide_due_on", { mode: "string" }),
+    /**
      * The day their tax form was received through Signet. No value from the
      * form (such as a TIN) is ever stored in Mantle
      */
