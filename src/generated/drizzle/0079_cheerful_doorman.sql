@@ -1,0 +1,1 @@
+ALTER TABLE "partner" ADD COLUMN "guide_due_on" date;

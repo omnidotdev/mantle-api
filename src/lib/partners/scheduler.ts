@@ -8,7 +8,8 @@
  * version when partners hold the agreement it changes.
  * Each workspace's day is its own, in its time zone. Every hour, onboarding
  * requests still out are reconciled with Signet, so a missed event never
- * leaves an agreement unsigned in Mantle, and refunds and chargebacks kept
+ * leaves an agreement unsigned in Mantle, partners whose agreement was just
+ * signed are emailed their guide (./guideEmail), and refunds and chargebacks kept
  * for a sale that never arrived, and Omni invoices kept for a referral that
  * never arrived, are pruned once they expire
  */
@@ -18,6 +19,7 @@ import { sql } from "drizzle-orm";
 import { dbPool } from "lib/db/db";
 import describeError from "lib/logging/describeError";
 import { isTimeZone, localDay } from "lib/time/localDay";
+import { sendDueGuides } from "./guideEmail";
 import { emitCommissionEvents } from "./ledger";
 import { sendOwnerDigest } from "./notify";
 import { sendPauseReminders } from "./pauseReminder";
@@ -146,6 +148,14 @@ const tick = async () => {
   } catch (err) {
     console.warn(
       `[partners] onboarding reconcile failed (${describeError(err)})`,
+    );
+  }
+
+  try {
+    await sendDueGuides(dbPool);
+  } catch (err) {
+    console.warn(
+      `[partners] sending partner guides failed (${describeError(err)})`,
     );
   }
 
