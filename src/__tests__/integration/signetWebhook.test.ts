@@ -38,7 +38,7 @@ const event = (
 const completed = (data: Record<string, unknown> = {}) =>
   event("signet.document.completed", {
     documentId: DOC,
-    name: "MatterForge partner onboarding",
+    name: "MatterForge Partner Onboarding",
     ownerId: "gatekeeper-user-owner",
     organizationId: ORG,
     signerCount: 1,

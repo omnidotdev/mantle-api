@@ -442,7 +442,7 @@ export const sendPartnerOnboarding = async (
       W9_TEMPLATE_ID,
       {
         signers: [{ name: partnerName, email: partner.email }],
-        name: `${brand} partner onboarding`,
+        name: `${brand} Partner Onboarding`,
         verification: "email_otp",
         cover: coverDocument(sentText, brand),
         countersign: {

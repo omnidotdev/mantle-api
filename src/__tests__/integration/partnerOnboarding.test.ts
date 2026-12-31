@@ -189,7 +189,7 @@ describe("sendPartnerOnboarding", () => {
     // The owner who clicked countersigns the agreement for the company, after
     // the partner; Signet adds them as the last signer, never on the W-9
     expect(body.countersign).toEqual({ label: "Brian Owner\nMatterForge LLC" });
-    expect(body.name).toBe("MatterForge partner onboarding");
+    expect(body.name).toBe("MatterForge Partner Onboarding");
     expect(body.verification).toBe("email_otp");
     expect(body.draft).toBeFalsy();
     expect(body.cover.title).toBe("MatterForge Partner Agreement");
