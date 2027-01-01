@@ -116,7 +116,7 @@ export const joinIntroPage = (brand: PortalBrand, inviteId: string) =>
   page(
     brand,
     "Join",
-    `<div class="card narrow"><h1>Become a ${esc(brand.name)} Partner</h1><p>${brand.name === "Omni" ? "Your partner account is an Omni account." : `${esc(brand.name)} partners with Omni, so your partner account is an Omni account.`} Sign in, or create one on the next page, then tell us a few details.</p><br><p><a class="button" href="/login?invite=${esc(inviteId)}">Continue with Omni</a></p></div>`,
+    `<div class="card narrow"><h1>Join the ${esc(brand.name)} Partner Program</h1><p>${brand.name === "Omni" ? "Your partner account is an Omni account." : `${esc(brand.name)} partners with Omni, so your partner account is an Omni account.`} Sign in, or create one on the next page, then tell us a few details.</p><br><p><a class="button" href="/login?invite=${esc(inviteId)}">Continue with Omni</a></p></div>`,
   );
 
 /** The details an invited person sends once they have signed in */

@@ -140,6 +140,7 @@ describe("partner invites", () => {
     const id = await invited();
     const body = await (await call(`/join/${id}`)).text();
     expect(body).toContain(`/login?invite=${id}`);
+    expect(body).toContain("<h1>Join the Example Goods Partner Program</h1>");
     expect(body).not.toContain("Ann");
     expect(body).not.toContain("ann@example.com");
 
