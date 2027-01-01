@@ -13,6 +13,7 @@ import { sql } from "drizzle-orm";
 import { Elysia } from "elysia";
 
 import {
+  OMNI_PARTNERS_ORGANIZATION_ID,
   PARTNER_PORTALS,
   PARTNER_PORTALS_SOURCE_KEY,
 } from "lib/config/env.config";
@@ -23,13 +24,16 @@ import { brandName } from "./emails";
 import { buildGuide, guidePageLink, loadGuideFacts } from "./guide";
 import { guideDownload } from "./guideVersion";
 import {
+  APPLY_PAYOUT_METHOD,
   JOIN_MINUTES,
+  applyAsPartner,
   confirmInvite,
   inviteById,
   inviteForEmail,
   joinPass,
   joinPassEmail,
 } from "./invites";
+import { inProgramToo, loadOmniOffer } from "./omniOffer";
 import {
   LOGIN_MINUTES,
   finishOmniSignIn,
@@ -52,13 +56,14 @@ import {
   joinSentPage,
   messagePage,
   noPartnerPage,
+  omniOfferText,
   omniSignInPage,
   signInOffPage,
 } from "./portalPages";
 import { PartnerLedgerError } from "./store";
 
 import type { OmniIdentity, OmniSignIn } from "./omniSignIn";
-import type { PortalBrand } from "./portalPages";
+import type { PartnerOffer, PortalBrand } from "./portalPages";
 
 const COOKIE = "__Host-partner";
 /** Holds an Omni sign-in's secrets while the person is away signing in */
@@ -68,6 +73,8 @@ const INVITE_COOKIE = "__Host-partner-invite";
 /** The address proven for an invite, signed (joinPass) */
 const JOIN_COOKIE = "__Host-partner-join";
 const JOIN = /^\/join\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/;
+/** Stands in for an invite when someone applies without one */
+const APPLY = "apply";
 const SIGN_IN_FAILED = "Signing in didn't work. Try again.";
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 /** Largest form a dashboard takes */
@@ -174,6 +181,10 @@ const defaultOmni = omniSignInOf();
 interface PortalRequestDeps {
   /** Null when this deployment has no way to sign partners in */
   omni?: OmniSignIn | null;
+  /** The workspace whose program takes applications here (Omni's own) */
+  omniOrganizationId?: string | null;
+  /** Where a program's dashboard is; tests pass their own */
+  urlOf?: (programId: string) => string | null;
 }
 
 /** Answer one request to a dashboard's address */
@@ -182,12 +193,32 @@ export const handlePortal = async (
   host: string,
   programId: string,
   db: typeof dbPool = dbPool,
-  { omni = defaultOmni }: PortalRequestDeps = {},
+  {
+    omni = defaultOmni,
+    omniOrganizationId = OMNI_PARTNERS_ORGANIZATION_ID,
+    urlOf = portalUrlOf,
+  }: PortalRequestDeps = {},
 ): Promise<Response> => {
   const url = new URL(request.url);
   const brand = await loadBrand(db, programId);
   if (!brand)
     return new Response("Not found", { status: 404, headers: HEADERS });
+
+  /** The dashboard, with Omni's program offered on the other brands' */
+  const openDashboard = async (partnerId: string, codeError?: string) => {
+    const offer = await loadOmniOffer(db, omniOrganizationId);
+    const home = offer && urlOf(offer.programId);
+    const shown =
+      offer &&
+      home &&
+      offer.programId !== programId &&
+      !(await inProgramToo(db, partnerId, offer.programId));
+
+    return dashboard(db, brand, host, partnerId, url, {
+      codeError,
+      offer: shown ? { ...offer, url: `${home}/apply` } : null,
+    });
+  };
 
   const token = cookieOf(request, COOKIE);
   const signIn = (shown: PortalBrand, error?: string) =>
@@ -204,6 +235,8 @@ export const handlePortal = async (
 
     const joining = omni && JOIN.exec(url.pathname)?.[1];
     if (joining) return join(db, brand, programId, joining, request, form);
+    if (omni && url.pathname === "/apply")
+      return apply(db, brand, programId, omniOrganizationId, request, form);
 
     switch (url.pathname) {
       case "/sign-out":
@@ -217,7 +250,7 @@ export const handlePortal = async (
           return redirect("/#code");
         } catch (err) {
           if (!(err instanceof PartnerLedgerError)) throw err;
-          return dashboard(db, brand, host, partnerId, url, err.message);
+          return openDashboard(partnerId, err.message);
         }
       }
       default:
@@ -238,16 +271,14 @@ export const handlePortal = async (
   const partnerId = await sessionPartner(db, programId, token);
 
   if (url.pathname === "/")
-    return partnerId
-      ? dashboard(db, brand, host, partnerId, url)
-      : html(signIn(brand));
+    return partnerId ? openDashboard(partnerId) : html(signIn(brand));
 
   if (omni && url.pathname === "/login") {
     const login = startOmniSignIn(omni, host);
     const invite = url.searchParams.get("invite");
     return redirectWith(login.url, [
       cookie(login.cookie, LOGIN_MINUTES * 60, LOGIN_COOKIE),
-      invite && UUID.test(invite)
+      invite && (invite === APPLY || UUID.test(invite))
         ? cookie(invite, LOGIN_MINUTES * 60, INVITE_COOKIE)
         : cookie("", 0, INVITE_COOKIE),
     ]);
@@ -255,6 +286,10 @@ export const handlePortal = async (
 
   const joining = omni && JOIN.exec(url.pathname)?.[1];
   if (joining) return join(db, brand, programId, joining, request);
+  if (omni && url.pathname === "/apply")
+    return partnerId
+      ? redirect("/")
+      : apply(db, brand, programId, omniOrganizationId, request);
 
   if (omni && url.pathname === "/callback") {
     const done = cookie("", 0, LOGIN_COOKIE);
@@ -292,6 +327,12 @@ export const handlePortal = async (
         ? await inviteById(db, programId, from)
         : null) ??
         (await inviteForEmail(db, programId, person.email)));
+    if (!invite && person.email && from === APPLY)
+      return redirectWith("/apply", [
+        cookie(joinPass(APPLY, person.email), JOIN_MINUTES * 60, JOIN_COOKIE),
+        done,
+        cookie("", 0, INVITE_COOKIE),
+      ]);
     if (!invite || !person.email)
       return html(noPartnerPage(brand, person.email), 403, done);
 
@@ -326,6 +367,62 @@ export const handlePortal = async (
   );
 };
 
+/** What was typed on a details form */
+const detailsOf = (form: URLSearchParams) => ({
+  name: form.get("name"),
+  code: form.get("code"),
+  eligible: form.get("eligible") === "yes",
+  payable: form.get("payable") === "yes",
+});
+
+/** Applying to Omni's own program without an invite. No other takes them */
+const apply = async (
+  db: typeof dbPool,
+  brand: PortalBrand,
+  programId: string,
+  omniOrganizationId: string | null | undefined,
+  request: Request,
+  form?: URLSearchParams,
+): Promise<Response> => {
+  const offer = await loadOmniOffer(db, omniOrganizationId);
+  if (offer?.programId !== programId)
+    return html(
+      messagePage(
+        brand,
+        "We can't find that page",
+        "It may have moved, or the link may have a typo.",
+      ),
+      404,
+    );
+
+  const email = joinPassEmail(cookieOf(request, JOIN_COOKIE), APPLY);
+  if (!email) return html(joinIntroPage(brand, APPLY, omniOfferText(offer)));
+  const waiting = await inviteForEmail(db, programId, email);
+  if (waiting?.state === "sent") return html(joinSentPage(brand));
+
+  const details = {
+    inviteId: null,
+    email,
+    invited: true,
+    payoutMethod: APPLY_PAYOUT_METHOD,
+    name: form?.get("name") ?? "",
+    code: form?.get("code") ?? "",
+    channels: form?.get("channels") ?? "",
+  };
+  if (!form) return html(joinFormPage(brand, details));
+
+  try {
+    await applyAsPartner(db, programId, email, {
+      ...detailsOf(form),
+      channels: form.get("channels"),
+    });
+  } catch (err) {
+    if (!(err instanceof PartnerLedgerError)) throw err;
+    return html(joinFormPage(brand, { ...details, error: err.message }), 400);
+  }
+  return redirect("/apply");
+};
+
 /** An invite's page, and the details sent from it */
 const join = async (
   db: typeof dbPool,
@@ -357,12 +454,7 @@ const join = async (
   if (!form) return html(joinFormPage(brand, details));
 
   try {
-    await confirmInvite(db, programId, inviteId, email, {
-      name: form.get("name"),
-      code: form.get("code"),
-      eligible: form.get("eligible") === "yes",
-      payable: form.get("payable") === "yes",
-    });
+    await confirmInvite(db, programId, inviteId, email, detailsOf(form));
   } catch (err) {
     if (!(err instanceof PartnerLedgerError)) throw err;
     return html(joinFormPage(brand, { ...details, error: err.message }), 400);
@@ -376,7 +468,7 @@ const dashboard = async (
   host: string,
   partnerId: string,
   url: URL,
-  codeError?: string,
+  { codeError, offer }: { codeError?: string; offer?: PartnerOffer | null },
 ): Promise<Response> => {
   const [facts, data] = await Promise.all([
     loadGuideFacts(db, partnerId),
@@ -398,6 +490,7 @@ const dashboard = async (
           }
         : null,
       codeError,
+      offer,
     }),
     codeError ? 400 : 200,
   );

@@ -57,7 +57,7 @@ export const sendApplicationAlerts = async (
           sql`UPDATE partner_application SET review_notified_at = now()
                WHERE program_id = ${program.id} AND status = 'new'
                  AND review_notified_at IS NULL
-           RETURNING id, name, confirmed_at IS NOT NULL AS invited`,
+           RETURNING id, name, expires_at IS NOT NULL AS invited`,
         )
       ).rows as typeof claimed;
       if (!claimed.length) continue;

@@ -12,7 +12,7 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import { sql } from "drizzle-orm";
 
 import { API_KEY_PEPPER } from "lib/config/env.config";
-import { EMAIL } from "./applications";
+import { APPLICATIONS_PER_HOUR, EMAIL } from "./applications";
 import { askedCode, queryIn } from "./channelCodes";
 import { codeUnavailableReason } from "./codes";
 import { linkCodeRefusal } from "./links";
@@ -28,6 +28,8 @@ const INVITE_DAYS = 14;
 export const JOIN_MINUTES = 30;
 /** Most invites a workspace keeps open */
 const MAX_OPEN_INVITES = 200;
+/** How people who apply on a partner site are paid */
+export const APPLY_PAYOUT_METHOD = "Zelle";
 const NO_PARTNER = "00000000-0000-0000-0000-000000000000";
 
 const refuse = (message: string, code: string): never => {
@@ -198,22 +200,16 @@ export const inviteForEmail = (db: Db, programId: string, email: string) =>
         AND (a.status = 'new' OR (a.status = 'invited' AND a.expires_at > now()))`,
   );
 
-/**
- * Take an invited person's details, for review. `email` is the address they
- * proved by signing in; when it isn't the one invited, the owner sees both
- */
-export const confirmInvite = async (
-  db: Db,
-  programId: string,
-  id: string,
-  email: string,
-  form: {
-    name: string | null;
-    code: string | null;
-    eligible: boolean;
-    payable: boolean;
-  },
-): Promise<void> => {
+/** What a person types on the partner site */
+export interface DetailsForm {
+  name: string | null;
+  code: string | null;
+  eligible: boolean;
+  payable: boolean;
+}
+
+/** Check and tidy what they typed, naming the first problem */
+const cleanDetails = (form: DetailsForm): { name: string; code: string } => {
   const name = clean(form.name);
   // An agreement needs a first and a last name
   if (!name.includes(" ") || name.length > 200)
@@ -229,6 +225,49 @@ export const confirmInvite = async (
       "Check both boxes to continue. If one isn't true for you, email us and we'll help.",
       "INVALID_DETAILS",
     );
+  return { name, code };
+};
+
+type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
+
+/** Refuse a code they can't have. Why it is taken is not theirs to know */
+const assertCodeFree = async (
+  tx: Tx,
+  program: Record<string, unknown>,
+  code: string,
+) => {
+  const linkProblem = linkCodeRefusal(
+    {
+      etsyShop: program.etsy_shop as string | null,
+      haloStoreId: program.halo_store_id as string | null,
+      linkSite: program.link_site as string | null,
+    },
+    code,
+  );
+  if (linkProblem) return refuse(linkProblem, "INVALID_CODE");
+  if (
+    await codeUnavailableReason(
+      queryIn(tx),
+      String(program.organization_id),
+      code,
+      NO_PARTNER,
+    )
+  )
+    return refuse(`${code} isn't available. Try another one.`, "CODE_TAKEN");
+};
+
+/**
+ * Take an invited person's details, for review. `email` is the address they
+ * proved by signing in; when it isn't the one invited, the owner sees both
+ */
+export const confirmInvite = async (
+  db: Db,
+  programId: string,
+  id: string,
+  email: string,
+  form: DetailsForm,
+): Promise<void> => {
+  const { name, code } = cleanDetails(form);
 
   await db.transaction(async (tx) => {
     const [invite] = await rowsOf(
@@ -244,26 +283,7 @@ export const confirmInvite = async (
     );
     if (!invite)
       return refuse("This invite isn't open anymore.", "INVITE_CLOSED");
-
-    const linkProblem = linkCodeRefusal(
-      {
-        etsyShop: invite.etsy_shop as string | null,
-        haloStoreId: invite.halo_store_id as string | null,
-        linkSite: invite.link_site as string | null,
-      },
-      code,
-    );
-    if (linkProblem) return refuse(linkProblem, "INVALID_CODE");
-    // Why a code is taken is not theirs to know
-    if (
-      await codeUnavailableReason(
-        queryIn(tx),
-        String(invite.organization_id),
-        code,
-        NO_PARTNER,
-      )
-    )
-      return refuse(`${code} isn't available. Try another one.`, "CODE_TAKEN");
+    await assertCodeFree(tx, invite, code);
 
     await tx.execute(
       sql`UPDATE partner_application
@@ -272,6 +292,73 @@ export const confirmInvite = async (
                  invited_email = CASE WHEN email = ${email} THEN NULL ELSE email END,
                  email = ${email}, wanted_code = ${code}, updated_at = now()
            WHERE id = ${id}`,
+    );
+  });
+};
+
+/**
+ * Take an application from someone who signed in on a program's partner site
+ * without an invite, for review. `email` is the address they proved. One they
+ * already have waiting is replaced, unless they confirmed it
+ */
+export const applyAsPartner = async (
+  db: Db,
+  programId: string,
+  email: string,
+  form: DetailsForm & { channels: string | null },
+): Promise<void> => {
+  const channels = clean(form.channels);
+  if (!channels || channels.length > 300)
+    return refuse(
+      "Tell us where you post, up to 300 characters.",
+      "INVALID_DETAILS",
+    );
+  const { name, code } = cleanDetails(form);
+
+  await db.transaction(async (tx) => {
+    const [program] = await rowsOf(
+      tx,
+      sql`SELECT organization_id, etsy_shop, link_site,
+                 halo_store_id::text AS halo_store_id
+            FROM partner_program
+           WHERE id = ${programId} AND status = 'active'`,
+    );
+    if (!program)
+      return refuse(
+        "We aren't taking new partners right now.",
+        "NOT_ACCEPTING",
+      );
+    const organizationId = String(program.organization_id);
+    await tx.execute(
+      sql`SELECT pg_advisory_xact_lock(hashtext(${`partner_application:${organizationId}`}))`,
+    );
+    const [state] = await rowsOf(
+      tx,
+      sql`SELECT count(*) FILTER (WHERE created_at > now() - interval '1 hour')::int AS recent,
+                 bool_or(program_id = ${programId} AND email = ${email}
+                         AND status = 'new' AND confirmed_at IS NOT NULL) AS sent
+            FROM partner_application
+           WHERE organization_id = ${organizationId}`,
+    );
+    if (state?.sent) return;
+    if (Number(state?.recent ?? 0) >= APPLICATIONS_PER_HOUR)
+      return refuse(
+        "We're busy right now. Try again in an hour.",
+        "RATE_LIMITED",
+      );
+    await assertCodeFree(tx, program, code);
+
+    await tx.execute(
+      sql`DELETE FROM partner_application
+           WHERE program_id = ${programId} AND email = ${email} AND status = 'new'`,
+    );
+    await tx.execute(
+      sql`INSERT INTO partner_application
+            (organization_id, program_id, name, email, channels, wanted_code,
+             payout_method, source, confirmed_at)
+          VALUES (${organizationId}, ${programId}, ${name}, ${email},
+                  ARRAY[${channels}]::text[], ${code}, ${APPLY_PAYOUT_METHOD},
+                  'the partner site', now())`,
     );
   });
 };

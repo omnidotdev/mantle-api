@@ -111,15 +111,22 @@ export const noPartnerPage = (brand: PortalBrand, email: string | null) =>
     `<div class="card narrow"><h1>No Partner Account Found</h1><p>${email ? `No ${esc(brand.name)} partner has the email ${esc(email)}.` : "Your Omni account's email isn't confirmed yet. Sign in again to confirm it."}</p><br><p><a class="button" href="/login">${email ? "Use another account" : "Sign in with Omni"}</a></p>${email && brand.email ? `<br><p class="muted">Think this is a mistake? Email ${emailLink(brand.email)} and we'll check the address we have for you.</p>` : ""}</div>`,
   );
 
-/** What an invited person sees before they sign in: nothing about the invite */
-export const joinIntroPage = (brand: PortalBrand, inviteId: string) =>
+/**
+ * What a person sees before they sign in, saying nothing about an invite.
+ * `from` is the invite's id, or `apply` without one
+ */
+export const joinIntroPage = (
+  brand: PortalBrand,
+  from: string,
+  offer: string | null = null,
+) =>
   page(
     brand,
     "Join",
-    `<div class="card narrow"><h1>Join the ${esc(brand.name)} Partner Program</h1><p>${brand.name === "Omni" ? "Your partner account is an Omni account." : `${esc(brand.name)} partners with Omni, so your partner account is an Omni account.`} Sign in, or create one on the next page, then tell us a few details.</p><br><p><a class="button" href="/login?invite=${esc(inviteId)}">Continue with Omni</a></p></div>`,
+    `<div class="card narrow"><h1>Join the ${esc(brand.name)} Partner Program</h1>${offer ? `<p>${esc(offer)}</p><br>` : ""}<p>${brand.name === "Omni" ? "Your partner account is an Omni account." : `${esc(brand.name)} partners with Omni, so your partner account is an Omni account.`} Sign in, or create one on the next page, then tell us a few details.</p><br><p><a class="button" href="/login?invite=${esc(from)}">Continue with Omni</a></p></div>`,
   );
 
-/** The details an invited person sends once they have signed in */
+/** The details a person sends once they have signed in */
 export const joinFormPage = (
   brand: PortalBrand,
   {
@@ -129,9 +136,11 @@ export const joinFormPage = (
     payoutMethod,
     name,
     code,
+    channels,
     error,
   }: {
-    inviteId: string;
+    /** Null when they apply without an invite */
+    inviteId: string | null;
     /** The address they proved */
     email: string;
     /** Whether that is the address invited */
@@ -139,13 +148,15 @@ export const joinFormPage = (
     payoutMethod: string;
     name: string;
     code: string;
+    /** Where they post, asked only of people who apply */
+    channels?: string;
     error?: string | null;
   },
 ) =>
   page(
     brand,
     "Your Details",
-    `<div class="card narrow">${errorBox(error)}<h1>Your Details</h1><p class="muted">${invited ? `You're signed in as ${esc(email)}.` : `You're signed in as ${esc(email)}, which isn't the email we invited. You can keep going with it.`}<br><a href="/login?invite=${esc(inviteId)}">Use another account</a></p><br><form method="post" action="/join/${esc(inviteId)}"><label for="name">Full legal name</label><input id="name" name="name" maxlength="200" autocomplete="name" value="${esc(name)}" required><p class="muted">It goes on your agreement.</p><br><label for="code">The code you'd like</label><input id="code" name="code" minlength="2" maxlength="20" pattern="[A-Za-z0-9]+" title="Letters and digits only" autocomplete="off" value="${esc(code)}" required><p class="muted">Your audience uses it, so keep it short and easy to spell.</p><label class="check"><input type="checkbox" name="eligible" value="yes" required><span>I'm 18 or older and a US taxpayer.</span></label><label class="check"><input type="checkbox" name="payable" value="yes" required><span>You can pay me by ${esc(payoutMethod)}.</span></label><button>Send</button></form></div>`,
+    `<div class="card narrow">${errorBox(error)}<h1>Your Details</h1><p class="muted">${invited ? `You're signed in as ${esc(email)}.` : `You're signed in as ${esc(email)}, which isn't the email we invited. You can keep going with it.`}<br><a href="/login?invite=${esc(inviteId ?? "apply")}">Use another account</a></p><br><form method="post" action="${inviteId ? `/join/${esc(inviteId)}` : "/apply"}"><label for="name">Full legal name</label><input id="name" name="name" maxlength="200" autocomplete="name" value="${esc(name)}" required><p class="muted">It goes on your agreement.</p><br>${inviteId ? "" : `<label for="channels">Where do you post?</label><input id="channels" name="channels" maxlength="300" value="${esc(channels ?? "")}" required><p class="muted">Links to your main profiles or channels.</p><br>`}<label for="code">The code you'd like</label><input id="code" name="code" minlength="2" maxlength="20" pattern="[A-Za-z0-9]+" title="Letters and digits only" autocomplete="off" value="${esc(code)}" required><p class="muted">Your audience uses it, so keep it short and easy to spell.</p><label class="check"><input type="checkbox" name="eligible" value="yes" required><span>I'm 18 or older and a US taxpayer.</span></label><label class="check"><input type="checkbox" name="payable" value="yes" required><span>You can pay me by ${esc(payoutMethod)}.</span></label><button>Send</button></form></div>`,
   );
 
 /** After they sent their details, while the owner reviews them */
@@ -224,6 +235,20 @@ const paymentDetails = (payment: PortalPayment, currency: string) => {
     .join("")}</ul></details>`;
 };
 
+/** Another program a partner can apply to, as its card on the dashboard says */
+export interface PartnerOffer {
+  rate: string;
+  months: number;
+  url: string;
+}
+
+/** What Omni's own program pays, in one sentence */
+export const omniOfferText = ({
+  rate,
+  months,
+}: Pick<PartnerOffer, "rate" | "months">) =>
+  `Share your link, and earn ${rate} of what people you send pay for their plan during their first ${months} months.`;
+
 export const dashboardPage = ({
   brand,
   facts,
@@ -231,6 +256,7 @@ export const dashboardPage = ({
   data,
   builder,
   codeError,
+  offer,
 }: {
   brand: PortalBrand;
   facts: GuideFacts;
@@ -239,6 +265,8 @@ export const dashboardPage = ({
   /** The page a partner asked to link to, and the link made from it */
   builder: { page: string; url: string | null } | null;
   codeError?: string | null;
+  /** Omni's own program, when they could join it too */
+  offer?: PartnerOffer | null;
 }) => {
   const money = (amount: string | undefined) =>
     esc(formatMoney(cents(amount ?? "0"), data.currency));
@@ -336,6 +364,11 @@ ${
             .join("")}</ul>`
         : `<p class="muted">No payments yet.</p>`
     }</section>
+${
+  offer && active && signed && !starting
+    ? `<section class="card"><h2>Partner With Omni Too</h2><p>Omni makes the software behind this dashboard, and it has its own partner program. ${esc(omniOfferText(offer))}</p><br><p><a class="button plain" href="${esc(offer.url)}">Ask to Join</a></p></section>`
+    : ""
+}
 ${
   active
     ? `<section class="card" id="code"><h2>Change Your Code</h2>${errorBox(codeError)}${

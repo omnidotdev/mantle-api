@@ -326,7 +326,7 @@ export const applicationsToReview = (
             .slice(0, WAITING_SHOWN)
             .map(
               ({ name, invited }) =>
-                `${name.slice(0, 80)}, ${invited ? "accepted your invite" : "applied from your site"}`,
+                `${name.slice(0, 80)}, ${invited ? "accepted your invite" : "applied"}`,
             ),
           ...(more > 0 ? [`and ${more} more`] : []),
         ],
