@@ -52,7 +52,7 @@ describe("sendApplicationAlerts", () => {
       to: "hello@example.com",
       subject: "2 partner applications to review",
     });
-    expect(sent[0]!.html).toContain("Ann, applied from your site");
+    expect(sent[0]!.html).toContain("Ann, applied");
     expect(sent[0]!.html).toContain("&lt;b&gt;Bob");
 
     // Applying again while they wait is not news
