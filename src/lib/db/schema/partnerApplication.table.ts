@@ -80,6 +80,12 @@ export const partnerApplicationTable = pgTable(
     partnerId: uuid("partner_id").references(() => partnerTable.id, {
       onDelete: "set null",
     }),
+    /** When the owner was emailed that it waits for review */
+    reviewNotifiedAt: timestamp("review_notified_at", {
+      precision: 6,
+      mode: "string",
+      withTimezone: true,
+    }),
     /** When it was approved or declined, and by whom */
     reviewedAt: timestamp("reviewed_at", {
       precision: 6,

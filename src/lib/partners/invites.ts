@@ -267,7 +267,8 @@ export const confirmInvite = async (
 
     await tx.execute(
       sql`UPDATE partner_application
-             SET status = 'new', confirmed_at = now(), name = ${name},
+             SET status = 'new', confirmed_at = now(),
+                 review_notified_at = NULL, name = ${name},
                  invited_email = CASE WHEN email = ${email} THEN NULL ELSE email END,
                  email = ${email}, wanted_code = ${code}, updated_at = now()
            WHERE id = ${id}`,

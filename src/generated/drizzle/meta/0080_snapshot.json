@@ -1,5 +1,5 @@
 {
-  "id": "68baca1e-a78f-4fb5-b278-d48c3ef79c57",
+  "id": "1344196c-f883-4b8b-be40-d72fd379946a",
   "prevId": "224eb766-f87e-421e-94d5-11851a2a1495",
   "version": "7",
   "dialect": "postgresql",
@@ -5558,6 +5558,12 @@
         "partner_id": {
           "name": "partner_id",
           "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "review_notified_at": {
+          "name": "review_notified_at",
+          "type": "timestamp(6) with time zone",
           "primaryKey": false,
           "notNull": false
         },
