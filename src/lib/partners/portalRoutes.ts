@@ -23,6 +23,14 @@ import { brandName } from "./emails";
 import { buildGuide, guidePageLink, loadGuideFacts } from "./guide";
 import { guideDownload } from "./guideVersion";
 import {
+  JOIN_MINUTES,
+  confirmInvite,
+  inviteById,
+  inviteForEmail,
+  joinPass,
+  joinPassEmail,
+} from "./invites";
+import {
   LOGIN_MINUTES,
   finishOmniSignIn,
   omniSignInOf,
@@ -38,6 +46,10 @@ import {
 import {
   COPY_SCRIPT,
   dashboardPage,
+  joinClosedPage,
+  joinFormPage,
+  joinIntroPage,
+  joinSentPage,
   messagePage,
   noPartnerPage,
   omniSignInPage,
@@ -51,6 +63,11 @@ import type { PortalBrand } from "./portalPages";
 const COOKIE = "__Host-partner";
 /** Holds an Omni sign-in's secrets while the person is away signing in */
 const LOGIN_COOKIE = "__Host-partner-login";
+/** The invite a sign-in was started from */
+const INVITE_COOKIE = "__Host-partner-invite";
+/** The address proven for an invite, signed (joinPass) */
+const JOIN_COOKIE = "__Host-partner-join";
+const JOIN = /^\/join\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/;
 const SIGN_IN_FAILED = "Signing in didn't work. Try again.";
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 /** Largest form a dashboard takes */
@@ -115,6 +132,14 @@ const cookieOf = (request: Request, name: string) =>
     .find((part) => part.startsWith(`${name}=`))
     ?.slice(name.length + 1) || null;
 
+/** A redirect that sets more than one cookie */
+const redirectWith = (to: string, cookies: { "Set-Cookie": string }[]) => {
+  const response = redirect(to);
+  for (const set of cookies)
+    response.headers.append("Set-Cookie", set["Set-Cookie"]);
+  return response;
+};
+
 const loadBrand = async (
   db: typeof dbPool,
   programId: string,
@@ -177,6 +202,9 @@ export const handlePortal = async (
       return html(signIn(brand, "That didn't work. Try again."), 413);
     const form = new URLSearchParams(body);
 
+    const joining = omni && JOIN.exec(url.pathname)?.[1];
+    if (joining) return join(db, brand, programId, joining, request, form);
+
     switch (url.pathname) {
       case "/sign-out":
         if (token) await signOutPartner(db, token);
@@ -216,11 +244,17 @@ export const handlePortal = async (
 
   if (omni && url.pathname === "/login") {
     const login = startOmniSignIn(omni, host);
-    return redirect(
-      login.url,
+    const invite = url.searchParams.get("invite");
+    return redirectWith(login.url, [
       cookie(login.cookie, LOGIN_MINUTES * 60, LOGIN_COOKIE),
-    );
+      invite && UUID.test(invite)
+        ? cookie(invite, LOGIN_MINUTES * 60, INVITE_COOKIE)
+        : cookie("", 0, INVITE_COOKIE),
+    ]);
   }
+
+  const joining = omni && JOIN.exec(url.pathname)?.[1];
+  if (joining) return join(db, brand, programId, joining, request);
 
   if (omni && url.pathname === "/callback") {
     const done = cookie("", 0, LOGIN_COOKIE);
@@ -242,11 +276,30 @@ export const handlePortal = async (
     const session =
       person.email &&
       (await signInWithProvenEmail(db, programId, person.email));
-    if (!session) return html(noPartnerPage(brand, person.email), 403, done);
+    if (session)
+      return redirectWith("/", [
+        cookie(session, SESSION_DAYS * 86_400),
+        done,
+        cookie("", 0, INVITE_COOKIE),
+      ]);
 
-    const response = redirect("/", cookie(session, SESSION_DAYS * 86_400));
-    response.headers.append("Set-Cookie", done["Set-Cookie"]);
-    return response;
+    // Invited, not a partner yet: on to their details. Signing in without
+    // the link finds the invite by their address
+    const from = cookieOf(request, INVITE_COOKIE);
+    const invite =
+      person.email &&
+      ((from && UUID.test(from)
+        ? await inviteById(db, programId, from)
+        : null) ??
+        (await inviteForEmail(db, programId, person.email)));
+    if (!invite || !person.email)
+      return html(noPartnerPage(brand, person.email), 403, done);
+
+    return redirectWith(`/join/${invite.id}`, [
+      cookie(joinPass(invite.id, person.email), JOIN_MINUTES * 60, JOIN_COOKIE),
+      done,
+      cookie("", 0, INVITE_COOKIE),
+    ]);
   }
 
   if (url.pathname === "/guide.pdf") {
@@ -271,6 +324,50 @@ export const handlePortal = async (
     ),
     404,
   );
+};
+
+/** An invite's page, and the details sent from it */
+const join = async (
+  db: typeof dbPool,
+  brand: PortalBrand,
+  programId: string,
+  inviteId: string,
+  request: Request,
+  form?: URLSearchParams,
+): Promise<Response> => {
+  const invite = await inviteById(db, programId, inviteId);
+  if (!invite || invite.state === "closed")
+    return html(joinClosedPage(brand), 404);
+  if (invite.state === "approved") return redirect("/");
+  if (invite.state === "sent") return html(joinSentPage(brand));
+
+  const email = joinPassEmail(cookieOf(request, JOIN_COOKIE), inviteId);
+  if (!email) return html(joinIntroPage(brand, inviteId));
+
+  const invited = email === invite.email;
+  const details = {
+    inviteId,
+    email,
+    invited,
+    payoutMethod: invite.payoutMethod,
+    // Who was invited is only shown to them
+    name: form?.get("name") ?? (invited ? invite.name : ""),
+    code: form?.get("code") ?? "",
+  };
+  if (!form) return html(joinFormPage(brand, details));
+
+  try {
+    await confirmInvite(db, programId, inviteId, email, {
+      name: form.get("name"),
+      code: form.get("code"),
+      eligible: form.get("eligible") === "yes",
+      payable: form.get("payable") === "yes",
+    });
+  } catch (err) {
+    if (!(err instanceof PartnerLedgerError)) throw err;
+    return html(joinFormPage(brand, { ...details, error: err.message }), 400);
+  }
+  return redirect(`/join/${inviteId}`, cookie("", 0, JOIN_COOKIE));
 };
 
 const dashboard = async (

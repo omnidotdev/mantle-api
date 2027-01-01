@@ -159,7 +159,7 @@ const insertCode = async (
 };
 
 /** Runs codes.ts statements inside a transaction */
-const queryIn =
+export const queryIn =
   (tx: Tx): CodeQuery =>
   async (text, values) =>
     (await tx.execute(bindPositional(text, values))).rows as Record<

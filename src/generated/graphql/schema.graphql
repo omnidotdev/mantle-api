@@ -5480,6 +5480,9 @@ type PartnerProgram implements Node {
     """The method to use when ordering `PartnerApplication`."""
     orderBy: [PartnerApplicationOrderBy!] = [PRIMARY_KEY_ASC]
   ): PartnerApplicationConnection!
+
+  """The address its partners sign in at, when it has one"""
+  dashboardUrl: String
 }
 
 """A connection to a list of `Conversion` values."""
@@ -6021,6 +6024,11 @@ type PartnerApplication implements Node {
   reviewedBy: String
   createdAt: Datetime
   updatedAt: Datetime
+  expiresAt: Datetime
+  confirmedAt: Datetime
+  invitedEmail: String
+  wantedCode: String
+  payoutMethod: String
 
   """Reads a single `Partner` that is related to this `PartnerApplication`."""
   partner: Partner
@@ -11774,6 +11782,20 @@ type DeclinePartnerApplicationPayload {
   partnerApplication: PartnerApplication
 }
 
+input InvitePartnerInput {
+  organizationId: String!
+  programId: UUID!
+  name: String!
+  email: String!
+
+  """How they will be paid, which they confirm, e.g. Zelle"""
+  payoutMethod: String!
+}
+
+type InvitePartnerPayload {
+  partnerApplication: PartnerApplication
+}
+
 type PartnerGuide {
   """The address the partner signs in at, when the program has one"""
   dashboardUrl: String
@@ -14570,6 +14592,19 @@ type Mutation {
     """
     input: DeclinePartnerApplicationInput!
   ): DeclinePartnerApplicationPayload
+
+  """
+  Invite someone to a program. They sign in on the partner site and send
+  their own details, which then wait for review. Inviting them again
+  renews the same link. Sends nothing. Owners and admins, with Partners
+  on.
+  """
+  invitePartner(
+    """
+    The exclusive input argument for this mutation. An object type, make sure to see documentation for this object’s fields.
+    """
+    input: InvitePartnerInput!
+  ): InvitePartnerPayload
 
   """
   Approve or decline a code a partner asked for. Approving adds it beside

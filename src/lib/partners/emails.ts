@@ -298,6 +298,44 @@ export const ownerDigest = (
   );
 };
 
+/** Someone waiting for review, as the owner is told of them */
+export interface WaitingApplication {
+  name: string;
+  /** They were invited and sent their details, not applied from a site */
+  invited: boolean;
+}
+
+/** Most names listed in one email */
+const WAITING_SHOWN = 20;
+
+/** Tells the owner who waits for review. Names are as people typed them */
+export const applicationsToReview = (
+  waiting: WaitingApplication[],
+  program: string,
+): Email => {
+  const more = waiting.length - WAITING_SHOWN;
+
+  return render(
+    `${plural(waiting.length, "partner application", "partner applications")} to review`,
+    `${waiting.length === 1 ? "Someone is" : `${waiting.length} people are`} waiting to join ${program}.`,
+    [
+      {
+        title: "To review",
+        lines: [
+          ...waiting
+            .slice(0, WAITING_SHOWN)
+            .map(
+              ({ name, invited }) =>
+                `${name.slice(0, 80)}, ${invited ? "accepted your invite" : "applied from your site"}`,
+            ),
+          ...(more > 0 ? [`and ${more} more`] : []),
+        ],
+      },
+    ],
+    "To approve or decline, open Partners in Mantle, then Applications. They haven't been sent anything.",
+  );
+};
+
 /** One payment's facts, for the partner's statement */
 export interface StatementFacts {
   partnerName: string;
