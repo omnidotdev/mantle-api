@@ -53,6 +53,7 @@ h1{font-size:1.6rem;line-height:1.2;margin-bottom:.35rem}h2{font-size:1.1rem;mar
 .link code{font:600 1rem ui-monospace,monospace;overflow-wrap:anywhere;color:var(--accent)}
 label{display:block;font-weight:600;font-size:.92rem;margin-bottom:.3rem}
 input{font:inherit;width:100%;padding:.6rem .7rem;border:1px solid #8b8b97;border-radius:.5rem;background:#fff}
+.check{display:flex;gap:.6rem;align-items:start;font-weight:400;font-size:1rem;margin:.9rem 0}.check input{width:1.15rem;height:1.15rem;margin-top:.2rem;flex:none;accent-color:var(--accent)}
 .row{display:flex;gap:.6rem;align-items:end;flex-wrap:wrap}.row>div{flex:1 1 14rem}
 button,.button{font:600 .95rem/1.2 system-ui,sans-serif;display:inline-block;padding:.7rem 1rem;border-radius:.5rem;border:1px solid var(--accent);background:var(--accent);color:#fff;cursor:pointer;text-decoration:none}
 .plain{background:#fff;color:var(--accent)}
@@ -108,6 +109,58 @@ export const noPartnerPage = (brand: PortalBrand, email: string | null) =>
     brand,
     "No Partner Account Found",
     `<div class="card narrow"><h1>No Partner Account Found</h1><p>${email ? `No ${esc(brand.name)} partner has the email ${esc(email)}.` : "Your Omni account's email isn't confirmed yet. Sign in again to confirm it."}</p><br><p><a class="button" href="/login">${email ? "Use another account" : "Sign in with Omni"}</a></p>${email && brand.email ? `<br><p class="muted">Think this is a mistake? Email ${emailLink(brand.email)} and we'll check the address we have for you.</p>` : ""}</div>`,
+  );
+
+/** What an invited person sees before they sign in: nothing about the invite */
+export const joinIntroPage = (brand: PortalBrand, inviteId: string) =>
+  page(
+    brand,
+    "Join",
+    `<div class="card narrow"><h1>Become a ${esc(brand.name)} Partner</h1><p>${brand.name === "Omni" ? "Your partner account is an Omni account." : `${esc(brand.name)} partners with Omni, so your partner account is an Omni account.`} Sign in, or create one on the next page, then tell us a few details.</p><br><p><a class="button" href="/login?invite=${esc(inviteId)}">Continue with Omni</a></p></div>`,
+  );
+
+/** The details an invited person sends once they have signed in */
+export const joinFormPage = (
+  brand: PortalBrand,
+  {
+    inviteId,
+    email,
+    invited,
+    payoutMethod,
+    name,
+    code,
+    error,
+  }: {
+    inviteId: string;
+    /** The address they proved */
+    email: string;
+    /** Whether that is the address invited */
+    invited: boolean;
+    payoutMethod: string;
+    name: string;
+    code: string;
+    error?: string | null;
+  },
+) =>
+  page(
+    brand,
+    "Your Details",
+    `<div class="card narrow">${errorBox(error)}<h1>Your Details</h1><p class="muted">${invited ? `You're signed in as ${esc(email)}.` : `You're signed in as ${esc(email)}, which isn't the email we invited. You can keep going with it.`}<br><a href="/login?invite=${esc(inviteId)}">Use another account</a></p><br><form method="post" action="/join/${esc(inviteId)}"><label for="name">Full legal name</label><input id="name" name="name" maxlength="200" autocomplete="name" value="${esc(name)}" required><p class="muted">It goes on your agreement.</p><br><label for="code">The code you'd like</label><input id="code" name="code" minlength="2" maxlength="20" pattern="[A-Za-z0-9]+" title="Letters and digits only" autocomplete="off" value="${esc(code)}" required><p class="muted">Your audience uses it, so keep it short and easy to spell.</p><label class="check"><input type="checkbox" name="eligible" value="yes" required><span>I'm 18 or older and a US taxpayer.</span></label><label class="check"><input type="checkbox" name="payable" value="yes" required><span>You can pay me by ${esc(payoutMethod)}.</span></label><button>Send</button></form></div>`,
+  );
+
+/** After they sent their details, while the owner reviews them */
+export const joinSentPage = (brand: PortalBrand) =>
+  page(
+    brand,
+    "Thanks",
+    `<div class="card narrow"><h1>Thanks, We Got It</h1><p>We'll look over your details next. Then you'll get an email from us, and one from <a href="https://signet.omni.dev">Signet</a>, Omni's e-signing service, with your agreement and W-9 to sign.</p></div>`,
+  );
+
+export const joinClosedPage = (brand: PortalBrand) =>
+  page(
+    brand,
+    "Invite Closed",
+    `<div class="card narrow"><h1>This Invite Isn't Open Anymore</h1><p>${brand.email ? `Email ${emailLink(brand.email)} and we'll send you a new one.` : "Ask us for a new one."}</p><br><p><a class="button" href="/">Partner sign in</a></p></div>`,
   );
 
 /** Shown when this deployment has no Omni sign-in set up */

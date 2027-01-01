@@ -33,6 +33,7 @@ import PartnerApplicationsPlugin from "lib/graphql/plugins/partnerApplications.p
 import PartnerDashboardPlugin from "lib/graphql/plugins/partnerDashboard.plugin";
 import PartnerDispatchPlugin from "lib/graphql/plugins/partnerDispatch.plugin";
 import PartnerFeedPlugin from "lib/graphql/plugins/partnerFeed.plugin";
+import PartnerInvitesPlugin from "lib/graphql/plugins/partnerInvites.plugin";
 import PartnerLifecyclePlugin from "lib/graphql/plugins/partnerLifecycle.plugin";
 import PartnerOnboardingPlugin from "lib/graphql/plugins/partnerOnboarding.plugin";
 import PartnerProspectsPlugin from "lib/graphql/plugins/partnerProspects.plugin";
@@ -95,6 +96,7 @@ const graphilePreset: GraphileConfig.Preset = {
     PartnersPlugin,
     PartnerOnboardingPlugin,
     PartnerApplicationsPlugin,
+    PartnerInvitesPlugin,
     PartnerDashboardPlugin,
     PartnerDispatchPlugin,
     PartnerProspectsPlugin,

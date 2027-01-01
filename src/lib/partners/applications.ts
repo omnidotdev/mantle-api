@@ -11,6 +11,7 @@
 import { sql } from "drizzle-orm";
 
 import { hasRoomFor, resolveLimits } from "lib/entitlements";
+import { personLegalNameSql } from "lib/people/legalName";
 import { workspaceDay } from "lib/time/workspaceTimeZone";
 import { askedCode, ensurePartnerCode, programChannel } from "./channelCodes";
 import { PartnerLedgerError } from "./store";
@@ -64,7 +65,7 @@ export const APPLICATIONS_PER_HOUR = 30;
 /** Most applications waiting for review a workspace keeps */
 const MAX_OPEN_APPLICATIONS = 500;
 
-const EMAIL = /^[^\s@]{1,64}@[^\s@.]+(?:\.[^\s@.]+)+$/;
+export const EMAIL = /^[^\s@]{1,64}@[^\s@.]+(?:\.[^\s@.]+)+$/;
 
 const refuse = (message: string, code: string): never => {
   throw new PartnerLedgerError(message, code);
@@ -206,15 +207,19 @@ export const submitPartnerApplication = async (
 
     const [existing] = await rowsOf(
       tx,
-      sql`SELECT id, status FROM partner_application
+      sql`SELECT id, status, confirmed_at FROM partner_application
            WHERE organization_id = ${organizationId}
              AND program_id = ${programId}
              AND email = ${application.email}
-             AND status IN ('new', 'approved')
+             AND (status IN ('new', 'approved')
+                  OR (status = 'invited' AND expires_at > now()))
            ORDER BY (status = 'approved') DESC, created_at DESC
            LIMIT 1`,
     );
-    if (existing?.status === "approved") return String(existing.id);
+    // A form anyone can post never changes an invite or what an invited
+    // person sent after proving their address
+    if (existing && (existing.status !== "new" || existing.confirmed_at))
+      return String(existing.id);
 
     const [counts] = await rowsOf(
       tx,
@@ -328,6 +333,36 @@ const emitPartnerCreatedEvent = (row: PartnerRow) => {
 };
 
 /**
+ * Put an invited person's proven address first on the contact they already
+ * have, where their agreement goes and what they sign in with. Their legal
+ * name replaces the contact's too, unless an agreement may already carry it
+ */
+const applyConfirmedDetails = async (
+  tx: Tx,
+  personId: string,
+  name: string,
+  email: string,
+) => {
+  const words = name.split(/\s+/);
+  await tx.execute(
+    sql`UPDATE person
+           SET emails = ARRAY[${email}]::text[] || ARRAY(
+                 SELECT address
+                   FROM unnest(emails) WITH ORDINALITY AS e(address, place)
+                  WHERE lower(trim(address)) <> ${email} ORDER BY place)
+         WHERE id = ${personId} AND lower(trim(emails[1])) <> ${email}`,
+  );
+  await tx.execute(
+    sql`UPDATE person pe
+           SET first_name = ${words[0] ?? name}, middle_name = NULL,
+               last_name = ${words.slice(1).join(" ")}
+         WHERE pe.id = ${personId}
+           AND ${personLegalNameSql} IS DISTINCT FROM ${name}
+           AND NOT EXISTS (SELECT 1 FROM partner p WHERE p.person_id = pe.id)`,
+  );
+};
+
+/**
  * Approve an application: find their contact by email (or add one, tagged
  * partner) and add them to the program as an approved partner on its default
  * terms, with a code named after them (or the one given). On an Etsy or a
@@ -362,6 +397,7 @@ export const approvePartnerApplication = async (
     const [application] = await rowsOf(
       tx,
       sql`SELECT a.id, a.name, a.email, a.status, a.partner_id, a.program_id,
+                 a.confirmed_at, a.wanted_code, a.payout_method,
                  prog.etsy_shop, prog.link_site,
                  prog.halo_store_id::text AS halo_store_id
             FROM partner_application a
@@ -374,6 +410,11 @@ export const approvePartnerApplication = async (
       return refuse(
         "This application was declined. Ask them to apply again.",
         "APPLICATION_DECLINED",
+      );
+    if (application.status === "invited")
+      return refuse(
+        "They haven't sent their details yet. Once they do, you can approve them.",
+        "INVITE_OPEN",
       );
     if (!application.program_id)
       return refuse(
@@ -404,6 +445,8 @@ export const approvePartnerApplication = async (
                    updated_at = now()
              WHERE id = ${personId}`,
       );
+      if (application.confirmed_at)
+        await applyConfirmedDetails(tx, personId, name, email);
     } else {
       const [count] = await rowsOf(
         tx,
@@ -453,8 +496,9 @@ export const approvePartnerApplication = async (
       const startedOn = await workspaceDay(tx, organizationId);
       const [row] = (await rowsOf(
         tx,
-        sql`INSERT INTO partner (organization_id, program_id, person_id, status, started_on)
-            VALUES (${organizationId}, ${programId}, ${personId}, 'approved', ${startedOn}::date)
+        sql`INSERT INTO partner (organization_id, program_id, person_id, status, started_on, payout_method)
+            VALUES (${organizationId}, ${programId}, ${personId}, 'approved', ${startedOn}::date,
+                    ${application.payout_method ?? null})
             RETURNING id, organization_id, program_id, person_id, company_id,
                       status, started_on::text AS started_on, ended_on::text AS ended_on`,
       )) as unknown as PartnerRow[];
@@ -485,7 +529,8 @@ export const approvePartnerApplication = async (
             ? application.link_site
             : null,
       },
-      code: requestedCode,
+      code:
+        requestedCode ?? askedCode(application.wanted_code as string | null),
     });
 
     await tx.execute(
@@ -519,6 +564,8 @@ export const declinePartnerApplication = async (
          WHERE id = ${input.applicationId} AND organization_id = ${input.organizationId}`,
   );
   if (!row) return refuse("Application not found", "NOT_FOUND");
+  if (row.status === "invited")
+    return refuse("This is an open invite. Cancel it instead.", "INVITE_OPEN");
   if (row.status === "approved")
     return refuse(
       "This application was approved. Remove the partner instead.",
