@@ -550,14 +550,30 @@ export const approvePartnerApplication = async (
   return result;
 };
 
+/** Longest note kept with a declined application */
+const DECLINE_NOTE_MAX = 1000;
+
 /**
  * Decline an application. Sends nothing; the applicant is not told. An
- * approved application stays approved (remove the partner instead)
+ * approved application stays approved (remove the partner instead). A note
+ * says why, for the workspace only
  */
 export const declinePartnerApplication = async (
   db: Db,
-  input: { organizationId: string; applicationId: string; reviewer: string },
+  input: {
+    organizationId: string;
+    applicationId: string;
+    reviewer: string;
+    note?: string | null;
+  },
 ): Promise<void> => {
+  const note = input.note?.trim() || null;
+  if (note && note.length > DECLINE_NOTE_MAX)
+    return refuse(
+      `Keep the note to ${DECLINE_NOTE_MAX} characters.`,
+      "INVALID_NOTE",
+    );
+
   const [row] = await rowsOf(
     db,
     sql`SELECT status FROM partner_application
@@ -575,7 +591,8 @@ export const declinePartnerApplication = async (
   await db.execute(
     sql`UPDATE partner_application
            SET status = 'declined', reviewed_at = now(),
-               reviewed_by = ${input.reviewer}, updated_at = now()
+               reviewed_by = ${input.reviewer}, decline_note = ${note},
+               updated_at = now()
          WHERE id = ${input.applicationId} AND status = 'new'`,
   );
 };

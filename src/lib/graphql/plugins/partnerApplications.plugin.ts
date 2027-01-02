@@ -13,7 +13,13 @@ type Caller = {
 
 type SubmitInput = ApplicationInput & { organizationId?: string | null };
 
-type ReviewInput = { applicationId: string; code?: string | null };
+type ReviewInput = {
+  applicationId: string;
+  /** Approving: the code to give them */
+  code?: string | null;
+  /** Declining: why, for the workspace only */
+  note?: string | null;
+};
 
 /**
  * Authorize, then take in an application. A workspace API key with
@@ -157,6 +163,7 @@ const declinePartnerApplication = EXPORTABLE(
           organizationId,
           applicationId: input.applicationId,
           reviewer: caller.observer?.id ?? "unknown",
+          note: input.note,
         });
         return input.applicationId;
       } catch (err) {
@@ -227,6 +234,8 @@ const PartnerApplicationsPlugin = makeExtendSchemaPlugin((build) => {
 
 			input DeclinePartnerApplicationInput {
 				applicationId: UUID!
+				"""Why, for the workspace only (up to 1,000 characters). Never sent to them"""
+				note: String
 			}
 
 			type DeclinePartnerApplicationPayload {

@@ -127,7 +127,7 @@ describe("partner applications", () => {
   const applications = async () =>
     (
       await ctx.pool.query(
-        "select id, name, email, channels, status, partner_id from partner_application where organization_id = $1 order by created_at",
+        "select id, name, email, channels, status, partner_id, decline_note from partner_application where organization_id = $1 order by created_at",
         [ORG],
       )
     ).rows;
@@ -546,7 +546,12 @@ describe("partner applications", () => {
 
     const declined = await asOwner().execute<{
       declinePartnerApplication: { partnerApplication: { status: string } };
-    }>(DECLINE, { input: { applicationId: id } });
+    }>(DECLINE, {
+      input: { applicationId: id, note: "  New account, no audience \n" },
+    });
+    expect((await applications())[0]?.decline_note).toBe(
+      "New account, no audience",
+    );
     expect(
       declined.data?.declinePartnerApplication.partnerApplication.status,
     ).toBe("declined");
@@ -565,6 +570,26 @@ describe("partner applications", () => {
     expect(
       (await applications()).map((a) => a.status as string).sort(),
     ).toEqual(["declined", "new"]);
+  });
+
+  test("a decline needs no note, and refuses one that is too long", async () => {
+    await seed();
+    const id = await submitPartnerApplication(ctx.db, ORG, apply());
+
+    const long = await asOwner().execute(DECLINE, {
+      input: { applicationId: id, note: "x".repeat(1001) },
+    });
+    expect(errorCode(long)).toBe("INVALID_NOTE");
+    expect((await applications())[0]?.status).toBe("new");
+
+    const blank = await asOwner().execute(DECLINE, {
+      input: { applicationId: id, note: "   " },
+    });
+    expect(blank.errors).toBeUndefined();
+    expect((await applications())[0]).toMatchObject({
+      status: "declined",
+      decline_note: null,
+    });
   });
 
   test("only owners and admins review, and only their own workspace", async () => {

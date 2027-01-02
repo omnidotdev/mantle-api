@@ -93,6 +93,8 @@ export const partnerApplicationTable = pgTable(
       withTimezone: true,
     }),
     reviewedBy: text("reviewed_by"),
+    /** Why it was declined, for the workspace only; never sent to them */
+    declineNote: text("decline_note"),
     createdAt: generateDefaultDate(),
     updatedAt: generateDefaultDate(),
   },
@@ -140,6 +142,10 @@ export const partnerApplicationTable = pgTable(
     check(
       "partner_application_message_check",
       sql`${table.message} is null or length(${table.message}) <= 5000`,
+    ),
+    check(
+      "partner_application_decline_note_check",
+      sql`${table.declineNote} is null or length(${table.declineNote}) between 1 and 1000`,
     ),
   ],
 );
