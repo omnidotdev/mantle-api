@@ -1,0 +1,2 @@
+ALTER TABLE "partner_application" ADD COLUMN "decline_note" text;--> statement-breakpoint
+ALTER TABLE "partner_application" ADD CONSTRAINT "partner_application_decline_note_check" CHECK ("partner_application"."decline_note" is null or length("partner_application"."decline_note") between 1 and 1000);

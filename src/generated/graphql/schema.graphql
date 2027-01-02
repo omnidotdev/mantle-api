@@ -6029,6 +6029,7 @@ type PartnerApplication implements Node {
   invitedEmail: String
   wantedCode: String
   payoutMethod: String
+  declineNote: String
 
   """Reads a single `Partner` that is related to this `PartnerApplication`."""
   partner: Partner
@@ -11776,6 +11777,11 @@ type ApprovePartnerApplicationPayload {
 
 input DeclinePartnerApplicationInput {
   applicationId: UUID!
+
+  """
+  Why, for the workspace only (up to 1,000 characters). Never sent to them
+  """
+  note: String
 }
 
 type DeclinePartnerApplicationPayload {
